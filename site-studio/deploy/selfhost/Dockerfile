@@ -57,8 +57,9 @@ COPY --from=caddy /usr/bin/caddy /usr/bin/caddy
 COPY --chmod=0755 site-studio/deploy/selfhost/Caddyfile site-studio/deploy/selfhost/start-web.mjs site-studio/deploy/selfhost/health-web.mjs /app/deploy/selfhost/
 COPY --chmod=0755 site-studio/deploy/selfhost/web/*.mjs /app/deploy/selfhost/web/
 COPY --chmod=0755 site-studio/deploy/selfhost/start/host.mjs /app/deploy/selfhost/start/
-# The socket volume takes its owner and mode from this folder, whichever container mounts it first.
-RUN mkdir -p /run/site-studio && chown 65532:65532 /run/site-studio && chmod 0700 /run/site-studio
+# The socket volume takes its owner and mode from this folder, whichever container mounts it first, and the
+# volume certificates-kept from the other.
+RUN mkdir -p /run/site-studio /certificates-kept && chown 65532:65532 /run/site-studio /certificates-kept && chmod 0700 /run/site-studio /certificates-kept
 WORKDIR /app
 USER 65532:65532
 HEALTHCHECK --interval=5s --timeout=10s --start-period=30s CMD ["node", "/app/deploy/selfhost/health-web.mjs"]

@@ -15,7 +15,7 @@ const KEY_BLOCK = /-----BEGIN ((?:[A-Z0-9]+ )*PRIVATE KEY)-----[\s\S]*?-----END 
 const CURVES = new Set(["prime256v1", "secp384r1", "secp521r1"]);
 
 /** `{ bytes }`, or `{ fault, code }` when the file cannot be had. */
-function readOne(file) {
+export function readOne(file) {
   try {
     if (!statSync(file).isFile()) return { fault: "not_a_file" };
     if (statSync(file).size > FILE_MAX) return { fault: "too_large" };

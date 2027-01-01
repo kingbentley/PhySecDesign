@@ -1,12 +1,16 @@
 # The bundled web server of Site Survey Design (story 2.21, D-2, D-3, D-6, D-9). start-web.mjs gives it the
-# settings in its environment and the certificate in the file that {$TLS_FILE} names. It asks no certificate
-# authority for anything.
+# settings in its environment and writes the file that {$TLS_FILE} names: the operator's certificate, or the one
+# authority to ask for one (web/automatic.mjs). With the operator's certificate it asks no authority for anything.
 {
 	admin off
 	persist_config off
-	auto_https off
+	# `off` with the operator's certificate. Otherwise `disable_redirects`: the redirect is ours, below.
+	auto_https {$AUTO_HTTPS}
 	ocsp_stapling off
-	skip_install_trust
+	# The certificates, their keys and the authority's account (D-2, 8). In memory with the operator's certificate.
+	storage file_system {$STORAGE}
+	# How often a certificate is looked at. It is renewed when a third of its lifetime is left.
+	renew_interval {$RENEW_INTERVAL}
 	http_port 8080
 	https_port 8443
 	# A greeting that names another host, or none, still gets the certificate, so that the request is refused
@@ -95,7 +99,8 @@ https://{$SITE_HOST} {
 }
 
 https:// {
-	import {$TLS_FILE}
+	# With an authority this file is empty: no certificate is asked for another name.
+	import {$OTHER_TLS_FILE}
 	import refuse
 }
 

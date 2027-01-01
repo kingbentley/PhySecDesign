@@ -36,7 +36,32 @@ const FAULTS = {
 /** `certificates/<file> <what is wrong>.` */
 export const fault = ({ file, fault: kind, code }, host) => `${named(file)} ${FAULTS[kind](file, code, host)}.`;
 
+/** The private authority's root, in the folder authorities/. */
+export const AUTHORITY_FILE = "acme-authority.pem";
+
+const ROOT_FAULTS = {
+  link_outside: () => "is a link to a file outside the folder authorities/, which the web server cannot follow. Copy the file itself there",
+  not_a_file: () => "is not a file",
+  too_large: () => "is larger than 1 MiB, so it is not what it should be",
+  not_readable: () => `cannot be read by user ${USER}, which the web server runs as. Let it read the file and open the folder: chmod 644 authorities/${AUTHORITY_FILE} && chmod 755 authorities`,
+  unreadable: (code) => `cannot be read (${code})`,
+  holds_key: () => "holds a private key. Put the authority's root certificate there, without any key",
+  no_certificate: () => "holds no certificate in PEM form (-----BEGIN CERTIFICATE-----)",
+  bad_certificate: () => "holds a certificate that cannot be read",
+  not_an_authority: () => "holds a certificate that is not an authority's. Put the root certificate of the authority that ACME_DIRECTORY names",
+};
+
+const NOT_STARTED = "The web server did not start, and serves nothing.";
+const CHECK = "Check that the name's DNS entry points to this server, that ports 80 and 443 reach it from the certificate authority, and that this server can reach the authority";
+
 export const LINES = Object.freeze({
+  rootRefused: ({ fault: kind, code }) => `${NOT_STARTED} authorities/${AUTHORITY_FILE} ${ROOT_FAULTS[kind](code)}.`,
+  rootWithoutDirectory: `${NOT_STARTED} authorities/${AUTHORITY_FILE} is there and ACME_DIRECTORY is not set, so the web server would ask Let's Encrypt. Set ACME_DIRECTORY to your authority's address, or remove the file.`,
+  keptUnwritable: (code) => `${NOT_STARTED} The volume certificates-kept cannot be written (${code}). Check that it is mounted, that user ${USER} can write it, and that the disk is not full.`,
+  automatic: (host, authority) => `The certificate for ${host} comes from ${authority} and from nowhere else, and is renewed by itself.`,
+  noCertificate: (host, authority) => `No certificate for ${host} yet, so browsers cannot open the site over HTTPS. ${CHECK} (${authority}). The lines above hold its answer. The web server tries again by itself.`,
+  obtained: (host, leaf) => `A certificate for ${host} is in use: serial ${leaf.serial}, valid until ${time(leaf.notAfter)}.`,
+  notRenewed: (host, authority, until, ended) => `The certificate for ${host} has not been renewed and ${ended ? "expired" : "expires"} at ${time(until)}. ${CHECK} (${authority}). The web server tries again by itself.`,
   setting: (setting, problem) => `The web server did not start. ${setting}: ${problem}.`,
   refused: (result, host) => `The web server did not start, and serves nothing. ${fault(result, host)}`,
   kept: (result, host) => `The certificate in use stays: the new files were not taken. ${fault(result, host)}`,
@@ -47,6 +72,8 @@ export const LINES = Object.freeze({
   expired: (until) => `The certificate in ${named(CERTIFICATE_FILE)} expired at ${time(until)}: browsers refuse it. Replace both files.`,
   expiresSoon: (until) => `The certificate in ${named(CERTIFICATE_FILE)} expires at ${time(until)}. Replace both files before then.`,
   notYetValid: (from) => `The certificate in ${named(CERTIFICATE_FILE)} is not valid before ${time(from)}: browsers refuse it until then. Check the file and this server's clock.`,
+  authorityNotTaken: `${NOT_STARTED} Its program did not take the settings of the authority. Check ACME_DIRECTORY, ACME_EMAIL and authorities/${AUTHORITY_FILE}.`,
+  shownFailed: (code) => `Looking at the certificate in use failed (${code}). It is looked at again.`,
   ended: "The web server's program ended by itself. The container ends too.",
   unexpected: (code) => `The web server stops: an unexpected error (${code}).`,
   lookFailed: (code) => `The certificate in use stays: looking at the certificate files failed (${code}). They are looked at again.`,

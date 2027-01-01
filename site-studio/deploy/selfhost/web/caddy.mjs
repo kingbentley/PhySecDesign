@@ -12,9 +12,17 @@ export const TLS_FILE = "tls.caddy";
 /** A host name as a pattern that only it matches. */
 const literal = (host) => host.replace(/\./g, "\\.");
 
+/** The file that the site of every other name imports. */
+export const OTHER_TLS_FILE = "tls-other.caddy";
+
 /** What Caddy's environment holds: the settings the Caddyfile names, and where Caddy may write. */
 export function caddyEnvironment({ settings, paths }) {
+  const files = settings.certificates === "files";
   return {
+    AUTO_HTTPS: files ? "off" : "disable_redirects",
+    STORAGE: files ? path.join(paths.work, "storage") : paths.kept,
+    RENEW_INTERVAL: settings.renewInterval ?? "10m",
+    OTHER_TLS_FILE: path.join(paths.work, files ? TLS_FILE : OTHER_TLS_FILE),
     SITE_HOST: settings.host,
     SITE_HOST_PATTERN: literal(settings.host),
     PUBLIC_AUTHORITY: settings.authority,
@@ -39,8 +47,16 @@ export function writePair(work, number, pair) {
   return folder;
 }
 
-/** The fingerprint of the certificate that `port` of this machine shows for `host`, or null. */
-function shownFingerprint(port, host) {
+/** Writes what an authority's certificate needs: the issuer for the site, and nothing for other names. */
+export function writeIssuer(work, text) {
+  mkdirSync(work, { recursive: true, mode: 0o700 });
+  writeFileSync(path.join(work, TLS_FILE), text, { mode: 0o600 });
+  // Not empty: Caddy would warn about an empty file at each start.
+  writeFileSync(path.join(work, OTHER_TLS_FILE), "# No certificate is asked for another name.\n", { mode: 0o600 });
+}
+
+/** `{ serial, fingerprint, notBefore, notAfter }` of the certificate that `port` shows for `host`, or null. */
+function shownCertificate(port, host) {
   return new Promise((resolve) => {
     // Only to see which certificate our own server shows: nothing is sent over the connection, so whether it is
     // trusted is not asked.
@@ -51,7 +67,10 @@ function shownFingerprint(port, host) {
     };
     socket.setTimeout(2000, () => end(null));
     socket.once("error", () => end(null));
-    socket.once("secureConnect", () => end(socket.getPeerX509Certificate()?.fingerprint256 ?? null));
+    socket.once("secureConnect", () => {
+      const leaf = socket.getPeerX509Certificate();
+      end(leaf ? { serial: leaf.serialNumber, fingerprint: leaf.fingerprint256, notBefore: leaf.validFromDate.getTime(), notAfter: leaf.validToDate.getTime() } : null);
+    });
   });
 }
 
@@ -73,6 +92,7 @@ export function caddy({ paths, settings, port = 8443 }) {
     },
     /** Caddy's signal to read its settings again, which works with the admin interface off. */
     reload: () => child?.kill("SIGUSR1"),
-    shown: () => shownFingerprint(port, settings.host),
+    certificate: () => shownCertificate(port, settings.host),
+    shown: async () => (await shownCertificate(port, settings.host))?.fingerprint ?? null,
   };
 }

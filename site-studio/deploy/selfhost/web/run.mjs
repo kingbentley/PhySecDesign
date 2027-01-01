@@ -1,8 +1,11 @@
-// The web server's container from its start to its end (story 2.21, D-2): the settings, the operator's files and
-// their checks, Caddy, and a look at the files every 30 seconds. The places, Caddy and the clock come in as
-// arguments, so that all of it is tested without Docker.
+// The web server's container from its start to its end (story 2.21, D-2): the settings, then one of the two ways
+// to a certificate, which never turns into the other. With the operator's files: their checks, Caddy, and a look
+// at the files every 30 seconds. With an authority: its root, the volume, Caddy, and a look every 5 seconds at
+// the certificate shown. The places, Caddy and the clock come in as arguments, so that all of it is tested
+// without Docker.
 import { rmSync } from "node:fs";
-import { writePair } from "./caddy.mjs";
+import { issuerText, keptProblem, LETS_ENCRYPT, readAuthorityRoot, watchAutomatic } from "./automatic.mjs";
+import { writeIssuer, writePair } from "./caddy.mjs";
 import { checkPair, readPair } from "./certificate.mjs";
 import { LINES } from "./lines.mjs";
 import { readWebSettings } from "./settings.mjs";
@@ -10,6 +13,8 @@ import { watchCertificate } from "./watch.mjs";
 
 /** How often the files are looked at. A line about a pair that fails needs two looks: within a minute. */
 export const LOOK_EVERY_MS = 30_000;
+/** How often the certificate from an authority is looked at, which is only a greeting inside the container. */
+export const SHOWN_LOOK_EVERY_MS = 5_000;
 /** How long a new pair may take to be shown, and how often that is asked. */
 const SHOWN_WITHIN_MS = 10_000;
 const SHOWN_EVERY_MS = 250;
@@ -21,7 +26,7 @@ const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
  * for every refusal and failure. `program(settings)` is caddy.mjs's `caddy`.
  */
 export function runWeb({ env, paths, say, program, timing = {} }) {
-  const { every = LOOK_EVERY_MS, shownWithin = SHOWN_WITHIN_MS, shownEvery = SHOWN_EVERY_MS, now = Date.now } = timing;
+  const { every = LOOK_EVERY_MS, lookAt = SHOWN_LOOK_EVERY_MS, shownWithin = SHOWN_WITHIN_MS, shownEvery = SHOWN_EVERY_MS, now = Date.now } = timing;
   let stopRequested = false;
   let server = null;
   let timer = null;
@@ -33,6 +38,71 @@ export function runWeb({ env, paths, say, program, timing = {} }) {
       return 1;
     }
     const { settings } = read;
+    return settings.certificates === "automatic" ? automatic(settings) : files(settings);
+  }
+
+  /** Runs the program until it ends, and looks every `period` while it does. */
+  async function serve(web, period, look, failedLine) {
+    server = web.start();
+    let ended = false;
+    /** The kind of failure already said, so that one that lasts is said once. */
+    let failed = null;
+    const next = () => {
+      timer = setTimeout(async () => {
+        try {
+          await look();
+          failed = null;
+        } catch (error) {
+          // What is served goes on being served, and it is looked at again.
+          const kind = error?.code ?? error?.name ?? "unknown";
+          if (kind !== failed) say(failedLine(kind));
+          failed = kind;
+        }
+        if (!ended && !stopRequested) next();
+      }, period);
+    };
+    next();
+    await server.exited;
+    ended = true;
+    clearTimeout(timer);
+    if (stopRequested) return 0;
+    say(LINES.ended);
+    return 1;
+  }
+
+  /** A certificate from an authority. The operator's certificate files are never read here (D-2, 1). */
+  async function automatic(settings) {
+    const root = readAuthorityRoot(paths.authorities);
+    if (!root.ok) {
+      say(LINES.rootRefused(root));
+      return 1;
+    }
+    // A forgotten ACME_DIRECTORY must not turn to Let's Encrypt.
+    if (root.file && !settings.directory) {
+      say(LINES.rootWithoutDirectory);
+      return 1;
+    }
+    const unwritable = keptProblem(paths.kept);
+    if (unwritable) {
+      say(LINES.keptUnwritable(unwritable));
+      return 1;
+    }
+    rmSync(paths.work, { recursive: true, force: true });
+    writeIssuer(paths.work, issuerText({ directory: settings.directory ?? LETS_ENCRYPT, email: settings.email }, root.file));
+    const web = program(settings);
+    if (!web.valid()) {
+      say(LINES.authorityNotTaken);
+      return 1;
+    }
+    if (stopRequested) return 0;
+    const named = settings.directory ?? "Let's Encrypt";
+    say(LINES.automatic(settings.host, named));
+    const watch = watchAutomatic({ host: settings.host, authority: named, say, now });
+    return serve(web, lookAt, async () => watch.look(await web.certificate()), LINES.shownFailed);
+  }
+
+  /** The operator's certificate files. */
+  async function files(settings) {
     const look = () => readPair(paths.certificates);
     const check = (pair) => checkPair(pair, settings.host);
     const pair = look();
@@ -84,31 +154,7 @@ export function runWeb({ env, paths, say, program, timing = {} }) {
 
     const watch = watchCertificate({ first: { digest: pair.digest, leaf: first.leaf }, read: look, check, install, say, now, host: settings.host });
     watch.start();
-    server = web.start();
-    let ended = false;
-    /** The kind of failure already said, so that one that lasts is said once. */
-    let failed = null;
-    const next = () => {
-      timer = setTimeout(async () => {
-        try {
-          await watch.look();
-          failed = null;
-        } catch (error) {
-          // The pair in use goes on being served, and the files are looked at again.
-          const kind = error?.code ?? error?.name ?? "unknown";
-          if (kind !== failed) say(LINES.lookFailed(kind));
-          failed = kind;
-        }
-        if (!ended && !stopRequested) next();
-      }, every);
-    };
-    next();
-    await server.exited;
-    ended = true;
-    clearTimeout(timer);
-    if (stopRequested) return 0;
-    say(LINES.ended);
-    return 1;
+    return serve(web, every, () => watch.look(), LINES.lookFailed);
   }
 
   const done = main().catch((error) => {

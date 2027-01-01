@@ -130,6 +130,7 @@ export async function checkHttps(kit) {
   async function installation(host, address) {
     const folder = path.join(temporaryFolder(), "selfhost");
     mkdirSync(path.join(folder, "certificates"), { recursive: true });
+    mkdirSync(path.join(folder, "authorities"));
     chmodSync(folder, 0o755);
     chmodSync(path.join(folder, "certificates"), 0o755);
     for (const name of ["docker-compose.yml", "docker-compose.ipv6.yml"]) copyFileSync(path.join(selfhost, name), path.join(folder, name));
@@ -371,8 +372,9 @@ export async function checkHttps(kit) {
     lay(pairOf("input.another.certificate", "input.another.key"));
     await refused("another name", new RegExp(`certificate\\.pem is not for ${HOST_A.replace(/\./g, "\\.")}`));
     lay(pairOf("input.good.certificate", "input.good.key"));
-    await refused("automatic", /CERTIFICATES: automatic certificates are not in this version yet/, { SITE_HOST: HOST_A, CERTIFICATES: "automatic" });
-    await refused("no way chosen", /CERTIFICATES: automatic certificates are not in this version yet/, { SITE_HOST: HOST_A });
+    // Each of these names ends in .test, which no public authority certifies: nothing is asked.
+    await refused("automatic", /SITE_HOST: no public certificate authority can certify .*CERTIFICATES=files.*ACME_DIRECTORY/, { SITE_HOST: HOST_A, CERTIFICATES: "automatic" });
+    await refused("no way chosen", /SITE_HOST: no public certificate authority can certify /, { SITE_HOST: HOST_A });
     await refused("a URL as host name", /SITE_HOST: give the name alone/, { SITE_HOST: `https://${HOST_A}`, CERTIFICATES: "files" });
     passed("each file that is missing, unreadable or does not fit ends the web server with the file and the fault");
 

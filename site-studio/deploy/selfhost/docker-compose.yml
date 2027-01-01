@@ -1,6 +1,8 @@
-# Site Survey Design on your own server, over HTTPS with your own certificate (story 2.21). From this folder:
-# copy .env.example to .env and set SITE_HOST, put certificate.pem and private-key.pem in certificates/, then
+# Site Survey Design on your own server, over HTTPS (story 2.21). From this folder: copy .env.example to .env
+# and set SITE_HOST, then
 #   docker compose up -d
+# The web server gets a certificate from Let's Encrypt by itself. For your own certificate set CERTIFICATES=files
+# and put certificate.pem and private-key.pem in certificates/.
 # Each host name is a Compose project of its own, with containers, networks and volumes of its own, in whatever
 # folder these files stand (D-5). Dots are taken out of the project's name, so two names that differ only in
 # their dots, such as ab.example.test and a.bexample.test, would share a
@@ -51,6 +53,10 @@ services:
       SITE_HOST: ${SITE_HOST}
       HTTPS_PORT: ${HTTPS_PORT:-443}
       CERTIFICATES: ${CERTIFICATES:-automatic}
+      ACME_DIRECTORY: ${ACME_DIRECTORY:-}
+      ACME_EMAIL: ${ACME_EMAIL:-}
+      # For tests only: how often the certificate is looked at. Leave it unset.
+      RENEW_INTERVAL: ${RENEW_INTERVAL:-}
     ports:
       - "${LISTEN_ADDRESS:-0.0.0.0}:${HTTP_PORT:-80}:8080"
       - "${LISTEN_ADDRESS:-0.0.0.0}:${HTTPS_PORT:-443}:8443"
@@ -58,6 +64,8 @@ services:
       # Read-only: the web server connects to the socket and can neither remove nor replace it.
       - socket:/run/site-studio:ro
       - ./certificates:/certificates:ro
+      - ./authorities:/authorities:ro
+      - certificates-kept:/certificates-kept
     networks: [web]
     # So that a stop ends the web server first, while the application still answers what is in progress.
     depends_on: [app]
@@ -65,6 +73,8 @@ services:
 volumes:
   records: {}
   socket: {}
+  # The certificates from an authority, their keys and the account there. Apart from the records.
+  certificates-kept: {}
 
 networks:
   outgoing: {}

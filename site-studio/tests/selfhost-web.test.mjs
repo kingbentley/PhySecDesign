@@ -1,6 +1,8 @@
-// The rules of the self-hosted web server (story 2.21, part 2), without Docker: the settings, the checks of the
-// operator's files, what happens to a renewed pair, the start with a stand-in for Caddy, and what the delivered
-// Caddyfile and Compose files say. The image itself is checked by `npm run smoke:selfhost-image -- https`.
+// The rules of the self-hosted web server (story 2.21, parts 2 and 3), without Docker: the settings, the checks
+// of the operator's files and of an authority's root, what happens to a renewed pair, what is said about an
+// authority's certificate, the start with a stand-in for Caddy, and what the delivered Caddyfile and Compose
+// files say. The images themselves are checked by `npm run smoke:selfhost-image -- https` and
+// `npm run smoke:selfhost-certificates`.
 // Every key and certificate is made for the run.
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
@@ -10,7 +12,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, before, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { caddyEnvironment, TLS_FILE, writePair } from "../deploy/selfhost/web/caddy.mjs";
+import { issuerText, keptProblem, LETS_ENCRYPT, privateName, readAuthorityRoot, watchAutomatic } from "../deploy/selfhost/web/automatic.mjs";
+import { caddyEnvironment, OTHER_TLS_FILE, TLS_FILE, writePair } from "../deploy/selfhost/web/caddy.mjs";
 import { checkPair, readPair } from "../deploy/selfhost/web/certificate.mjs";
 import { fault, LINES } from "../deploy/selfhost/web/lines.mjs";
 import { runWeb } from "../deploy/selfhost/web/run.mjs";
@@ -89,19 +92,61 @@ function holdsNoKey(text, key) {
 }
 
 describe("the web server's settings", () => {
-  test("files is the one way in this version, and nothing changes to the other by itself", () => {
-    assert.deepEqual(readWebSettings({ SITE_HOST: "A.Example.Test", CERTIFICATES: "files" }), { ok: true, settings: { host: HOST, port: 443, authority: HOST } });
+  const read = (env) => readWebSettings({ SITE_HOST: "survey.example.com", ...env });
+  const files = { settings: { host: HOST, port: 443, authority: HOST, certificates: "files", directory: null, email: null, renewInterval: null }, ok: true };
+
+  test("an authority's certificate unless files is chosen, and nothing changes to the other by itself", () => {
+    assert.deepEqual(readWebSettings({ SITE_HOST: "A.Example.Test", CERTIFICATES: "files" }), files);
     assert.equal(readWebSettings({ SITE_HOST: HOST, CERTIFICATES: "files", HTTPS_PORT: "9443" }).settings.authority, `${HOST}:9443`);
-    for (const certificates_ of [undefined, "", "automatic", "Files", "files "]) {
-      const read = readWebSettings({ SITE_HOST: HOST, CERTIFICATES: certificates_ });
-      assert.equal(read.setting, "CERTIFICATES", String(certificates_));
+    for (const chosen of [undefined, "", "automatic"]) assert.equal(read({ CERTIFICATES: chosen }).settings.certificates, "automatic", String(chosen));
+    for (const chosen of ["Files", "files ", "Automatic", "acme"]) assert.equal(read({ CERTIFICATES: chosen }).setting, "CERTIFICATES", chosen);
+  });
+
+  test("a name that no public authority can certify is refused with the two ways out, unless an authority is named", () => {
+    for (const host of ["survey", "survey.local", "survey.internal", "survey.lan", "nas.home.arpa", "a.localhost", "a.example.test", "a.example", "a.invalid", "Survey.Internal"]) {
+      const refused = readWebSettings({ SITE_HOST: host });
+      assert.equal(refused.setting, "SITE_HOST", host);
+      assert.match(refused.problem, /CERTIFICATES=files.*certificate\.pem.*private-key\.pem.*ACME_DIRECTORY/, host);
+      assert.equal(readWebSettings({ SITE_HOST: host, ACME_DIRECTORY: "https://ca.internal/acme/acme/directory" }).ok, true, host);
+      assert.equal(readWebSettings({ SITE_HOST: host, CERTIFICATES: "files" }).ok, true, host);
     }
-    assert.match(readWebSettings({ SITE_HOST: HOST }).problem, /not in this version.*files.*certificate\.pem.*private-key\.pem/);
+    // Only the endings, not the same letters elsewhere.
+    for (const host of ["survey.example.com", "test.example.com", "local.example.org", "survey.internal.example.net", "survey.contest", "survey.mylan"]) assert.equal(privateName(host), false, host);
+  });
+
+  test("an authority's address is https, without a user, a question mark or what the settings file could read", () => {
+    for (const value of ["https://ca.example.com/directory", "https://ca.internal:9000/acme/my%20acme/directory", "https://10.0.0.1:14000/dir", "https://[fd00::1]:9000/dir", "https://ca.example.com"]) {
+      assert.equal(read({ ACME_DIRECTORY: value }).settings?.directory, value, value);
+    }
+    const secret = "s3cr3t-value";
+    for (const value of [`http://ca.example.com/${secret}`, "ca.example.com/directory", `https://user:${secret}@ca.example.com/d`, `https://ca.example.com/d?key=${secret}`, `https://ca.example.com/d#${secret}`, "https://ca.example.com/a b", "https://ca.example.com/{env.X}", "https://ca.example.com/d\n}", " https://ca.example.com/d", "https://", "https://:9000/d", "HTTPS://ca.example.com/d"]) {
+      const refused = read({ ACME_DIRECTORY: value });
+      assert.equal(refused.setting, "ACME_DIRECTORY", value);
+      assert.ok(!refused.problem.includes(secret), value);
+    }
+  });
+
+  test("an e-mail address of a wrong form is refused", () => {
+    assert.equal(read({ ACME_EMAIL: "admin+acme@example.co.uk" }).settings.email, "admin+acme@example.co.uk");
+    for (const value of ["admin", "admin@localhost", "a b@example.com", "a@example.com,b@example.com", "mailto:a@example.com", "a@example.com}", "{env.HOME}@example.com", "a@exa\nmple.com"]) {
+      assert.equal(read({ ACME_EMAIL: value }).setting, "ACME_EMAIL", value);
+    }
+  });
+
+  test("the interval for tests is from 5 seconds to 10 minutes, or refused", () => {
+    assert.equal(read({}).settings.renewInterval, null);
+    for (const value of ["5s", "600s", "10m", "1m"]) assert.equal(read({ RENEW_INTERVAL: value }).settings.renewInterval, value, value);
+    for (const value of ["0s", "4s", "601s", "11m", "1h", "100ms", "5", "-5s", "5s ", "1m30s"]) {
+      const refused = read({ RENEW_INTERVAL: value });
+      assert.equal(refused.setting, "RENEW_INTERVAL", value);
+      assert.match(refused.problem, /for tests only/, value);
+    }
   });
 
   test("a host name or port of a wrong form is refused", () => {
     for (const host of [undefined, "", "https://a.example", "a.example:443", "*.example", "10.0.0.1", "a.example.", 'a.example"} {']) {
       assert.equal(readWebSettings({ SITE_HOST: host, CERTIFICATES: "files" }).setting, "SITE_HOST", String(host));
+      assert.equal(readWebSettings({ SITE_HOST: host }).setting, "SITE_HOST", String(host));
     }
     assert.equal(readWebSettings({ SITE_HOST: HOST, CERTIFICATES: "files", HTTPS_PORT: "443}" }).setting, "HTTPS_PORT");
   });
@@ -341,7 +386,7 @@ const LIMIT = { timeout: 20_000 };
 /** `runWeb` with a stand-in for Caddy. */
 function web(t, files, { env = {}, valid = () => true, shown: answer = (now) => now, reloaded = () => {}, asked = () => {} } = {}) {
   const root = folder(t);
-  const paths = { certificates: certificates(t, files), work: path.join(root, "work"), socket: "/s/app.sock" };
+  const paths = { certificates: certificates(t, files), authorities: folder(t), kept: folder(t), work: path.join(root, "work"), socket: "/s/app.sock" };
   const said = [];
   const events = [];
   let end = null;
@@ -379,7 +424,7 @@ function web(t, files, { env = {}, valid = () => true, shown: answer = (now) => 
 
 describe("the web server's start", { skip: noOpenssl }, () => {
   test("a refusal starts nothing, and writes no copy of anything", LIMIT, async (t) => {
-    for (const [files, env] of [[{ key: made.good.key }, {}], [made.other, {}], [made.good, { CERTIFICATES: "automatic" }], [made.good, { SITE_HOST: "" }], [{}, { CERTIFICATES: "" }]]) {
+    for (const [files, env] of [[{ key: made.good.key }, {}], [made.other, {}], [made.good, { SITE_HOST: "" }], [made.good, { CERTIFICATES: "both" }], [made.good, { CERTIFICATES: "" }], [made.good, { ACME_DIRECTORY: "http://ca.example.com" }]]) {
       const started = web(t, files, { env });
       assert.equal(await started.done, 1);
       assert.deepEqual(started.events, []);
@@ -494,15 +539,211 @@ describe("the web server's start", { skip: noOpenssl }, () => {
   });
 });
 
+/** `runWeb` with an authority and a stand-in for Caddy. `lay(paths)` sets up the folders before the start. */
+function authority_(t, { env = {}, lay = () => {}, valid = true, shown = () => null, timing = {} } = {}) {
+  const root = folder(t);
+  // No folder of the operator's certificate files is there at all: a look into it would be a fault that ends the start.
+  const paths = { certificates: null, authorities: folder(t), kept: folder(t), work: path.join(root, "work"), socket: "/s/app.sock" };
+  lay(paths);
+  const said = [];
+  const events = [];
+  let end = null;
+  let given = null;
+  const program = (settings) => {
+    given = settings;
+    return {
+      valid: () => valid,
+      start() {
+        events.push("start");
+        return { exited: new Promise((resolve) => (end = resolve)), stop: () => end(), kill: () => end() };
+      },
+      certificate: async () => shown(),
+    };
+  };
+  const started = runWeb({ env: { SITE_HOST: "survey.example.com", ...env }, paths, say: (line) => said.push(line), program, timing: { lookAt: 5, ...timing } });
+  t.after(() => started.stop());
+  const until = async (what, reached) => {
+    for (let tries = 0; tries < 500; tries += 1) {
+      if (reached()) return;
+      await new Promise((next) => setTimeout(next, 10));
+    }
+    assert.fail(`${what} did not happen: ${said.join(" | ")}`);
+  };
+  const issuer = () => readFileSync(path.join(paths.work, TLS_FILE), "utf8");
+  return { ...started, paths, said, events, until, issuer, settings: () => given };
+}
+
+const leaf = (fingerprint, notBefore, notAfter) => ({ serial: `0${fingerprint}`, fingerprint, notBefore, notAfter });
+
+describe("the web server's start with an authority", () => {
+  test("with the host name alone, Let's Encrypt is named on the site and nothing else", LIMIT, async (t) => {
+    const started = authority_(t);
+    await started.until("the start", () => started.events.includes("start"));
+    assert.equal(started.issuer(), `tls {\n\tissuer acme {\n\t\tdir ${LETS_ENCRYPT}\n\t}\n}\n`);
+    assert.equal(LETS_ENCRYPT, "https://acme-v02.api.letsencrypt.org/directory");
+    assert.match(readFileSync(path.join(started.paths.work, OTHER_TLS_FILE), "utf8"), /^#[^\n]*\n$/);
+    assert.deepEqual(started.said, [LINES.automatic("survey.example.com", "Let's Encrypt")]);
+    assert.equal(started.settings().certificates, "automatic");
+    started.stop();
+    assert.equal(await started.done, 0);
+  });
+
+  test("a named authority is asked alone, with its address for e-mail and its root", { ...LIMIT, skip: noOpenssl }, async (t) => {
+    const directory = "https://ca.internal:9000/acme/acme/directory";
+    const started = authority_(t, { env: { SITE_HOST: "survey.internal", ACME_DIRECTORY: directory, ACME_EMAIL: "a@example.com" }, lay: (paths) => writeFileSync(path.join(paths.authorities, "acme-authority.pem"), authority) });
+    await started.until("the start", () => started.events.includes("start"));
+    assert.equal(started.issuer(), `tls {\n\tissuer acme {\n\t\tdir ${directory}\n\t\temail a@example.com\n\t\ttrusted_roots ${path.join(started.paths.authorities, "acme-authority.pem")}\n\t}\n}\n`);
+    assert.deepEqual(started.said, [LINES.automatic("survey.internal", directory)]);
+  });
+
+  test("an authority's root without its address is refused: Let's Encrypt is not asked in its place", { ...LIMIT, skip: noOpenssl }, async (t) => {
+    const started = authority_(t, { lay: (paths) => writeFileSync(path.join(paths.authorities, "acme-authority.pem"), authority) });
+    assert.equal(await started.done, 1);
+    assert.deepEqual(started.events, []);
+    assert.deepEqual(started.said, [LINES.rootWithoutDirectory]);
+  });
+
+  test("a root of a wrong form, a volume that cannot be written and settings not taken end the start with a line", { ...LIMIT, skip: noOpenssl }, async (t) => {
+    const env = { ACME_DIRECTORY: "https://ca.example.com/d" };
+    const lay = (text) => (paths) => writeFileSync(path.join(paths.authorities, "acme-authority.pem"), text);
+    for (const [name, options, line] of [
+      ["no certificate", { env, lay: lay("nothing\n") }, /authorities\/acme-authority\.pem holds no certificate/],
+      ["a key", { env, lay: lay(authority + made.good.key) }, /acme-authority\.pem holds a private key/],
+      ["a server's certificate", { env, lay: lay(made.good.certificate) }, /acme-authority\.pem holds a certificate that is not an authority's.*ACME_DIRECTORY/],
+      ["a broken certificate", { env, lay: lay("-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n") }, /acme-authority\.pem holds a certificate that cannot be read/],
+      ["a folder", { env, lay: (paths) => mkdirSync(path.join(paths.authorities, "acme-authority.pem")) }, /acme-authority\.pem is not a file/],
+      ["no volume", { lay: (paths) => (paths.kept = path.join(paths.kept, "none")) }, /certificates-kept cannot be written \(ENOENT\)/],
+      ["not taken", { valid: false }, /did not take the settings of the authority.*ACME_DIRECTORY/],
+    ]) {
+      const started = authority_(t, options);
+      assert.equal(await started.done, 1, name);
+      assert.deepEqual(started.events, [], name);
+      assert.equal(started.said.length, 1, name);
+      assert.match(started.said[0], line, name);
+      holdsNoKey(started.said[0], made.good.key);
+    }
+  });
+
+  test("the certificate shown is looked at and said, and a look that fails is said once", LIMIT, async (t) => {
+    let answer = () => leaf("AA", Date.now() - DAY, Date.now() + 80 * DAY);
+    const started = authority_(t, { shown: () => answer() });
+    await started.until("the line", () => started.said.some((line) => line.includes("serial 0AA")));
+    let looks = 0;
+    answer = () => {
+      looks += 1;
+      throw Object.assign(new Error("x"), { code: "EMFILE" });
+    };
+    await started.until("several looks", () => looks >= 3);
+    assert.equal(started.said.filter((line) => line === LINES.shownFailed("EMFILE")).length, 1);
+    answer = () => leaf("BB", Date.now() - DAY, Date.now() + 80 * DAY);
+    await started.until("the renewed one", () => started.said.some((line) => line.includes("serial 0BB")));
+    assert.equal(started.said.length, 4);
+  });
+
+  test("with the operator's files no authority is named anywhere, and nothing is kept on the volume", { skip: noOpenssl }, () => {
+    const settings = readWebSettings({ SITE_HOST: HOST, CERTIFICATES: "files", ACME_DIRECTORY: "https://ca.example.com/d" }).settings;
+    const env = caddyEnvironment({ settings, paths: { work: "/w", kept: "/k", socket: "/s" } });
+    assert.equal(env.AUTO_HTTPS, "off");
+    assert.equal(env.STORAGE, path.join("/w", "storage"));
+    assert.equal(env.OTHER_TLS_FILE, env.TLS_FILE);
+    assert.ok(!Object.values(env).some((value) => value.includes("ca.example.com")));
+  });
+});
+
+describe("what is said about an authority's certificate", () => {
+  const HOUR = 60 * 60 * 1000;
+  function watched() {
+    const at = { now: 1000 * DAY, said: [] };
+    const watch = watchAutomatic({ host: "s.example.com", authority: "the authority", say: (line) => at.said.push(line), now: () => at.now });
+    return { at, look: (certificate) => watch.look(certificate) };
+  }
+
+  test("that there is none: from 30 seconds after the start, then each hour, and what to check", () => {
+    const { at, look } = watched();
+    look(null);
+    at.now += 29_999;
+    look(null);
+    assert.deepEqual(at.said, []);
+    at.now += 1;
+    look(null);
+    look(null);
+    assert.deepEqual(at.said, [LINES.noCertificate("s.example.com", "the authority")]);
+    assert.match(at.said[0], /No certificate for s\.example\.com yet.*DNS.*ports 80 and 443.*the authority.*tries again/);
+    at.now += HOUR - 1;
+    look(null);
+    assert.equal(at.said.length, 1);
+    at.now += 1;
+    look(null);
+    assert.equal(at.said.length, 2);
+  });
+
+  test("each new certificate once; a greeting that fails later says nothing", () => {
+    const { at, look } = watched();
+    const first = leaf("AA", at.now, at.now + 90 * DAY);
+    look(first);
+    look(first);
+    at.now += DAY;
+    look(null);
+    assert.deepEqual(at.said, [LINES.obtained("s.example.com", first)]);
+    look(leaf("BB", at.now, at.now + 90 * DAY));
+    assert.match(at.said[1], /serial 0BB, valid until/);
+    assert.equal(at.said.length, 2);
+  });
+
+  test("that it has not been renewed: from a quarter of its lifetime, then each day, and after its end", () => {
+    const { at, look } = watched();
+    const began = at.now;
+    const one = leaf("AA", began, began + 80 * DAY);
+    look(one);
+    at.now = began + 60 * DAY - 1;
+    look(one);
+    assert.equal(at.said.length, 1);
+    at.now += 1;
+    look(one);
+    look(one);
+    assert.equal(at.said.length, 2);
+    assert.match(at.said[1], /has not been renewed and expires at .*DNS.*ports 80 and 443/);
+    at.now += DAY;
+    look(one);
+    assert.equal(at.said.length, 3);
+    at.now = one.notAfter;
+    at.now += DAY;
+    look(one);
+    assert.match(at.said.at(-1), /has not been renewed and expired at /);
+    look(leaf("BB", at.now, at.now + 80 * DAY));
+    assert.match(at.said.at(-1), /serial 0BB/);
+  });
+
+  test("the root of a private authority: none, or a certificate of an authority", { skip: noOpenssl }, (t) => {
+    const at = folder(t);
+    assert.deepEqual(readAuthorityRoot(at), { ok: true, file: null });
+    writeFileSync(path.join(at, "acme-authority.pem"), authority + authority);
+    assert.deepEqual(readAuthorityRoot(at), { ok: true, file: path.join(at, "acme-authority.pem") });
+    assert.equal(keptProblem(at), null);
+    assert.deepEqual(readdirSync(at), ["acme-authority.pem"]);
+    assert.equal(issuerText({ directory: "https://c/d", email: null }, null), "tls {\n\tissuer acme {\n\t\tdir https://c/d\n\t}\n}\n");
+  });
+});
+
 /** The delivered files without their comments. */
 const delivered = (name) => readFileSync(path.join(selfhost, name), "utf8").split(/\r?\n/).filter((line) => !line.trim().startsWith("#")).join("\n");
 
 describe("the delivered Caddyfile", () => {
   const text = delivered("Caddyfile");
 
-  test("asks no authority for anything, has no administration and no HTTP/3", () => {
-    for (const line of ["admin off", "persist_config off", "auto_https off", "ocsp_stapling off", "skip_install_trust", "protocols h1 h2"]) assert.ok(text.includes(line), line);
-    assert.doesNotMatch(text, /acme|on_demand|tls internal|h3/);
+  test("names no authority itself, has no administration and no HTTP/3, and makes no authority of its own", () => {
+    for (const line of ["admin off", "persist_config off", "auto_https {$AUTO_HTTPS}", "storage file_system {$STORAGE}", "ocsp_stapling off", "protocols h1 h2"]) assert.ok(text.includes(line), line);
+    // The authority is written by the start, on the site. `skip_install_trust` would make Caddy's own one, key and all.
+    assert.doesNotMatch(text, /acme|cert_issuer|cert_ca|email|on_demand|tls internal|local_certs|skip_install_trust|h3/);
+  });
+
+  test("renews on Caddy's own rule, a third of the lifetime left, and looks every 10 minutes", () => {
+    assert.doesNotMatch(text, /renewal_window_ratio/);
+    assert.match(text, /renew_interval \{\$RENEW_INTERVAL\}/);
+    const settings = readWebSettings({ SITE_HOST: "survey.example.com" }).settings;
+    const env = caddyEnvironment({ settings, paths: { work: "/w", kept: "/certificates-kept", socket: "/s" } });
+    assert.deepEqual([env.AUTO_HTTPS, env.STORAGE, env.RENEW_INTERVAL], ["disable_redirects", "/certificates-kept", "10m"]);
+    assert.notEqual(env.OTHER_TLS_FILE, env.TLS_FILE);
   });
 
   test("refuses a server address over plain HTTP with the body of shared/refusal.ts", () => {
@@ -563,7 +804,7 @@ describe("the delivered Caddyfile", () => {
   });
 
   test("names only settings that the program is given", () => {
-    const env = caddyEnvironment({ settings: { host: "a.b.example", authority: "a.b.example:9443" }, paths: { work: "/w", socket: "/s" } });
+    const env = caddyEnvironment({ settings: { host: "a.b.example", authority: "a.b.example:9443", certificates: "files" }, paths: { work: "/w", socket: "/s" } });
     for (const [, name] of text.matchAll(/\{\$([A-Z_]+)\}/g)) assert.ok(name in env, name);
     assert.equal(env.SITE_HOST_PATTERN, "a\\.b\\.example");
     assert.equal("DEPLOYMENT_KEY" in env, false);
@@ -583,8 +824,11 @@ describe("the delivered Compose files", () => {
     assert.equal(service("web").match(/- "\$\{LISTEN_ADDRESS:-0\.0\.0\.0\}:\$\{HTTPS?_PORT:-(80|443)\}:8(080|443)"/g).length, 2);
   });
 
-  test("give the web server the socket and the certificates read-only", () => {
-    for (const line of ["- socket:/run/site-studio:ro\n", "- ./certificates:/certificates:ro\n"]) assert.ok(service("web").includes(line), line);
+  test("give the web server the socket, the certificates and the authorities read-only, and the kept volume", () => {
+    for (const line of ["- socket:/run/site-studio:ro\n", "- ./certificates:/certificates:ro\n", "- ./authorities:/authorities:ro\n", "- certificates-kept:/certificates-kept\n"]) assert.ok(service("web").includes(line), line);
+    assert.match(compose, /\nvolumes:\n(  [a-z-]+: \{\}\n)*  certificates-kept: \{\}\n/);
+    assert.doesNotMatch(service("app"), /certificates-kept|ACME_/);
+    for (const name of ["CERTIFICATES: ${CERTIFICATES:-automatic}", "ACME_DIRECTORY: ${ACME_DIRECTORY:-}", "ACME_EMAIL: ${ACME_EMAIL:-}", "RENEW_INTERVAL: ${RENEW_INTERVAL:-}"]) assert.ok(service("web").includes(name), name);
   });
 
   test("give both containers few rights, a stop of 60 seconds, bounded logs and a restart", () => {
