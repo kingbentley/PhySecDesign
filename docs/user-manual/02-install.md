@@ -6,19 +6,19 @@ There are two kinds of server:
 
 | | Cloudflare | Your own server (self-hosted) |
 | --- | --- | --- |
-| Can people use it today? | Yes | **Not yet.** It starts, but its first set-up cannot be completed. See [Your own server](#your-own-server-self-hosted). |
-| What you need | A Cloudflare account on the Workers Paid plan | A computer that runs the server program, and a web server in front that provides https |
+| Can people use it today? | Yes | You can install it from the source files. It is **not yet a supported way** to run the product. See [Your own server](#your-own-server-self-hosted). |
+| What you need | A Cloudflare account on the Workers Paid plan | A Linux server with Docker, and a host name of its own |
 | Way back in for a locked-out only administrator | Yes, a command | None yet |
 
-> The commands in this chapter come from the product's own instructions and program files. The Cloudflare commands were not run while writing this manual.
+> The Cloudflare commands in this chapter come from the product's own instructions and program files. They were not run while writing this manual. The file `COVERAGE.md` of the manual says what was run for your own server.
 
 ## Before you start
 
-You need:
+For your own server, go straight to [Your own server](#your-own-server-self-hosted). For Cloudflare you need:
 
 - A computer with **Node.js 22.13 or later**.
 - A copy of the Site Survey Design source files.
-- For Cloudflare: an account on the **Workers Paid** plan, and permission to manage Workers in it.
+- An account on the **Workers Paid** plan, and permission to manage Workers in it.
 - A safe place outside the Cloudflare account for one secret, for example your organisation's password manager.
 
 ## Install on Cloudflare
@@ -125,34 +125,308 @@ Some early test installations cannot be brought up to date. If people cannot sig
 
 ## Your own server (self-hosted)
 
-**You cannot complete this kind of installation yet.** We started the server exactly as the product's instructions say. The set-up page opened, but it refused every set-up code with this message:
+Site Survey Design runs on your own Linux server as two Docker containers: the application, and a web server that provides https. Your records stay on your server.
 
-> "Set-up is not available yet: no set-up code has been issued for this installation. Deploy again to get one."
+Read this first:
 
-A self-hosted server is not given a set-up code, and there is no command yet that issues one. The ready-made package for your own server (a Docker image) does not exist yet either.
+- **It is installed from the source files.** No ready-made image is published. Your server builds the images itself.
+- **It is not yet a supported way to run the product.** Use it to try the product. The product is still for testing.
+- A certificate that is obtained by itself was tested only with a private certificate authority, never with Let's Encrypt.
+- There is no way back in yet if the only administrator is locked out, and no backup feature.
 
-If you are evaluating the product, you can see how the server starts:
+Words used below: a **container** is a program that Docker runs, apart from the rest of the server. An **image** is what a container is made from. A **volume** is where Docker keeps data that must stay.
 
-1. In the `site-studio` folder, run `npm ci` and then `npm run build`.
-2. Make a deployment key and keep a copy of it:
+### What you need
+
+- A Linux server (x64 or arm64) with **Docker Engine** and the **Docker Compose** plugin, installed as [Docker's instructions](https://docs.docker.com/engine/install/) say. Rootless Docker is not supported.
+- The source files of Site Survey Design: the whole folder, copied to the server.
+- A **host name** for this installation, such as `survey.example.com`, with a DNS entry that points to the server. Each installation needs its own host name.
+- Ports **80** and **443** on the server, not used by another program.
+- A certificate. Choose one of two ways:
+
+| Way | When | What you need |
+| --- | --- | --- |
+| By itself, from Let's Encrypt | The server can be reached from the internet | A public host name, and ports 80 and 443 open from the internet. Using it accepts Let's Encrypt's terms, and the host name becomes public. |
+| Your own files | An internal server, or your organisation issues certificates | A certificate for the host name, with its chain, and its private key without a passphrase. The browsers of your people must trust whoever issued it. |
+
+- A password manager, for one secret.
+
+### Install
+
+Type each command, then press Enter. If a `docker` command answers "permission denied", put `sudo` and a space in front of it, every time.
+
+1. Check that Docker works. Both commands print a version:
 
    ```
-   node -e "console.log(require('node:crypto').randomBytes(32).toString('base64url'))"
+   docker version
+   docker compose version
    ```
 
-3. Put the key in the variable `DEPLOYMENT_KEY`. In PowerShell, type `$env:DEPLOYMENT_KEY = Read-Host "Deployment key"`. On Linux, type `read -rs DEPLOYMENT_KEY && export DEPLOYMENT_KEY`. Then paste the key. Give the server the same key every time it starts.
-4. Create an empty folder for its data, and start the server. Put the full path of your folder after `do-storage=`:
+2. Go to the set-up folder. `PhySecDesign` is the folder with the source files:
 
    ```
-   npx workerd serve deploy/selfhost/config.capnp --directory-path do-storage=/var/lib/site-studio/do --directory-path assets=dist/client --socket-addr http=127.0.0.1:8787
+   cd PhySecDesign/site-studio/deploy/selfhost
    ```
 
-5. Open `http://127.0.0.1:8787` on the same computer. You see **Set up this installation**. You cannot go further. Press Ctrl+C in the terminal to stop the server.
+   Do every later command of this chapter in this folder.
 
-For planning, two things to know about a server of your own:
+3. Make your settings file, readable by you alone:
 
-- A web server in front of it must provide https, and must wait at least 60 seconds for an answer, because sending an email can take up to 50 seconds.
-- Email through a mail server on a private network, or one with a certificate from your organisation's own authority, needs an extra setting in `deploy/selfhost/config.capnp`. The product's `README.md`, under "Email through your own mail server", gives the steps.
+   ```
+   cp .env.example .env
+   chmod 600 .env
+   ```
+
+4. Make the **deployment key**. It protects two-step verification and the saved email password:
+
+   ```
+   openssl rand -base64 32 | tr '+/' '-_' | tr -d '='
+   ```
+
+   It prints 43 characters. **Save them in your password manager now.** Use this key every time, and never change it. If it is lost or changed, authenticator codes stop working and no email can be sent. Anyone who may use Docker on the server can read the key, with `docker inspect` or `docker compose config`.
+
+5. Open the settings file in an editor:
+
+   ```
+   nano .env
+   ```
+
+   Find the line `SITE_HOST=` and type your host name after the `=`, with no `https://` in front. Find the line `DEPLOYMENT_KEY=` and paste the key after the `=`. Leave no spaces.
+
+   ```
+   SITE_HOST=survey.example.com
+   DEPLOYMENT_KEY=paste-your-key-here
+   ```
+
+6. Choose the certificate, in the same file:
+   - **Let's Encrypt:** leave the line `CERTIFICATES=automatic` as it is.
+   - **Your own files:** change that line to `CERTIFICATES=files`.
+   - **Your organisation's own certificate authority with an automatic service (ACME):** leave `CERTIFICATES=automatic`, add the line `ACME_DIRECTORY=` with the authority's `https://` address, and copy the authority's root certificate to `authorities/acme-authority.pem`. Then `chmod 755 authorities` and `chmod 644 authorities/acme-authority.pem`.
+
+   Save and close the editor: press Ctrl+O, Enter, then Ctrl+X.
+
+7. **Only for your own files:** copy them into the folder `certificates`, with exactly these names. Put the path of your own files in place of the first path of each `cp` command. The file with the certificate holds the server's own certificate first, then its chain.
+
+   ```
+   cp /path/to/your-certificate.pem certificates/certificate.pem
+   cp /path/to/your-key.pem certificates/private-key.pem
+   chmod 755 certificates
+   chmod 644 certificates/certificate.pem
+   sudo chown 65532 certificates/private-key.pem
+   sudo chmod 400 certificates/private-key.pem
+   ```
+
+   65532 is the user that the web server runs as. It is not a person's account.
+
+8. Build and start:
+
+   ```
+   docker compose up -d
+   ```
+
+   The first time takes several minutes. The server needs the internet for it, to download the parts it is built from.
+
+9. Wait a minute, then look:
+
+   ```
+   docker compose ps
+   ```
+
+   **It worked when** two lines, one ending in `-app-1` and one in `-web-1`, say `(healthy)`.
+
+10. Find the set-up code:
+
+    ```
+    docker compose logs app
+    ```
+
+    Look for the line `Set-up code:`. The next lines give the address to open. Each start prints a new code, and only the last one works. If you lose it, run this command again.
+
+11. Check the web server. With Let's Encrypt, it says within a minute that a certificate is in use:
+
+    ```
+    docker compose logs web
+    ```
+
+12. Go on with [Set up the installation](03-first-set-up.md) straight away. Until you do, anyone who can read the server's output could use the code.
+
+Docker starts the containers again by itself after the server restarts, if Docker itself starts with the server.
+
+### If it does not start
+
+Look at what the two containers said:
+
+```
+docker compose logs app
+docker compose logs web
+```
+
+After you correct something, run `docker compose up -d` again.
+
+| What you see | What to do |
+| --- | --- |
+| "SITE_HOST is not set. Set it in the file .env beside docker-compose.yml …" | Type your host name after `SITE_HOST=` in `.env`. |
+| "The server did not start. SITE_HOST: …" or "The web server did not start. SITE_HOST: give the name alone …" | Type the name alone, without `https://`, without a port and without a dot at the end. It cannot be an IP address. |
+| "… no public certificate authority can certify …" | A name such as `survey.internal` cannot get a certificate from Let's Encrypt. Set `CERTIFICATES=files` and use your own files. |
+| "port is already allocated" or "address already in use" | Another program uses port 80 or 443. Stop it, or set `HTTP_PORT` and `HTTPS_PORT` in `.env` to other numbers. Then people type the https port in the address. Let's Encrypt needs 80 and 443. |
+| "certificates/certificate.pem is missing." or "certificates/private-key.pem is missing." | Copy the file there, with exactly that name. |
+| "certificates/private-key.pem cannot be read by user 65532 …" | Run the two `sudo` commands of step 7. |
+| "… is not the key of the certificate …" | The two files do not belong together. Copy the right pair. |
+| "certificates/certificate.pem is not for survey.example.com …" | The certificate is for another name. Get one for your host name. |
+| "… has the server's certificate after another one …" | Put the server's own certificate first in the file, then the chain. |
+| "… is protected by a passphrase …" | Write the key without one, with the command the line shows. |
+| "No certificate for … yet …" | Check that the DNS entry points to this server and that ports 80 and 443 reach it from the internet. The web server tries again by itself. |
+| "DEPLOYMENT_KEY is not a deployment key. …" | The key in `.env` is not complete. Copy it again from your password manager. |
+| "No DEPLOYMENT_KEY is set, …" | The server runs, but without two-step verification and email. Do steps 4 and 5, then run `docker compose up -d`. |
+| "DEPLOYMENT_KEY is not the key that these records were saved with. …" | Put the original key back. |
+| "These records belong to …" | The host name changed. See [Change the host name](#change-the-host-name). |
+| "Another container is using these records. …" | An installation with these records already runs. Stop it first. |
+| "Set-up was completed on this installation, and now the records say that there is no administrator …" | Records are missing. Do not go on: copy the volume as it is, and ask whoever knows Docker for help. |
+
+Another line that starts with "The server did not start." or "The web server did not start." names what is wrong. The product's `README.md`, under "Your own server with Docker", lists them all.
+
+In the browser:
+
+- A warning about the certificate: the browser does not trust whoever issued it, or there is no certificate yet. Do not go past the warning.
+- "Site Survey Design is not available for the moment. Try again shortly.": the application is not running yet. Wait, then look at `docker compose logs app`.
+- An empty page: the address is not the one in `SITE_HOST`.
+
+### Look after it
+
+All commands are run in the folder of step 2.
+
+| To | Type |
+| --- | --- |
+| See whether it runs | `docker compose ps` |
+| See what it says | `docker compose logs app` or `docker compose logs web` |
+| Stop it. Everything is kept | `docker compose down` |
+| Start it | `docker compose up -d` |
+
+**Never type `docker compose down -v`.** It deletes all records, files and certificates for good. So does `docker volume prune -a` while the installation is stopped.
+
+**Renew your own certificate** before it expires. Take the key file back, copy both new files over the old ones, and give the key to the web server again:
+
+```
+sudo chown $(id -u) certificates/private-key.pem
+chmod 600 certificates/private-key.pem
+cp /path/to/your-new-certificate.pem certificates/certificate.pem
+cp /path/to/your-new-key.pem certificates/private-key.pem
+chmod 644 certificates/certificate.pem
+sudo chown 65532 certificates/private-key.pem
+sudo chmod 400 certificates/private-key.pem
+```
+
+The web server takes the new files within two minutes, with no restart. Then `docker compose logs web` says "The new certificate is in use".
+
+### Put a newer version on it
+
+1. Make a copy first, as under [Copy your data](#copy-your-data).
+2. Put the newer source files in the same folder. Keep your `.env`, and the folders `certificates` and `authorities` with their files. With git, `git pull` does this.
+3. Build and start:
+
+   ```
+   docker compose up -d --build
+   ```
+
+**It worked when** `docker compose ps` says `(healthy)` twice, and you can sign in. No set-up code is printed. Your records, settings and certificate stay. Going back to an older version is not supported.
+
+### Copy your data
+
+There is no backup feature yet. You can copy the data while the server is stopped. The copy holds your records and private keys: keep it as safe as the server.
+
+1. Stop the server, and make a folder for the copy:
+
+   ```
+   docker compose down
+   mkdir -p ~/survey-copy
+   chmod 700 ~/survey-copy
+   ```
+
+2. Copy the records, then the certificates, then your settings:
+
+   ```
+   docker compose run --rm --no-deps -T --entrypoint tar app -czf - -C /var/lib/site-studio . > ~/survey-copy/records.tar.gz
+   docker compose run --rm --no-deps -T --entrypoint tar web -czf - -C /certificates-kept . > ~/survey-copy/certificates.tar.gz
+   cp .env ~/survey-copy/env-copy
+   ```
+
+   With your own certificate files, keep a copy of them too.
+
+3. Start the server again:
+
+   ```
+   docker compose up -d
+   ```
+
+**To bring a copy back** onto a new server: install as above up to step 7, with the same `.env`, and do not start yet. Then type:
+
+```
+docker compose build
+docker compose create
+docker compose run --rm --no-deps -T --entrypoint tar app -xzf - -C /var/lib/site-studio < ~/survey-copy/records.tar.gz
+docker compose run --rm --no-deps -T --entrypoint tar web -xzf - -C /certificates-kept < ~/survey-copy/certificates.tar.gz
+docker compose up -d
+```
+
+Do this only into an installation that has no records yet.
+
+### Change the host name
+
+Every record is kept. Your people sign in again at the new address. Old links no longer work.
+
+1. Give the new name its DNS entry. With your own files, get a certificate for the new name.
+2. Stop the server, and make a copy as under [Copy your data](#copy-your-data) (do not start it again):
+
+   ```
+   docker compose down
+   ```
+
+3. Find the present name of your installation's data:
+
+   ```
+   docker volume ls
+   ```
+
+   You see a line such as `site-survey-surveyexamplecom_records`. The part before `_records` is the **project name**.
+
+4. Open `.env` with `nano .env`. Change the host name, and add two lines (if the line `COMPOSE_PROJECT_NAME` is there from an earlier change, leave it as it is). Here `survey.example.com` is the old name and `plans.example.com` the new one:
+
+   ```
+   SITE_HOST=plans.example.com
+   SITE_HOST_BEFORE=survey.example.com
+   COMPOSE_PROJECT_NAME=site-survey-surveyexamplecom
+   ```
+
+5. With your own files, copy the new pair into `certificates`, with the commands under **Renew your own certificate** in [Look after it](#look-after-it).
+6. Start:
+
+   ```
+   docker compose up -d
+   ```
+
+   `docker compose logs app` says "The records of survey.example.com now belong to plans.example.com."
+
+7. Open the new address and sign in. Then open **Administration**, **Settings**, set **Public address** to the new address, and select **Save**. Links in invitations and emails use it.
+8. Remove the line `SITE_HOST_BEFORE` from `.env`, and run `docker compose up -d` once more. **Keep the line `COMPOSE_PROJECT_NAME` for good:** without it a new, empty installation starts.
+
+### A mail server on your own network
+
+**When:** your mail server has a private address, or a certificate from your organisation's own authority. The server otherwise connects to public addresses only.
+
+1. Find the number that your mail server's name leads to, for example with `getent hosts mail.example.internal`.
+2. Add a line to `.env`:
+
+   ```
+   PRIVATE_MAIL_SERVER=10.1.2.3
+   ```
+
+3. If your own authority issued the mail server's certificate, copy the authority's certificate to `authorities/mail-authority.pem`, then `chmod 755 authorities` and `chmod 644 authorities/mail-authority.pem`.
+4. Run `docker compose up -d`. `docker compose logs app` says "PRIVATE_MAIL_SERVER is set …".
+5. Set up the mail server in [Settings](05-projects-settings-and-activity.md), with the name its certificate holds, and send a test message.
+
+The setting allows that one address and no other private one. It stays when you put a newer version on the server.
+
+Other settings, among them IPv6 (off as delivered: do not make an AAAA record unless you turn it on) and your own certificate authority, are in the product's `README.md`, under "Your own server with Docker".
 
 ## When the only administrator is locked out
 

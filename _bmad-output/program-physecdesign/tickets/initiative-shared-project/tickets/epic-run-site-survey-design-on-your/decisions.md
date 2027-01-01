@@ -173,6 +173,14 @@ All in `.env` beside the Compose file (git-ignored; `.env.example` is delivered)
 4. **Outgoing connections:** the application's container has a network for email and nothing listening on it. It shares none with the web server.
 5. **Waiting:** the web server waits 120 seconds for an answer's beginning once the request has been sent, above the 60 that story 1.18 asks for. A body that the application does not ask for (D-3, 11) is sent after 30 seconds, so an application that is frozen holds such a request 150 seconds.
 
+Added by the build of part 4 (2027-01-01; Claude, accepted on the product owner's instruction):
+
+6. **Refused besides a range, a name and two addresses:** loopback (the application's own container), `0.0.0.0` and `::`, link-local (a cloud's metadata address among them), multicast and reserved, an address with brackets or a zone, and an IPv4 address written as IPv6. Each is a way to something that is not the one mail server. The runtime takes `[::ffff:...]` for no address of the setting's, the named one too (measured).
+7. **The copy is in `/tmp`**, and names the bundle from an import path (`--import-path /app`), as it does not lie beside it. Each certificate of `mail-authority.pem` is written anew to a file of its own.
+8. **A folder `authorities/` closed to user 65532** stops a start only where `PRIVATE_MAIL_SERVER` is set.
+9. **The IPv6 file gives the application's outgoing network IPv6 too**; without it no IPv6 mail server is reached. Not run.
+10. **The web server's image holds the list of certificate authorities** (D-7, 2 named it for the runtime alone). Without it Caddy cannot verify Let's Encrypt; the check with a private authority did not show that.
+
 ## D-9 Logs
 
 The web server's log, access and error lines alike, holds time, address, method, path, status and duration: no query string or what follows a `#`, no user written in an address, no headers of the request or the answer. Measured with the application running and stopped: a token in the address, a cookie, an `Authorization` header and a `Referer` were nowhere. A token in the path itself stays visible, as on Cloudflare (story 1.19's limit 11). The admin interface is off. Docker keeps the logs; the Compose file bounds them to 5 files of 10 MB each. The set-up code stands in the application's log by the story's own wish, and is worth nothing once used or replaced.

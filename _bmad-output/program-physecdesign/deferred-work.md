@@ -132,6 +132,7 @@
   update (2026-11-20, Kevin's decision D-11, story 1.2): criterion 28 accepted by Kevin on the local pass for story 1.2's definition of done. Kept as future work: the first CI run of the `browser` job.
 - The set-up page and its refusal wording assume a Cloudflare deployment ("Shown once at the end of the Cloudflare deployment", "deploy again to get a fresh set-up code"), which is wrong for a self-hosted installation; reword in stories 2.21/2.22 with the self-hosted set-up code.
   update (2026-12-31, story 2.21 part 1; Claude, accepted on the product owner's instruction): done for both hosts: the page and its refusals say "deployed or started" and name no host. Story 2.21 part 4 has the manual, whose chapter 3 still quotes the earlier words. Status: closed for the app.
+  update (2027-01-01, story 2.21 part 4; Claude, accepted on the product owner's instruction): the manual's chapter 3 has the new words. Status: closed.
 - The code review re-found four items already recorded above (self-hosted origin and public address behind a TLS proxy; a spoofable `CF-Connecting-IP` self-hosted; the deploy command's untested `main()` wiring; tables created before the data-format guard); they stay as recorded.
 
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-set-up-a-new-installation/tickets/story-code-review-fixes-plan.md`
@@ -198,6 +199,7 @@ Three independent reviews of the story 1.3 spec (`review-adversarial.md` finding
   summary: Installations on one host name with different ports are not cookie-isolated (E-3): browsers send every cookie for the host to every port, so one installation (or any service on another port) receives, and can set, another's `__Host-` session cookie, a login CSRF that the origin rule does not see. D-1's identifier separates cookie names only. Proposal: state in CAP-3 and CAP-10 that isolation needs separate host names, rename the two-port test to what it proves, and put the rule in the self-hosting notes.
   evidence: Later stories: story 2.21 (two installations from one image share no users, epics line 1348); story 9.1 (published installation instructions, whose installations share no users, epics line 4101), which should tell operators to give each installation its own host name. Status: accepted by Kevin, 2026-11-20, as D-12 in the story 1.3 spec: two installations on one host name are not isolated from each other's cookies, isolation needs separate host names, and the two-port test is named for what it proves. Story 2.21's self-hosting notes and story 9.1's published installation instructions must tell operators to give each installation its own host name (the story 1.3 spec edited no file outside its folder for this).
   update (2026-11-26, story 1.6 spec, rulings applied, deferred-intake.md row 35): not applicable, owner unchanged. Story 1.6 adds no cookie and no cookie name; the rotated session cookie and the marker keep story 1.3's names and attributes.
+  update (2027-01-01, story 2.21 part 4; Claude, accepted on the product owner's instruction): taken for the self-hosting notes: the README and the manual say that each installation needs its own host name. Stays open for the published instructions (9.1).
   update (2026-11-30, story 1.7 spec, draft, deferred-intake.md row 24): taken by story 1.7 spec 4: the two-installation browser test is named for what it proves (two installations of one build share no project), not cookie isolation.
 
 - source_spec: `_bmad-output/program-physecdesign/archive-v6/specs/spec-story-1-3-sign-in-and-sign-out/SPEC.md` (D-4 and its last-use assumption)
@@ -349,6 +351,7 @@ Three independent reviews of the story 1.3 spec (`review-adversarial.md` finding
   evidence: Story 1.5 spec 5 review, verification-gap layer (other finding): spec 5 added the `fromEnvironment` binding and a line in `config.capnp`'s own run instructions, but the README is outside spec 5's three files. Story 2.21 (the Docker set-up and its instructions) or story 2.23 (the key file that replaces the variable) is the place to document how the key is supplied.
   update (2026-11-23, story 1.5 leftover notes, orchestrator's recommendation acted on at Kevin's instruction): taken for the README. `site-studio/README.md`, under the self-hosted run command in **Server build and hosts**, now says `DEPLOYMENT_KEY` must be set before `workerd` starts, that without it two-step verification cannot be turned on, that changing it makes authenticator codes fail (recovery codes still sign in) until the original is restored, and that story 2.23 replaces it with a key file. Remains: stories 2.21 and 2.23 document how the Docker set-up supplies the key and how an installation moves from the variable to the key file without changing it. Status: open, addressed to stories 2.21 and 2.23.
   update (2026-12-31, story 2.21 part 1; Claude, accepted on the product owner's instruction): taken in part by part 1: the image takes `DEPLOYMENT_KEY` as a setting, says how to make one when it is missing, refuses one of a wrong form and says when it is not the records' own. Remains: the manual (story 2.21 part 4) and the move to the key file (story 2.23).
+  update (2027-01-01, story 2.21 part 4; Claude, accepted on the product owner's instruction): the manual and the README say how the key is made, given, kept and who can read it. Remains: the move to the key file (2.23).
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-two-step-verification/tickets/story-deploy-command-deployment-key-plan.md`
   summary: No operator documentation (`site-studio/README.md` or a deploy guide) describes the deploy command's deployment key: SITE_SURVEY_DEPLOYMENT_KEY, the key printed once on a first deploy, the one-deploy-at-a-time rule, the minute-long check of a restored key, and recovery after a failed put or a mismatch (including the manual `wrangler secret delete DEPLOYMENT_KEY --name <worker>`).
   evidence: Story 1.5 spec 6 review round 1, blind-hunter finding 11 (Review Triage Log row 16): the command's own lines are the only guidance; the README is outside spec 6's two files. Spec 9 (the Cloudflare acceptance run) or the story that writes the operator's deploy guide is the place for it.
@@ -1763,6 +1766,7 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   owner: story 2.21.
   Status: open, deferred (2026-12-18; Claude, accepted on Kevin's instruction; D-15, D-16 the product owner's).
   update (2026-12-31, story 2.21 part 2; Claude, accepted on the product owner's instruction): the waiting is done: the bundled web server waits 120 seconds. The network block and its certificate file are story 2.21 part 4's.
+  update (2027-01-01, story 2.21 part 4; Claude, accepted on the product owner's instruction): closed: the images take `PRIVATE_MAIL_SERVER` and `authorities/mail-authority.pem`, and each start turns the block on in a copy in memory; `HOST_KIND` needs no setting. Tested by `tests/selfhost-mail.test.mjs` and `npm run smoke:selfhost-image -- settings`. Status: closed.
 
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-experiment-r13-email-by-smtp/decisions.md` (D-20)
   summary: `server-tests/selfhost-email.mjs` (story 1.18, build 5) becomes one of the self-hosted suite's named cases.
@@ -1792,6 +1796,7 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   summary: A new release's `config.capnp` replaces the operator's copy, and with it the filled-in private mail server block. The release must keep that setting. Extends the entry on story 1.18's commented network block under "Deferred from: story 1.18 spec (2026-12-18)".
   owner: story 2.21.
   Status: open, deferred (2026-12-19; Claude, accepted on the product owner's instruction).
+  update (2027-01-01, story 2.21 part 4; Claude, accepted on the product owner's instruction): closed: the setting is `PRIVATE_MAIL_SERVER` in the operator's `.env`, outside the image; it holds after a newer image and after `docker compose build --no-cache` (image check, group `settings`). Status: closed.
 
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-experiment-r13-email-by-smtp/decisions.md` (whole-story review, finding 16)
   summary: With the `email_smtp` row damaged or missing, Settings can still say that email is working while every send is refused as off.
@@ -2541,6 +2546,7 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
 
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-run-site-survey-design-on-your/decisions.md`
   summary: The release packs the bundle it tested by `--build-context bundle=<folder>` (`bin/workerd`, `dist/client`, `dist/worker/index.js`; the start does not check that `workerd` is of the lock file's version, the image check does). The images do not yet hold the licence texts (story 2.21 part 4), and the pinned base images need newer digests over time.
+  update (2027-01-01, story 2.21 part 4; Claude, accepted on the product owner's instruction): the images hold them now, from `deploy/selfhost/licenses/`, made by `scripts/make-image-licenses.mjs`. Remains for 9.2: the licences of the code compiled into `workerd` (V8 and others), which its package does not carry; whether Debian's GPL and LGPL packages need their source offered by whoever publishes an image; and running the script again with each new version.
   owner: story 9.2.
   Status: open, deferred (2026-12-31; Claude, accepted on the product owner's instruction).
 
@@ -2552,7 +2558,7 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-run-site-survey-design-on-your/decisions.md`
   summary: Chapter 3 of the manual (`docs/user-manual/03-first-set-up.md`) quotes the set-up page's words from before story 2.21 part 1.
   owner: story 2.21 part 4 (E21-REQ-56).
-  Status: open, deferred (2026-12-31; Claude, accepted on the product owner's instruction).
+  Status: closed, done 2027-01-01; deferred 2026-12-31 (Claude, accepted on the product owner's instruction).
 
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-run-site-survey-design-on-your/decisions.md`
   summary: An operator's own proxy needs a listener on a network, its address beside `unix` in `TRUSTED_PROXIES`, `X-Forwarded-Proto` checked in the server (the runtime believes it on whatever socket has the option, so it cannot be turned on for a network socket), and a Compose file without `web`.
@@ -2581,3 +2587,14 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   owner: story 9.1.
   Status: open, deferred (2027-01-01; Claude, accepted on the product owner's instruction).
 
+## Deferred from: story 2.21, part 4 (2027-01-01)
+
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-run-site-survey-design-on-your/decisions.md`
+  summary: An IPv6 `PRIVATE_MAIL_SERVER` needs `docker-compose.ipv6.yml`, which now gives the application's network IPv6 too. Never run: no machine of the build had IPv6. An IPv6 mail server is set up by its name, as Settings refuses an IPv6 number (story 1.18).
+  owner: story 9.1.
+  Status: open, deferred (2027-01-01; Claude, accepted on the product owner's instruction).
+
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-run-site-survey-design-on-your/decisions.md`
+  summary: Once, in one run of the image check's `https` group, 1 of 2,036 requests sent while the certificate files were renewed was answered by a reset connection (`ECONNRESET`). The same group passed when run again. The web server's reload on the signal is the likely place; not reproduced. The check fails on it, so a run in CI can fail for it.
+  owner: story 2.24.
+  Status: open, deferred (2027-01-01; Claude, accepted on the product owner's instruction).
