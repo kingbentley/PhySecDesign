@@ -1019,14 +1019,18 @@ export const ROUTES = {
     input: projectChangeInput,
     reply: changedItems,
     summary:
-      "Adds and renames a project's buildings and floors; adds, changes and deletes its walls, obstructions, cable routes and security " +
-      "zones; and adds and changes its devices, whose labels the server gives, its survey notes, each floor's analysis settings and " +
+      "Adds, renames and deletes a project's buildings and floors; adds, changes and deletes its walls, obstructions, cable routes and " +
+      "security zones; and adds and changes its devices, whose labels the server gives, its survey notes, each floor's analysis settings and " +
       "where each floor's drawing lies, without the drawing itself, and the project's capacity settings. One operation: all of its changes are saved, or none. A new item takes an identifier the caller makes, a new building comes with its first " +
       "floor, and a rename, change or deletion names the version it was based on; a change carries the changed values alone. Answers " +
       "each item added or changed as it is now, and each deleted. An old version is refused with the item as it is now. Who entered " +
       "a text (ref) is null but for a signed-in Editor; a text that a token sends just as stored keeps its source. " +
       "The same operationId with the same request answers the first result again. The items of one floor take at most 10 MB: an " +
-      "operation that would make a floor's items larger than that is refused with item_floor_full.",
+      "operation that would make a floor's items larger than that is refused with item_floor_full. A floor is deleted only when it " +
+      "holds no device, route, wall, obstruction, zone or note, and with it the place of its drawing and its analysis settings; a " +
+      "building only when it has no floor; never the last floor or building (item_last). A deletion is judged by what the whole " +
+      "operation leaves. item_not_empty says what stands in the way (standing: how many of each kind, and the first 20). A " +
+      "deleted identifier is never used again.",
     class: "draftChange",
     projectField: "projectId",
     bindsAccount: true,

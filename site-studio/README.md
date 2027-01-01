@@ -268,7 +268,7 @@ An access token lets an AI agent or another program use the API for the person w
 
 Make a new one for each change, and send the same one again when no answer came. Its time may be at most 5 minutes ahead of the server's clock and at most 24 hours old. It must not contain `ssat_`, with which every token starts.
 
-**Buildings and floors.** `POST /api/v1/project/change` adds and renames them, for an agent and for the app's own page alike. One request is one operation: all of its changes are saved, or none.
+**Buildings and floors.** `POST /api/v1/project/change` adds, renames and deletes them, for an agent and for the app's own page alike. One request is one operation: all of its changes are saved, or none.
 
     {
       "projectId": "<the project>",
@@ -285,6 +285,7 @@ Make a new one for each change, and send the same one again when no answer came.
 - A building's or a floor's name has 1 to 80 characters. Two buildings of a project, or two floors of a building, cannot share a name; letter case does not count.
 - The reply holds each item added or changed, with its new version. Each text of an item says where it came from in `source`, such as `member`, `agent` or `file_name`. Its `ref` names the account or the token that entered it for a signed-in Editor of the project alone; for a token, of either kind, and for a Viewer it is `null`.
 - A token that sends a text just as it is stored leaves it where it came from, so a program can send back what it read.
+- `{ "action": "delete", "item": "floor", "id": "<a floor>", "version": 1 }` deletes a floor, and with `"item": "building"` a building, with the version the reading answered. A floor goes only when it holds no device, route, wall, obstruction, zone or note; the place of its drawing and its analysis settings go with it. A building goes only when it has no floor. The last floor and the last building of a project are never deleted (`item_last`). A deletion is judged by what the whole request leaves, so one request may delete a floor's last wall and the floor, or a floor and its building. A deletion of what holds something is refused with `item_not_empty`: `error.standing` has `counts`, how many of each kind (`item`, and for an obstruction `type`), and `first`, the first 20 by `item`, `id` and `name`, a device with its `label` too. The reply names what was deleted in `deleted`, the floor's settings among it. A deleted identifier is never used again.
 
 **Reading a project.** `GET /api/v1/project?id=<the project>` answers the lists of buildings and floors, each floor with the number of its devices, the items that stand on no floor in `projectItems` (the capacity settings), and the content of **one** floor in `floor`: its `floorId` and its `items`. That is the first floor, or the one named with `&floor=<a floor>`; `floor` is `null` when the project has no floor of that identifier. To read a whole project, ask once for each floor. Each reply is of one moment, which `sequence` names; two replies may be of two moments, so ask for changes after the `sequence` of the first. The reply had every item in `items` until version 6 story 2.6: a program written for that has to be changed.
 
@@ -402,10 +403,12 @@ A minute is always the last 60 seconds. A request over one of the limits by the 
 | `operation_reused` | 409 | This `operationId` was already used for a different request. |
 | `item_changed` | 409 | The item was changed after the version the request named. `error.current` lists each such item as it is now. |
 | `item_name_taken` | 409 | Another building of the project, or another floor of the building, already uses this name. |
-| `item_not_found` | 404 | The project has no such item. |
+| `item_not_found` | 404 | The project has no such item, or no such floor or building to put it on or in. |
 | `item_exists` | 409 | The project already uses the identifier given to a new item, or a deleted item had it. |
 | `item_limit` | 409 | The project would hold more than 100 buildings or 250 floors, or a floor more than 100 walls and obstructions, 5,000 devices, 5,000 routes, 100 zones or 100 survey notes. `error.message` names the limit. |
 | `item_floor_full` | 409 | The change would make the items of a floor take more than 10 MB. |
+| `item_not_empty` | 409 | The floor or building to be deleted holds something. `error.standing` says what. |
+| `item_last` | 409 | The deletion would leave the project without a floor or without a building. |
 | `updating` | 503 | The installation is being updated. Wait as many seconds as the `Retry-After` header says, then send the same request again, with the same `operationId` if it has one. |
 
 ## The deployment key on Cloudflare

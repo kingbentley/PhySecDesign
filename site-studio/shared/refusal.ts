@@ -1,5 +1,6 @@
 import type { ProjectItem } from "./projects";
-import type { SavedItem } from "./savedItems";
+import type { EnteredText } from "./enteredText";
+import type { SavedItem, SavedKindName } from "./savedItems";
 
 // Every refusal the server sends: a reason code, its HTTP status and its wording (AD-22).
 // A refusal never repeats a value the caller entered; at most it names the field. A change made from an old version
@@ -309,6 +310,10 @@ export const REFUSALS = {
   item_not_found: { status: 404, message: "This project has no such item. Nothing was changed." },
   item_exists: { status: 409, message: "This project already uses that identifier. Nothing was changed." },
   item_limit: { status: 409, message: "A project holds at most 100 buildings and 250 floors. Nothing was changed." },
+  // Version 6 story 2.6 (E06-REQ-32, 33, 35): a floor or a building that is to be deleted and holds something, with what
+  // it holds in `standing`; and a deletion that would leave the project without a floor or without a building.
+  item_not_empty: { status: 409, message: "This still holds items. Nothing was deleted." },
+  item_last: { status: 409, message: "A project keeps at least one floor and one building. Nothing was deleted." },
   // Version 6 story 2.6 (E06-REQ-05): the operation made a floor's items larger than one floor may take.
   item_floor_full: { status: 409, message: "This floor\u2019s items take more room than one floor can hold (10 MB). Nothing was changed." },
   // The deployment key (story 1.5, D-14, D-15): no key and nothing encrypted, or a key that does
@@ -335,12 +340,24 @@ export interface RefusalBody {
     retryAfterSeconds?: number;
     /** `item_changed` alone: each item named with an old version, as it is now. */
     current?: CurrentItem[];
+    /** `item_not_empty` alone: what stands in the way of the deletion. */
+    standing?: Standing;
     /**
      * The account that a session's refusal is for, so that a page can tell whose answer it has: `access_changed` after a
      * deactivation, and `project_not_found` on a project's reading and check. No other refusal names one.
      */
     accountId?: string;
   };
+}
+
+/**
+ * What keeps a floor or a building from being deleted (version 6 story 2.6): how many there are of each kind, and the
+ * first of them. A floor holds items, an obstruction counted as the wall or the solid obstruction that it is (`type`);
+ * a building holds floors. A device has its `label` too, by which it is known on the map.
+ */
+export interface Standing {
+  counts: { item: SavedKindName | "floor"; type?: string; count: number }[];
+  first: { item: SavedKindName | "floor"; type?: string; id: string; name: EnteredText; label?: string }[];
 }
 
 /** A saved item as a refused change is answered it. */
@@ -357,13 +374,14 @@ const FIELD_NAME = /^[A-Za-z0-9_.\[\]-]{1,80}$/;
 /** Builds a refusal body. A field is named only when it looks like a field name, never a value. */
 export function refusalBody(
   code: RefusalCode,
-  options: { field?: string; message?: string; retryAfterSeconds?: number; current?: CurrentItem[]; accountId?: string } = {},
+  options: { field?: string; message?: string; retryAfterSeconds?: number; current?: CurrentItem[]; standing?: Standing; accountId?: string } = {},
 ): RefusalBody {
   const error: RefusalBody["error"] = { code, message: options.message ?? REFUSALS[code].message };
   if (options.field !== undefined && FIELD_NAME.test(options.field)) error.field = options.field;
   const wait = options.retryAfterSeconds;
   if (typeof wait === "number" && Number.isFinite(wait) && wait > 0) error.retryAfterSeconds = Math.ceil(wait);
   if (options.current !== undefined) error.current = options.current;
+  if (options.standing !== undefined) error.standing = options.standing;
   if (options.accountId !== undefined) error.accountId = options.accountId;
   return { error };
 }

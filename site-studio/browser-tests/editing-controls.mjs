@@ -26,7 +26,15 @@ export const NO_SERVER_ONLY = [
  */
 export const EDITING_WITH_UNSAVED = [/^header \/ button \/ Save again$/];
 
+/**
+ * Shown only for a floor or a building that was deleted and still holds something not saved (version 6 story 2.6, part
+ * 3), which the walk never has: its window, which lets it all go. project-deleted-floor.spec.mjs uses it, and shows that
+ * it sends nothing. The button that opens the window stays for a Viewer, who may copy there.
+ */
+export const EDITING_DELETED = [/^window .+ was deleted \/ button \/ Let it all go$/];
+
 export const EDITING = [
+  ...EDITING_DELETED,
   ...NO_SERVER_ONLY,
   ...EDITING_WITH_UNSAVED,
   // The save status, which opens the list of what is not saved: a Viewer has nothing to save
@@ -217,8 +225,8 @@ export function listProblems(controls) {
 
 export const editingAmong = (controls) => controls.filter((control) => inList(EDITING, control));
 
-/** The entries of `EDITING` that none of `controls`, a shared project's, matches, but for those shown only with no server. */
-export const unseenEditing = (controls) => unseen(EDITING.filter((pattern) => !NO_SERVER_ONLY.includes(pattern) && !EDITING_WITH_UNSAVED.includes(pattern)), controls);
+/** The entries of `EDITING` that none of `controls`, a shared project's, matches, but for those the walk cannot be shown. */
+export const unseenEditing = (controls) => unseen(EDITING.filter((pattern) => !NO_SERVER_ONLY.includes(pattern) && !EDITING_WITH_UNSAVED.includes(pattern) && !EDITING_DELETED.includes(pattern)), controls);
 /** The entries of `READING` that none of `controls` matches. */
 export const unseenReading = (controls) => unseen(READING.filter((pattern) => ![...WITH_UNSAVED, ...WITH_CONFLICT, ...WITH_KEPT].includes(pattern)), controls);
 const unseen = (list, controls) => list.filter((pattern) => !controls.some((control) => pattern.test(control))).map(String);

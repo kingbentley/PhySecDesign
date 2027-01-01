@@ -2247,6 +2247,7 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   owner: version 6 story 2.6.
   Status: open, deferred (2026-12-28; Claude, accepted on the product owner's instruction).
   update (2027-01-01, story 2.6 refined; Claude, accepted on the product owner's instruction): taken by story 2.6, story 3 (E06-REQ-40, 42 to 49). The queue goes on sending no deletion of a building or a floor: it is a request that the person waits for (story 4). `mayHold` answers nothing for one that is deleted.
+  update (2027-01-01, story 2.6, its third part, built): done for what another deleted (E06-REQ-40, 42 to 49; `site-studio/src/deletedPlaces.js`, `learnGone` of `saveQueue.js`).
 
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-keep-unsaved-edits-through/tickets/story-an-edit-that-lost-its-access-stays-and-is-never-sent-by-itse.md`
   summary: With a reviewer link that does not exist, the review page shows "Review unavailable" with the text "[object Object]". Noticed in story 4; not looked into.
@@ -2444,6 +2445,7 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   update (2026-12-30, story 2.4, story 2, the fixes of its separate reviews): the queue sends no deletion for anything that went from the page with its floor (`saveQueue.js`, `take`). What the person has not saved on a floor that another deletes, an addition not yet sent among it, is still dropped from the page and is for this story to rule.
   update (2027-01-01, story 2.6 refined; Claude, accepted on the product owner's instruction): taken by story 2.6: news for a floor that is not loaded by its story 2 (E06-REQ-19 to 23), a deletion that meets a floor in use or with unsaved work by its story 3 (E06-REQ-42 to 48). Nothing is dropped.
   update (2027-01-01, story 2.6, its second part, built): news for a floor that is not loaded is done. The deletion stays with story 3.
+  update (2027-01-01, story 2.6, its third part, built): done.
 
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-see-other-people-s-changes/epic-see-other-people-s-changes.md`
   summary: Nobody can delete a saved device yet. When its deletion arrives, a route or a note on the other page that names it, an unsaved one included, needs a rule. Notes: the same with story 2.16.
@@ -2579,6 +2581,7 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   owner: version 6 story 2.6 for buildings and floors; story 2.10 for devices; story 2.16 for survey notes.
   Status: open, deferred (2026-12-31; Claude, accepted on the product owner's instruction).
   update (2027-01-01, story 2.6 refined; Claude, accepted on the product owner's instruction): for buildings and floors taken by story 2.6: letting go by its story 3 (E06-REQ-46), adding again as a new floor with all that the page has on it by its story 5 (E06-REQ-61 to 65). Devices and survey notes stay with 2.10 and 2.16.
+  update (2027-01-01, story 2.6, its third part, built): letting go is done for a deleted floor or building. Adding again stays with story 5.
 
 ## Deferred from: story 2.5, story 1 (2026-12-31)
 
@@ -2761,7 +2764,7 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-buildings-and-floors/tickets/story-the-page-loads-a-floor-when-it-is-first-needed-result.md`
   summary: What the deletion of a floor or a building (story 3) takes over from the page that loads floors. A floor not loaded is `{ id, buildingId, name, notLoaded: true, devicesTold }` with no list at all: news of a deletion takes it from the list. A reading that does not find the floor counts as one of the four answers that cannot be used (`endFloor` of `newsChecks.js`), after a check at once; story 3 has to end the wish for a floor that the check says was deleted (`endWish`), say so (E06-REQ-48), and take its identifier from the queue's set of floors not loaded. A look for a lost save that reads a floor that is gone counts it as read.
   owner: version 6 story 2.6, its third part.
-  Status: open, deferred (2027-01-01; Claude, accepted on the product owner's instruction).
+  Status: done (2027-01-01; Claude, accepted on the product owner's instruction).
 
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-buildings-and-floors/tickets/story-the-page-loads-a-floor-when-it-is-first-needed-result.md`
   summary: A survey note of a shared project holds no photo yet, so `saveSurvey` of `App.jsx` counts the photos of the floor shown alone against the project's limit. Once a shared project's notes hold photos, the limit is the server's to judge, or the floors not loaded have to be counted.
@@ -2771,4 +2774,16 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-buildings-and-floors/tickets/story-the-page-loads-a-floor-when-it-is-first-needed-result.md`
   summary: In a shared project nothing copies, duplicates, restores or compares a floor, and there is no undo. Each such action that a later story adds reads the floors that it touches first (`floorLine.need`, `readEveryFloor`) and takes the project from `wholeProject` where it says anything of the whole.
   owner: version 6 stories 2.18 (undo) and 4.1, 4.2 (revisions).
+  Status: open, deferred (2027-01-01; Claude, accepted on the product owner's instruction).
+
+## Deferred from: story 2.6, its third part (2027-01-01)
+
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-buildings-and-floors/tickets/story-a-deleted-floor-takes-nothing-with-it-that-someone-has-not-saved-result.md`
+  summary: What the buttons (story 4) take over. The page does the same with its own deletion as with another's: `learnGone` of `saveQueue.js` is that function, and is to be given the answer to the person's deletion, as the news of it comes only with the next check. The floor shown stays until another is opened, so E06-REQ-57 opens the next one itself. A deletion is not sent while `rowsOn` (`src/deletedPlaces.js`) finds anything there (E06-REQ-52). `item_not_empty` answers `standing` (`shared/refusal.ts`): `counts` by `item`, and `type` for an obstruction, and the first 20 with `name` (an entered text) and, for a device, `label`.
+  owner: version 6 story 2.6, its fourth part.
+  Status: open, deferred (2027-01-01; Claude, accepted on the product owner's instruction).
+
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-buildings-and-floors/tickets/story-a-deleted-floor-takes-nothing-with-it-that-someone-has-not-saved-result.md`
+  summary: What story 5 takes over. The window of a deleted floor (`src/DeletedPanel.jsx`) has Copy and "Let it all go"; "Add it again" goes beside them. "Put back" still judges kept edits of a deleted floor that is on the page as of any floor, so they are sent and refused, and listed "its floor was deleted"; E06-REQ-66 leaves them in the offer instead. The manual says nothing of a deleted floor yet.
+  owner: version 6 story 2.6, its fifth part.
   Status: open, deferred (2027-01-01; Claude, accepted on the product owner's instruction).

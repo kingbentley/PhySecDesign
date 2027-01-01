@@ -70,17 +70,19 @@
 // | ---------------- | ----------------- | ------------ | -------------------------- | ---------------------------- | ---------------- | ------------------------ | ----------------------------- | ------------------ | ------------------ | --------------------- | --------------- |
 // | not loaded       | wanted            |              | a late one: nothing        | nothing                      | nothing          | nothing                  | stays                         | stays              | stays              | dropped; no device    | goes from the   |
 // |                  |                   |              |                            |                              |                  |                          |                               |                    |                    | count for a device    | list            |
-// | wanted           | stays; the last   | being read   | a late one: nothing        | nothing                      | nothing          | nothing                  | not loaded, unless it is      | waits              | waits              | dropped               | story 3's       |
+// | wanted           | stays; the last   | being read   | a late one: nothing        | nothing                      | nothing          | nothing                  | not loaded, unless it is      | waits              | waits              | dropped               | the wish ends   |
 // |                  | choice first      |              |                            |                              |                  |                          | needed                        |                    |                    |                       |                 |
 // | being read       | stays             |              | taken in: loaded; then a   | held for the first wait, and | wanted, after    | wanted, after the same   | abandoned, then as wanted     | goes on, and is    | abandoned: wanted, | no check is out       |                 |
 // |                  |                   |              | check at once if it was    | a check at once; the fourth  | the waits of a   | waits; after four, not   |                               | taken              | asked anew         |                       |                 |
 // |                  |                   |              | chosen, or none is wanted  | such answer ends it          | check            | loaded and said so       |                               |                    | afterwards         |                       |                 |
-// | loaded           | nothing           |              |                            |                              |                  |                          | stays                         | stays              | stays              | judged (intake.js)    | story 3's       |
+// | loaded           | nothing           |              |                            |                              |                  |                          | stays                         | stays              | stays              | judged (intake.js)    | the wish ends   |
 //
 // "Taken in" is `takeFloor`, which has the page show the floor in the same step. Who the answer says the person is counts
 // as a check's answer does: another account, an ended session or a deactivation has the session read, and nothing else of
 // the answer is taken; another role is taken; "no such project" leaves the page as it is, view only, and ends every wish
-// for a floor, which then cannot be opened. A floor pressed again starts anew. A wish that ends, as when its window is
+// for a floor, which then cannot be opened. A floor pressed again starts anew. A floor that a check told to be deleted
+// (`gone`; version 6 story 2.6, part 3) is wished for no more: a reading of it that is out is abandoned, and whoever
+// needed it hears of it as of one that is there, as there is nothing of it to wait for. A wish that ends, as when its window is
 // closed, abandons the reading that served it alone. The time limits of a floor's reading are the reading's own
 // (`readProject`), and a floor without an answer holds back the floors, not the checks. "No answer" of a floor is also a
 // reply that began and whose body stalled or broke off (`isCutOff`): neither is an answer that the page cannot use.
@@ -428,6 +430,20 @@ export function createNewsChecks({ accountId, since, ask, take, readSession, ask
         endFloorWait();
         next();
       };
+    },
+    /**
+     * The floors `ids` were deleted (version 6 story 2.6, E06-REQ-48): every wish for them ends. Who chose one says it
+     * by what they heard of the deletion, and one who needs it has nothing of it to wait for.
+     */
+    gone(ids) {
+      if (left) return;
+      for (const id of ids) {
+        unusableOf.delete(id);
+        endWish(id, true);
+      }
+      dropUnwanted();
+      endFloorWait();
+      next();
     },
     /** The page was shown or focused again, or has its network back (`isOnline`): one at once. */
     back({ isOnline = false } = {}) {

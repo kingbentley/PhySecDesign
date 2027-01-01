@@ -160,7 +160,6 @@ export const ITEM_KINDS = {
     refusals: {
       item_name_taken: 'not saved: another floor in this building already uses this name.',
       item_limit: FULL,
-      item_not_found: 'not saved: its building is no longer in the project.',
     },
   },
   placement: {

@@ -2,11 +2,12 @@ import type { Actor } from "../../shared/actor";
 import type { EnteredText, EnteredTextSource } from "../../shared/enteredText";
 import { BUILDINGS_MAX, FLOORS_MAX, itemNameKey, type ChangedItems, type ItemChange, type NewsOperation, type SavedItemChange } from "../../shared/projectItems";
 import type { ProjectFloor, ProjectItem, ProjectReply, WorkScopeState } from "../../shared/projects";
-import type { CurrentItem } from "../../shared/refusal";
+import type { CurrentItem, Standing } from "../../shared/refusal";
 import { OperationRefusal } from "../objects/ObjectBase";
 import type { ProjectAdmission } from "./admission";
 import type { LoggedChange, LoggedOperation } from "./changeLog";
-import { ITEMS_TABLE, SavedItems, isSavedItem, type DeviceLabels, type FloorGrowth } from "./savedItems";
+import { DELETED_ITEMS_TABLE, ITEMS_TABLE, SavedItems, isSavedItem, type DeviceLabels, type FloorGrowth } from "./savedItems";
+import { inBuilding, onFloor } from "./standsInWay";
 import { savedKind } from "../../shared/savedItems";
 
 // A project's own records in its room (story 2.1; AD-2, AD-5). The tables are created if absent under data
@@ -176,6 +177,8 @@ export class ProjectItems {
    *   version is no longer the one named;
    * - `invalid_input` for a changed value that breaks a rule together with those the item keeps, and for a device that
    *   an item names and its floor does not have;
+   * - then, for a deletion of a building or a floor, on the project as the other changes leave it: `item_last`, and
+   *   `item_not_empty` with what stands in the way (`deletePlaces`);
    * - then the rules that span items, on the project as the whole operation leaves it, so that two items may
    *   exchange their names: `item_name_taken`, `item_limit` and `item_floor_full`.
    */
@@ -186,10 +189,12 @@ export class ProjectItems {
     const grown: FloorGrowth = new Map();
     const made = changes.flatMap((change, index) => {
       if (isSavedItem(change)) return [this.saved.make(change, index, from, labels, grown)];
+      if (change.action === "delete") return [];
       return change.action === "rename" ? [this.rename(change, from)] : this.add(change, from);
     });
+    made.push(...this.deletePlaces(changes));
     changes.forEach((change, index) => {
-      if (!isSavedItem(change)) this.checkNames(change, index);
+      if (!isSavedItem(change) && change.action !== "delete") this.checkNames(change, index);
     });
     this.saved.checkDevices(changes);
     this.saved.checkLimits(changes.filter(isSavedItem));
@@ -200,6 +205,47 @@ export class ProjectItems {
     const adds = changes.some((change) => change.action === "add");
     if (adds && (buildings > BUILDINGS_MAX || floors > FLOORS_MAX)) throw new OperationRefusal("item_limit");
     return made;
+  }
+
+  /**
+   * Deletes the buildings and floors that `changes` name to be deleted, once every other change is made, so that each is
+   * judged by what the whole operation leaves in the project (version 6 story 2.6, E06-REQ-36): floors first, with their
+   * settings, then buildings. The last one goes before what it holds: emptying it would not help. A refusal rolls the
+   * whole operation back.
+   */
+  private deletePlaces(changes: readonly ItemChange[]): LoggedChange[] {
+    const named = changes.flatMap((change, index) => (change.action === "delete" && !isSavedItem(change) ? [{ ...change, at: `changes.${index}.id` }] : []));
+    if (named.length === 0) return [];
+    const sql = this.storage.sql;
+    const of = (kind: ItemKind) => named.filter(({ item }) => item === kind);
+    for (const kind of ["floor", "building"] as const) {
+      const [going] = of(kind);
+      if (going && sql.exec<{ held: number }>(`SELECT COUNT(*) AS held FROM ${TABLE_OF[kind]}`).one().held <= of(kind).length) throw new OperationRefusal("item_last", going.at);
+    }
+    const remove = (kind: ItemKind, id: string) => {
+      sql.exec(`DELETE FROM ${TABLE_OF[kind]} WHERE id = ?`, id);
+      sql.exec(`INSERT INTO ${DELETED_ITEMS_TABLE} (id, kind) VALUES (?, ?)`, id, kind);
+    };
+    const refuseIfUsed = (standing: Standing | null, at: string) => {
+      if (standing === null) return;
+      const refusal = new OperationRefusal("item_not_empty", at);
+      refusal.standing = standing;
+      throw refusal;
+    };
+    const floors = of("floor").flatMap(({ id, at }): LoggedChange[] => {
+      refuseIfUsed(onFloor(sql, id), at);
+      const before = this.item("floor", id)!;
+      const settings = this.saved.deleteWithFloor(id);
+      remove("floor", id);
+      return [...settings, { item: "floor", before, after: null }];
+    });
+    const buildings = of("building").map(({ id, at }): LoggedChange => {
+      refuseIfUsed(inBuilding(sql, id), at);
+      const before = this.item("building", id)!;
+      remove("building", id);
+      return { item: "building", before, after: null };
+    });
+    return [...floors, ...buildings];
   }
 
   private check(changes: readonly ItemChange[]): void {
@@ -328,7 +374,7 @@ export class ProjectItems {
   }
 
   /** Refuses a name `change` gave that another building, or another floor of the same building, has. */
-  private checkNames(change: PlaceChange, index: number): void {
+  private checkNames(change: Exclude<PlaceChange, { action: "delete" }>, index: number): void {
     const taken = (id: string, name: string, siblings: ItemRow[]) => siblings.some((sibling) => sibling.id !== id && itemNameKey(sibling.name) === itemNameKey(name));
     // A new building's one floor has no siblings, but for one added to it in the same operation, which is checked itself.
     const siblings =
@@ -358,6 +404,7 @@ export class ProjectItems {
     };
     return operations.flatMap((operation) => {
       // A deletion stays so: an identifier is never used again.
+      // So no name of a deleted building or floor is sent: every entry that has one is of a version that is gone.
       const changes = operation.changes.filter((change) => change.after === null || versionNow(change, change.after.id) === change.after.version);
       return changes.length === 0 ? [] : [ProjectItems.operationNews({ ...operation, changes })];
     });
@@ -366,25 +413,28 @@ export class ProjectItems {
   /** A logged operation as a check is answered it: as `changed` has it, each deletion with the version that was deleted. */
   private static operationNews({ sequence, at, accountId, name, tokenName, changes }: LoggedOperation): NewsOperation {
     const { buildings, floors, items, deleted } = ProjectItems.changed(changes);
-    const versionOf = new Map(changes.map(({ before }) => (before ? [before.id, before.version] : ["", 0])));
+    // By kind too: a floor and its settings have one identifier.
+    const versionOf = new Map(changes.flatMap(({ item, before, after }) => (before && after === null ? [[`${item} ${before.id}`, before.version] as const] : [])));
     return {
       sequence,
       at: new Date(at).toISOString(),
       by: { accountId, name, tokenName },
       changed: { buildings, floors, items },
-      deleted: deleted.map((one) => ({ ...one, version: versionOf.get(one.id)! })),
+      deleted: deleted.map((one) => ({ ...one, version: versionOf.get(`${one.item} ${one.id}`)! })),
     };
   }
 
   /** What an operation answers: each item it added or changed, as it is after it, and each it deleted. */
   static changed(changes: readonly LoggedChange[]): ChangedItems {
+    // A floor's settings may be changed and go with the floor in one operation: they are answered as deleted alone.
+    const gone = new Set(changes.flatMap(({ item, before, after }) => (before && after === null ? [`${item} ${before.id}`] : [])));
     const saved = changes.filter((change) => change.item !== "building" && change.item !== "floor");
     return {
-      buildings: changes.flatMap((change) => (change.item === "building" ? [change.after] : [])),
-      floors: changes.flatMap((change) => (change.item === "floor" ? [change.after] : [])),
-      items: saved.flatMap(({ after }) => (after === null ? [] : [after])),
+      buildings: changes.flatMap((change) => (change.item === "building" && change.after ? [change.after] : [])),
+      floors: changes.flatMap((change) => (change.item === "floor" && change.after ? [change.after] : [])),
+      items: saved.flatMap(({ item, after }) => (after === null || gone.has(`${item} ${after.id}`) ? [] : [after])),
       // Only a kind that may be deleted is ever without an `after`.
-      deleted: saved.flatMap(({ item, before, after }) => (before === null || after !== null ? [] : [{ item: item as ChangedItems["deleted"][number]["item"], id: before.id }])),
+      deleted: changes.flatMap(({ item, before, after }) => (before === null || after !== null ? [] : [{ item: item as ChangedItems["deleted"][number]["item"], id: before.id }])),
     };
   }
 }

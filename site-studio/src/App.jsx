@@ -16,6 +16,8 @@ import { WHY, whyStep } from './projects/whyEnded.js';
 import { OBSTRUCTIONS_PER_FLOOR, PLAN_TEXT_MAX, ROUTE_WAYPOINTS_MAX } from '../shared/itemLimits.ts';
 import { SHARED_PROJECT_MESSAGES, barrierEdit, editedBarrier, editedFields, keptLabels, nameRemoved, nameSaved, sharedProjectModel, withAdded, withLoaded, withoutCounts, keptUpToDateLine } from './projects/sharedProject.js';
 import { floorsNotLoaded, isLoaded, wholeProject } from './floorLoaded.js';
+import { goneFloor, liveProject, rowsOn, withoutPlaces } from './deletedPlaces.js';
+import DeletedPanel from './DeletedPanel.jsx';
 import EveryFloor from './EveryFloor.jsx';
 import { isTakenUp } from './floorTakenUp.js';
 import SaveMark, { saveStateText } from './sync/SaveMark.jsx';
@@ -35,7 +37,7 @@ import { createWait, waitAfter } from './sync/waits.js';
 import { loadPage } from './pageCode.js';
 import { listed, newsText, placeOf } from './sync/unsavedList.js';
 import { statusPlace } from './modalLayer.js';
-import { colleagueLines, named } from './sync/colleagueLines.js';
+import { colleagueLines, named, who } from './sync/colleagueLines.js';
 import TheirLine, { TheirText } from './sync/TheirLine.jsx';
 import { dateTimeText } from './dateTimeText.js';
 import { TypedValues, createTypedValues, useTypedValue } from './sync/typedValues.js';
@@ -240,8 +242,16 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, roleMark, bac
   // What the page says of another's change where it touches what the person is at (version 6 story 2.4, story 3): the news
   // that waits for an edit begun, as the queue says it, and what a check last did to the selected item.
   const [newsWaiting,setNewsWaiting]=useState([]),[toldSelected,setToldSelected]=useState(null);
+  // The floors and buildings that were deleted and are still on the page, as the queue says them (version 6 story 2.6;
+  // deletedPlaces.js): every count, window and file is made from `live`, which has none of them.
+  const [places,setPlaces]=useState([]),knownGone=useRef(new Set());
+  const live=useMemo(()=>liveProject(project,places),[project,places]);
+  // The one whose unsaved work the window of it shows.
+  const [deletedPlace,setDeletedPlace]=useState(null);
   // Begun and not finished, which the header does not count: what the note's form and a building's or a floor's say.
   const [noteChanged,setNoteChanged]=useState(false),[typedName,setTypedName]=useState(null);
+  // The form of a building or a floor that holds a typed name, `{ item, id, buildingId }`, or null.
+  const [formOpen,setFormOpen]=useState(null);
   // While a sign-out is on its way, nothing beside the account menu takes anything: what were begun then would be lost
   // without having been named.
   const appRef=useRef(null);
@@ -382,10 +392,13 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, roleMark, bac
   },[coverageMode,floorCameras,effectiveBarriers,analysisArea,combinedTargetHeight,alignment,coverageAreaDraft,dori,showCoverage,activeZone]);
   const coverageData=useMemo(()=>coverageMode==='combined'?{mode:'combined',combined:combinedResult}:{selectedId:analysisCamera?.id,cameras:coverageResult?[{id:analysisCamera.id,result:coverageResult}]:[]},[coverageMode,combinedResult,analysisCamera,coverageResult]);
   // Of the whole project, or not at all: null while a floor is not loaded (INV-1).
-  const whole=wholeProject(project);
+  const whole=wholeProject(live);
   const allDevices=whole&&whole.floors.flatMap(f=>f.devices);
   const allRoutes=whole&&whole.floors.flatMap(f=>f.routes);
   const counts=Object.fromEntries(Object.keys(TYPE_META).map(t=>[t,devices.filter(d=>d.type===t).length]));
+  /** Who did it, for a line about a deletion: 'you' for one's own, and 'someone else' where none is told. */
+  const deleter=record=>!record.by?'someone else':record.by.accountId===account?.accountId&&record.by.tokenName===null?'you':who(record.by,account?.accountId);
+  const isOwn=record=>deleter(record)==='you';
   const toast=message=>{setNotice(message);setNoticeCount(count=>count+1);putBackNames.current=[];clearTimeout(toastTimer.current);toastTimer.current=setTimeout(()=>{putBackNames.current=[];setNotice('')},4500)};
   const dismissToast=()=>{putBackNames.current=[];setNotice('')};
   const changePlan=(partial,field)=>{if(alignment)return;if(['lat','lng','width','height','rotation','url'].some(key=>key in partial))setAlignmentUndo(null);setPlan(p=>({...p,...partial}),field ? 'plan:' + field : null);setChanged(true)};
@@ -420,7 +433,7 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, roleMark, bac
     // A shared project's floor is opened only once the store has it (E03-REQ-47).
     if(id!==floor.id&&shared&&!queue.isHeld({item:'floor',id}))return false;
     const next=project.floors.find(f=>f.id===id);
-    if(id!==floor.id&&next&&!isLoaded(next)){openWhenRead(id);return false}
+    if(id!==floor.id&&next&&!isLoaded(next)){if(!goneFloor(places,next))openWhenRead(id);return false}
     // Another choice ends the one before it (E06-REQ-14).
     giveUpChoice();
     if(id!==floor.id)showFloor(id,{placed});
@@ -454,6 +467,8 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, roleMark, bac
   /** Takes in the floor that the line has read, and shows it where it is the one chosen. Answers whether it is loaded. */
   function takeFloor(floorId,items){
     if(!queue.load(floorId,items))return false;
+    // Deleted meanwhile, and gone from the page: there is nothing of it to show.
+    if(!working.current.project.floors.some(f=>f.id===floorId))return true;
     const asked=chosen.current;
     if(asked?.id!==floorId)return true;
     chosen.current=null;
@@ -468,8 +483,9 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, roleMark, bac
    * where a floor cannot be loaded or `signal` ends the wait: nothing is made from a part (E06-REQ-18; INV-1).
    */
   function readEveryFloor(signal){
-    const ids=floorsNotLoaded(working.current.project);
-    if(!ids.length)return Promise.resolve(working.current.project);
+    const now=()=>liveProject(working.current.project,working.current.places);
+    const ids=floorsNotLoaded(now());
+    if(!ids.length)return Promise.resolve(now());
     return new Promise(resolve=>{
       const left=new Set(ids);
       let end=()=>{};
@@ -479,7 +495,7 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, roleMark, bac
       end=floorLine.need(ids,(floorId,isRead)=>{
         left.delete(floorId);
         if(!isRead)answer(null);
-        else if(!left.size)answer(wholeProject(working.current.project));
+        else if(!left.size)answer(wholeProject(now()));
       });
     });
   }
@@ -571,6 +587,21 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, roleMark, bac
       if(failed)throw failed.error;
     },
     onDeviceNews:floorIds=>takeSaved(p=>withoutCounts(p,floorIds)),
+    // Floors and buildings that were deleted (version 6 story 2.6, part 3): marked, and those that nothing needs taken off
+    // the page, in one step. The floors among them are wished for no longer.
+    onPlaces:({places:now,removed})=>{
+      const before=working.current.project,all=[...now,...removed];
+      const learned=all.filter(({item,id})=>!knownGone.current.has(item+' '+id));
+      for(const{item,id}of all)knownGone.current.add(item+' '+id);
+      flushSync(()=>{setPlaces(now);if(removed.length)takeSaved(p=>withoutPlaces(p,removed))});
+      tellOfGone(learned,before);
+    },
+    // Whether the page shows the floor, or has anything begun on it or in the building (deletedPlaces.js).
+    isPlaceInUse:(item,id)=>{
+      const{work,formOpen}=working.current;
+      if(item==='floor')return work.floor.id===id||typedValues.typed().some(text=>text.of.floorId===id)||(formOpen?.item==='floor'&&formOpen.id===id);
+      return Boolean(formOpen)&&(formOpen.item==='building'?formOpen.id===id:formOpen.item==='newFloor'&&formOpen.buildingId===id);
+    },
     onTakeIn:items=>{
       // What fails as the new values are worked out would else fail as the page is drawn, which takes the page away: it is
       // thrown from here instead, and the queue sends nothing more (version 6 story 2.5, E05-REQ-06). Once before anything
@@ -605,6 +636,48 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, roleMark, bac
   const [floorWord,setFloorWord]=useState(null);
   /** The floors that wait to be opened: those added and not saved yet, and the one chosen and not read yet. */
   const waitingToOpen=()=>chosen.current?[...added.current,chosen.current]:added.current;
+  /**
+   * In the step that learns of deletions (`onPlaces`), `before` being the project as it was: a floor that is being opened
+   * is said to be deleted and the floor shown stays (E06-REQ-48), no window waits for one, and unsaved work on a floor
+   * that is not shown is said once.
+   */
+  function tellOfGone(learned,before){
+    const floorIds=learned.filter(({item})=>item==='floor').map(({id})=>id);
+    if(!floorIds.length)return;
+    for(const record of learned.filter(({item})=>item==='floor')){
+      const name=before.floors.find(f=>f.id===record.id)?.name;
+      const isChosen=chosen.current?.id===record.id;
+      if(isChosen){chosen.current=null;choices.current+=1}
+      setFloorWord(word=>(isChosen||word?.floorId===record.id?{kind:'deleted',floorId:record.id,name,record}:word));
+      const count=rowsOn(working.current.unsaved,working.current.project,record).length;
+      if(count&&record.id!==working.current.work.floor.id)toast(SHARED_PROJECT_MESSAGES.deletedUnsaved(name,deleter(record),count));
+    }
+    floorLine.gone(floorIds);
+  }
+  /** What the window of a deleted floor or building shows, and its "Let it all go". */
+  function showDeleted(item,id){setDeletedPlace({item,id});setModal('deleted')}
+  /** The deleted floor or building that a name in the list of unsaved items is of, or null. */
+  const placeOfName=of=>{
+    const one=shared&&ITEM_KINDS[of.item].isName?(of.item==='floor'?project.floors:project.buildings).find(found=>found.id===of.id):null;
+    if(!one)return null;
+    const record=of.item==='floor'?goneFloor(places,one):places.find(place=>place.item==='building'&&place.id===of.id);
+    // A floor that is not yet saved, in a deleted building: what is there is the building's.
+    return record??null;
+  };
+  /** Answers why nothing was let go, or nothing. */
+  function letGo(place,name){
+    const floors=new Set(place.item==='floor'?[place.id]:project.floors.filter(f=>f.buildingId===place.id).map(f=>f.id));
+    // Also what is begun and is in no item yet: a shape, a note's form, a file being read, a value being typed.
+    const isBegun=(floors.has(floor.id)&&(historyLocked||noteChanged||choosingFile))||typedValues.typed().some(text=>!text.isKept&&floors.has(text.of.floorId));
+    const answer=isBegun?{refused:'busy'}:queue.letGo(place);
+    if(answer.refused==='busy')return SHARED_PROJECT_MESSAGES.letGoBusy;
+    if(answer.refused)return'';
+    typedValues.prune(of=>floors.has(of.floorId));
+    flushSync(()=>setModal(null));
+    queue.judgeNews();
+    toast(SHARED_PROJECT_MESSAGES.letGoDone(name));
+    appRef.current?.querySelector('.floor-manage-button, .save-status')?.focus();
+  }
   /** A shared project's new building or floor goes on the page at once, and is saved as any item (version 6 story 2.3). */
   function addShared(item,buildingId,name){
     const id=randomUuid(),floorId=item==='building'?randomUuid():id,blank=createBlankPlan(mapApi.current?.getCenter()||plan);
@@ -621,7 +694,7 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, roleMark, bac
       // By the name it has now, which may have been corrected since Add.
       const name=project[item+'s'].find(one=>one.id===id)?.name;
       // None where someone else has deleted the new building's floor already.
-      if(each!==last||!project.floors.some(floor=>floor.id===floorId)){toast(name+' added.');continue}
+      if(each!==last||!project.floors.some(floor=>floor.id===floorId)||queue.isOnDeleted({item:'floor',id:floorId})){toast(name+' added.');continue}
       if(!now.mayEdit||isBegunSince(each)){toast(name+' added.'+(now.mayEdit?'':' '+SHARED_PROJECT_MESSAGES.becameViewOnly));continue}
       giveUpChoice();cancelImport();setActiveFloor(floorId);resetEditing();
       toast(name+' added. '+(item==='building'?'Import a drawing for its ground floor.':'Import its drawing to begin.'));
@@ -651,6 +724,12 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, roleMark, bac
   }
   /** What the list of floors asks of a shared project about each name (FloorManager.jsx). */
   const namesInList=shared&&{
+    deleted(item,one){
+      const record=item==='floor'?goneFloor(places,one):places.find(place=>place.item==='building'&&place.id===one.id);
+      return record?SHARED_PROJECT_MESSAGES.deletedBy(deleter(record)):null;
+    },
+    unsaved:(item,id)=>rowsOn(unsavedItems,project,{item,id}).length,
+    showUnsaved:showDeleted,
     stateOf:(item,id)=>unsavedItems.get(itemKey({item,id}))?.state,
     isHeld:id=>queue.isHeld({item:'floor',id}),
     // Not the first floor of a building that is not saved: it has no addition of its own to carry its new name.
@@ -1110,7 +1189,7 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, roleMark, bac
     :(selected.kind==='coverage'||selected.kind==='coverage-area'||coverageAreaDraft)?analysisItem
     :currentBarrier?barrierItem(currentBarrier.id):currentRoute?routeItem(currentRoute.id):currentDevice?deviceItem(currentDevice.id):drawingItem;
   const shownKey=shownItem&&itemKey(shownItem);
-  useLayoutEffect(() => { working.current = { mayEdit, onRole, roleMark, busy: historyLocked || Boolean(modal) || tool === 'ruler' || choosingFile || Boolean(comparing), plan, onSessionLost, project, noteChanged, shownKey,
+  useLayoutEffect(() => { working.current = { mayEdit, onRole, roleMark, busy: historyLocked || Boolean(modal) || tool === 'ruler' || choosingFile || Boolean(comparing), plan, onSessionLost, project, noteChanged, shownKey, places, formOpen, unsaved: unsavedItems,
     // What a drawing or a form on the page has begun to change.
     // An area or an alignment on the floor; and a window that a drawing is being chosen in, which will replace its placement.
     openKeys: [barrierDraft && itemKey(barrierItem(barrierDraft.id)), routeDraft && itemKey(routeItem(routeDraft.id)), zoneDraft && itemKey(zoneItem(zoneDraft.id)),
@@ -1264,7 +1343,8 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, roleMark, bac
   },[]);
   // Something begun may have ended with no edit: what a colleague changed meanwhile is then shown (E04-REQ-25). After
   // the queue has been given the project, so that an edit it did end with is there first.
-  useEffect(()=>{queue?.judgeNews()},[queue,typedRows,noteChanged,shownKey,barrierDraft,routeDraft,zoneDraft,coverageAreaDraft,alignment,modal,importBusy,choosingFile]);
+  // So may what kept a deleted floor on the page have: another floor is shown, or its name's form is closed.
+  useEffect(()=>{queue?.judgeNews()},[queue,typedRows,noteChanged,shownKey,barrierDraft,routeDraft,zoneDraft,coverageAreaDraft,alignment,modal,importBusy,choosingFile,floor.id,formOpen]);
   // The person is back: a dialog over the page has closed, and the project was read again or could not be. The same person
   // is signed in again, or has set up two-step verification. Nothing else has the queue go on for a reading or a check.
   useEffect(()=>{queue?.resume()},[queue,backTimes]);
@@ -1287,13 +1367,20 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, roleMark, bac
     const stands=news=>news.count===count&&[...news.reasons].every(([key,reason])=>reasons.get(key)===reason);
     setUnsavedNews(before=>text?{count,text,reasons:new Map([...more.keys()].map(key=>[key,reasons.get(key)])),host:statusPlace()??windowNoticeHost,number:(before?.number??0)+1}:before&&stands(before)?before:null);
   },[unsavedItems]);
+  // The window of a deleted floor or building ends with what it lists.
+  useEffect(()=>{if(modal==='deleted'&&deletedPlace&&!rowsOn(unsavedItems,project,deletedPlace).length)setModal(null)},[modal,deletedPlace,unsavedItems]);
   // The comparison of an item in conflict (version 6 story 2.5): the page keeps which item it is of, and nothing of its
   // values, which are read from the queue at each drawing. `compareSeen` is what was last shown.
   const [comparing,setComparing]=useState(null),compareFrom=useRef(null),compareSeen=useRef(null);
   // Not while the list is barred, as another account may be signed in (E05-REQ-20): nothing of it is on the page then, and
   // it is there again only for the person's own session, as the page is reloaded for another's.
   const compared=comparing&&!isBarred?queue.comparing(comparing):null;
-  function openCompare(of,from){compareFrom.current=from;compareSeen.current=null;setComparing({item:of.item,id:of.id})}
+  function openCompare(of,from){
+    // A deleted floor's or building's name has nothing to be compared with: the window of what is not saved there.
+    const deleted=placeOfName(of);
+    if(deleted){showDeleted(deleted.item,deleted.id);return}
+    compareFrom.current=from;compareSeen.current=null;setComparing({item:of.item,id:of.id});
+  }
   // The comparison that a press has ended, so that the effect below says nothing of its own of it.
   const chosenOf=useRef(null),[,drawAgain]=useState(0);
   /**
@@ -1375,7 +1462,7 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, roleMark, bac
   const labelInProject=id=>{const device=deviceById(id);return device?deviceLabel(device):null};
   const compareRow=compared&&listed(unsavedItems,project).find(row=>row.key===itemKey(comparing));
   const comparePanel=compareRow&&<ComparePanel key={compareRow.key} item={comparing.item} about={compareRow} data={compared} me={account?.accountId} timeText={dateTimeText}
-    device={labelInProject} place={deviceById} mayChoose={mayEdit&&!queue.isStopped('access')} onClose={closeCompare}
+    device={labelInProject} place={deviceById} mayChoose={mayEdit&&!queue.isStopped('access')} mayAddAgain={!queue.isOnDeleted(comparing)} onClose={closeCompare}
     // A text kept since the role was lost is no edit yet, and nothing takes it in by itself.
     inUseLine={typedValues.typed().some(text=>text.isKept&&itemKey(text.of)===compareRow.key)?'First choose \u201cSave again\u201d in the list of unsaved items, or type the value again: a text that you typed is not taken in yet.':undefined}
     isInUse={()=>queue.inUse(comparing)} onPress={(shown,use)=>pressCompare(shown,use,{name:compareRow.name,floorId:compareRow.row.floorId})}/>;
@@ -1388,6 +1475,8 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, roleMark, bac
   // goes on (E03-REQ-45); for one that is deleted its floor alone. The focus else stays on the status.
   const [wentTo,setWentTo]=useState(null);
   function goToUnsaved(row){
+    const deleted=placeOfName(row);
+    if(deleted){showDeleted(deleted.item,deleted.id);return}
     const {floorId,select,at,inList,buildingId}=placeOf(row,project);
     if(inList){
       setCompactPanel('project');
@@ -1540,7 +1629,15 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, roleMark, bac
   const toolText=tool==='survey'?'Pin a survey note · click the location on this floor':tool==='zone'?'Draw security zone · click each corner, then save':tool==='coverage-area'?'Draw analysis boundary · click each corner, then finish the area':tool==='wall'?'Draw wall · click each corner, then save':tool==='obstacle'?'Outline obstruction · click its corners, then save':tool==='route'?'Cable route · click the map to add path points':tool==='select'?(mayEdit&&selected.kind==='plan'&&!plan.locked&&plan.visible&&(!shared||hasImage)?'Align plan · drag the center or resize with the corners':isMissing&&!isBlankFloor?missingLine(plan):null):tool==='ruler'?'Measure · click two points on the map':('Place '+(TYPE_META[tool]?.singular||'device').toLowerCase()+' · click a location on the map');
   // Untrue once the floor it names is shown, or gone from the page; "cannot be loaded" once something else has loaded it.
   const wordOf=floorWord&&floorWord.floorId!==floor.id?project.floors.find(f=>f.id===floorWord.floorId):null;
-  const floorLineText=wordOf&&!(floorWord.kind==='failed'&&isLoaded(wordOf))&&SHARED_PROJECT_MESSAGES[{opening:'openingFloor',openable:'canBeOpened',failed:'floorFailed'}[floorWord.kind]](wordOf.name);
+  const floorLineText=floorWord?.kind==='deleted'&&floorWord.floorId!==floor.id?SHARED_PROJECT_MESSAGES.wasDeleted(floorWord.name,deleter(floorWord.record))
+    :wordOf&&floorWord.kind!=='deleted'&&!(floorWord.kind==='failed'&&isLoaded(wordOf))&&SHARED_PROJECT_MESSAGES[{opening:'openingFloor',openable:'canBeOpened',failed:'floorFailed'}[floorWord.kind]](wordOf.name);
+  // The floor shown was deleted (E06-REQ-43): said above the map for as long as it is shown.
+  const shownGone=shared?goneFloor(places,floor):undefined;
+  const shownGoneText=shownGone&&(isOwn(shownGone)?SHARED_PROJECT_MESSAGES.deletedByYou(shownGone.item):SHARED_PROJECT_MESSAGES.deletedShown(floor.name,deleter(shownGone)));
+  const shownGoneCount=shownGone?rowsOn(unsavedItems,project,{item:'floor',id:floor.id}).length:0;
+  // The deleted floor or building whose window is open, while it is on the page.
+  const inWindow=modal==='deleted'&&deletedPlace?(deletedPlace.item==='floor'?project.floors:project.buildings).find(one=>one.id===deletedPlace.id):null;
+  const inWindowRows=inWindow?listed(new Map(rowsOn(unsavedItems,project,deletedPlace).map(row=>[itemKey(row),row])),project):[];
   if(!ready)return <div className="project-loading"><BrandMark size={72}/><h1>Opening your workspace</h1><p>Restoring your local project…</p></div>;
   // Keyed by message, so the same message again is a new card, which a screen reader announces again.
   const noticeCard=notice&&<div key={noticeCount} className="toast"><CheckCircle size={19}/><span>{notice}</span><IconButton label="Dismiss notification" onClick={dismissToast}><X size={15}/></IconButton></div>;
@@ -1581,7 +1678,7 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, roleMark, bac
       <aside className="sidebar" inert={alignment?true:undefined}>
         <div className="sidebar-main">
           {shared && <p className="shared-project-scope"><span>{SHARED_PROJECT_MESSAGES.scopeLabel}</span> {scopeText(shared.scope)}</p>}
-          <FloorManager project={project} onSelectFloor={selectFloor} onAddBuilding={addBuilding} onRenameBuilding={renameBuilding} onAddFloor={addFloor} onRenameFloor={renameFloor} nameRules={shared?saving.nameRules:undefined} names={shared?namesInList:undefined} onTyped={setTypedName} missingLine={shared?missingLine:undefined} opening={floorWord?.kind==='opening'?floorWord.floorId:null} reveal={wentTo?.reveal} onRemoveFloor={shared?undefined:removeFloor} onRenameProject={shared?undefined:name=>setProject(p=>({...p,name}))} disabled={Boolean(alignment)} mayEdit={mayEdit}/>
+          <FloorManager project={project} onSelectFloor={selectFloor} onAddBuilding={addBuilding} onRenameBuilding={renameBuilding} onAddFloor={addFloor} onRenameFloor={renameFloor} nameRules={shared?saving.nameRules:undefined} names={shared?namesInList:undefined} onTyped={(name,of)=>{setTypedName(name);setFormOpen(of)}} missingLine={shared?missingLine:undefined} opening={floorWord?.kind==='opening'?floorWord.floorId:null} reveal={wentTo?.reveal} onRemoveFloor={shared?undefined:removeFloor} onRenameProject={shared?undefined:name=>setProject(p=>({...p,name}))} disabled={Boolean(alignment)} mayEdit={mayEdit}/>
           <div className="side-divider"/>
           {(mayEdit||isPlaced)&&<><div className="section-heading"><h2>Floor drawing</h2><span className="count">{isPlaced?1:0}</span></div>
           <div className={'plan-row '+(selected.kind==='plan'?'selected':'')}>
@@ -1617,7 +1714,7 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, roleMark, bac
           <div className="route-sidebar-list">{routes.map(r=><button key={r.id} className={selected.kind==='route'&&selected.id===r.id?'selected':''} onClick={()=>{setRouteDraft(null);choose({kind:'route',id:r.id})}}><Path size={17}/><span>{r.name}</span>{rowMark(routeItem(r.id))}</button>)}</div>
           {mayEdit&&<button className="text-button" onClick={()=>startRoute()}><Plus size={15}/>Add cable route</button>}</>}
         </div>
-        <div className="sidebar-bottom">{mayEdit&&<button className="button secondary import-button" onClick={()=>setModal('import')}><UploadSimple size={19}/>Import site plan</button>}<div className="workspace-label"><Buildings size={17}/><div>{shared?'Shared project':'Local proof of concept'}<small>{project.floors.length} floors{allDevices&&' · '+allDevices.length+' devices'}</small></div>{mayEdit&&<IconButton label="Open saved project" onClick={openProjectFile}><UploadSimple size={16}/></IconButton>}</div></div>
+        <div className="sidebar-bottom">{mayEdit&&<button className="button secondary import-button" onClick={()=>setModal('import')}><UploadSimple size={19}/>Import site plan</button>}<div className="workspace-label"><Buildings size={17}/><div>{shared?'Shared project':'Local proof of concept'}<small>{live.floors.length} floors{allDevices&&' · '+allDevices.length+' devices'}</small></div>{mayEdit&&<IconButton label="Open saved project" onClick={openProjectFile}><UploadSimple size={16}/></IconButton>}</div></div>
       </aside>
       <section className="map-viewport" aria-label="Interactive site design map" onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();if(mayEdit)importImage(e.dataTransfer.files[0])}}>
         <MapCanvas mayEdit={mayEdit} plan={displayPlan} alignment={alignment} onAlignmentPick={pickAlignmentPoint} onAlignmentError={setAlignmentError} onAlignmentCancel={cancelAlignment} devices={shownDevices} visibleTypes={visibleTypes} selected={selected} tool={tool} provider={provider} googleKey={googleKey} mapStyle={mapStyle} googleType={mapStyle==='satellite'?'satellite':'roadmap'} barriers={barriers} barrierDraft={barrierDraft} coverage={coverageData} showCoverage={showCoverage} surveyNotes={surveyNotes} surveyDraft={currentSurvey===newSurvey?newSurvey:null} surveyDeviceId={surveyDevice?.id} suspendCoverage={surveying} onSurveyPoint={point=>createSurvey({kind:'point',...point})} zones={zones} zoneDraft={zoneDraft} activeZoneId={activeZone?.id} zoneResult={zoneResult} onZonePoint={pickZonePoint} onZoneBoundaryChange={(id,points)=>changeZone(id,{points})} coverageArea={floor.coverageArea} coverageAreaDraft={coverageAreaDraft} onCoverageAreaPoint={pickCoverageAreaPoint} onCoverageAreaChange={changeCoverageArea} onBarrierPoint={pickBarrierPoint} onBarrierChange={changeBarrier} routes={routes} routeDraft={routeDraft} onRoutePoint={pickRoutePoint} onRouteChange={changeRoute} onSelect={selection=>{if(!routeDraft&&!barrierDraft&&!coverageAreaDraft&&!zoneDraft)choose(selection)}} onPlanChange={changePlan} onDeviceChange={changeDevice} onPlace={place} onMeasure={setMeasurement} onMapReady={mapReady} onDeviceHeld={id=>{if(id!==null){heldOnMap.current.add(id);return}heldOnMap.current.clear();queue?.judgeNews()}} onError={message=>setMapError(message)}/>
@@ -1629,7 +1726,7 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, roleMark, bac
         </div>
         {isBlankFloor&&<div className="blank-floor-card"><Stack size={26}/><strong>{building?.name} / {floor.name}</strong>{mayEdit?<><p>{isMissing?missingLine(plan):'Import a drawing for this floor, or place equipment directly on the map.'}</p><button className="button primary" onClick={()=>setModal('import')}><UploadSimple size={17}/>Import floor drawing</button></>:<p>{isMissing?missingLine(plan):'No drawing or devices on this floor yet.'}</p>}</div>}
         {/* Always there, so that a screen reader is told of the line (version 6 story 2.6, E06-REQ-12, 13, 26). */}
-        {shared&&<div className="floor-line" role="status">{floorLineText&&<p className="ui-notice">{floorLineText}</p>}</div>}
+        {shared&&<div className="floor-line" role="status">{shownGoneText&&<p className="ui-notice">{shownGoneText}{shownGoneCount>0&&<button type="button" className="ui-button ui-button-quiet" onClick={()=>showDeleted('floor',floor.id)}>{SHARED_PROJECT_MESSAGES.showNotSaved(shownGoneCount)}</button>}</p>}{floorLineText&&<p className="ui-notice">{floorLineText}</p>}</div>}
         <div className="north"><NavigationArrow size={22} weight="fill"/><span>N</span></div>
         {!alignment&&toolText&&<div className={'map-hint'+(isMissing&&tool==='select'?' drawing-hint':'')}><Crosshair size={16}/><span>{toolText}</span></div>}
         {mapError&&<div className="map-error"><WarningCircle size={18}/><span>{mapError}</span>{(provider==='google'||mapStyle==='satellite')&&<button onClick={()=>selectProvider('osm')}>Use street map</button>}<IconButton label="Dismiss map message" onClick={()=>setMapError('')}><X size={16}/></IconButton></div>}
@@ -1757,10 +1854,11 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, roleMark, bac
     {mayEdit&&<input ref={chooserRef} className="sr-only" type="file" accept="application/pdf,.pdf,image/png,image/jpeg,image/webp" onClick={()=>setChoosingFile(true)} onChange={e=>{setChoosingFile(false);importImage(e.target.files[0])}}/>}
     {!shared&&<input ref={projectInput} className="sr-only" type="file" accept=".json" onChange={e=>importProject(e.target.files[0])}/>}
     {mayEdit&&modal==='import'&&<Modal title="Bring your site into focus" description="Import a drawing for the active floor, then align it to the site." onClose={closeModal}><button className="upload-zone" onClick={()=>fileInput.current?.click()} onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();importImage(e.dataTransfer.files[0])}}><UploadSimple size={34}/><strong>{importBusy?'Opening your plan…':'Choose a site plan'}</strong><span>or drag a drawing here</span><small>PDF up to 50 MB · PNG, JPG or WebP up to 12 MB</small></button><div className="import-steps"><span><b>1</b> Choose drawing</span><span><b>2</b> Align to map</span><span><b>3</b> Place devices</span></div><p className="modal-note">PDFs open in a page picker. The selected page replaces only this floor’s drawing; its device coordinates are retained. Add another floor to keep more pages. CAD drawings can be exported as PDF first.</p><button className="text-button sample-pdf-button" disabled={importBusy} onClick={openSamplePdf}><FileImage size={17}/>Try a sample PDF drawing set</button><br/><button className="text-button" onClick={openProjectFile}>Open an exported PhySec project instead<ArrowRight size={15}/></button></Modal>}
+    {inWindow&&!isBarred&&<Modal title={SHARED_PROJECT_MESSAGES.deletedTitle(inWindow.name)} onClose={closeModal}><DeletedPanel rows={inWindowRows} textOf={textOfUnsaved} onLetGo={mayEdit?()=>letGo(deletedPlace,inWindow.name):undefined} onClose={closeModal}/></Modal>}
     {mayEdit&&modal==='pdf'&&pdfFile&&<Modal wide className="pdf-modal" title="Choose a PDF page" description={pdfFile.name} onClose={closeModal}><PdfPickerBoundary key={pdfImportToken}>{Picker=><Suspense fallback={<div className="pdf-opening" role="status">Opening PDF importer…</div>}><Picker key={pdfImportToken} file={pdfFile} onImport={image=>importPdfPage(image,pdfImportToken)} onChooseAnother={()=>{cancelImport();setModal('import')}} onCancel={closeModal}/></Suspense>}</PdfPickerBoundary></Modal>}
     {modal==='google'&&<Modal title="Connect Google Maps" description="Use Google's street and satellite imagery beneath your site plan." onClose={closeModal}><div className="note teal"><MapTrifold size={22}/><span>OpenStreetMap works right now without a key. Your plan and device positions are shared across map sources.</span></div><form onSubmit={e=>{e.preventDefault();if(keyDraft.trim().length<10){toast('Enter a valid Maps JavaScript API key.');return}setGoogleKey(keyDraft.trim());setProvider('google');setMapStyle('satellite');setMapError('');closeModal();toast('Connecting to Google Maps…')}}><label className="text-field"><span>Maps JavaScript API key</span><input autoComplete="off" type="password" placeholder="Paste your browser-restricted key" value={keyDraft} onChange={e=>setKeyDraft(e.target.value)} required/></label><p className="modal-note">The key is not saved or exported: it is used until you reload or leave this project. Enable the Maps JavaScript API and allow this localhost address in its website restrictions.</p><a className="external-link" href="https://developers.google.com/maps/documentation/javascript/get-api-key" target="_blank" rel="noreferrer">Google Maps setup guide<ArrowSquareOut size={15}/></a><div className="modal-actions"><button type="button" className="button secondary" onClick={closeModal}>Keep current map</button><button className="button primary" type="submit">Connect Google Maps</button></div></form></Modal>}
-    {modal==='overview'&&<Modal title={project.name} description="A property-wide physical security concept." onClose={closeModal}><div className="project-overview"><Buildings size={40} weight="duotone"/><div><strong>{project.buildings.length} buildings · {project.floors.length} floors</strong><p>{allDevices?allDevices.length+' devices · '+allRoutes.length+' cable routes':SHARED_PROJECT_MESSAGES.countedOnce}</p></div></div><div className="detail-list"><div><span>Active floor</span><strong>{building?.name} / {floor.name}</strong></div>{!shared&&<div><span>Local save</span><strong>{saveStatus==='saved'?'Saved on this device':saveStatus}</strong></div>}<div><span>Basemap</span><strong>{basemapLabel}</strong></div></div><div className="note"><Info size={20}/><span>Each floor keeps its own drawing, alignment, equipment and routes.{!shared&&' Export a project file to transfer or back up your work.'}</span></div><div className="modal-actions">{mayEdit&&<button className="button secondary" onClick={openProjectFile}><UploadSimple size={18}/>Open project</button>}<button className="button primary" onClick={closeModal}>{mayEdit?'Continue designing':'Close'}</button></div></Modal>}
-    {modal==='equipment'&&<Modal wide className="workflow-modal" title="Equipment" description={mayEdit?'Choose a generic device or review equipment across the property.':'Review equipment across the property.'} onClose={closeModal}><EquipmentPanel mayEdit={mayEdit} project={project} waiting={<EveryFloor project={project} floorLine={floorLine} isDown={isDown}>{()=>null}</EveryFloor>} saved={!shared} onPlace={chooseCatalog} onLocate={locateDevice} onClose={closeModal}/></Modal>}
+    {modal==='overview'&&<Modal title={project.name} description="A property-wide physical security concept." onClose={closeModal}><div className="project-overview"><Buildings size={40} weight="duotone"/><div><strong>{live.buildings.length} buildings · {live.floors.length} floors</strong><p>{allDevices?allDevices.length+' devices · '+allRoutes.length+' cable routes':SHARED_PROJECT_MESSAGES.countedOnce}</p></div></div><div className="detail-list"><div><span>Active floor</span><strong>{building?.name} / {floor.name}</strong></div>{!shared&&<div><span>Local save</span><strong>{saveStatus==='saved'?'Saved on this device':saveStatus}</strong></div>}<div><span>Basemap</span><strong>{basemapLabel}</strong></div></div><div className="note"><Info size={20}/><span>Each floor keeps its own drawing, alignment, equipment and routes.{!shared&&' Export a project file to transfer or back up your work.'}</span></div><div className="modal-actions">{mayEdit&&<button className="button secondary" onClick={openProjectFile}><UploadSimple size={18}/>Open project</button>}<button className="button primary" onClick={closeModal}>{mayEdit?'Continue designing':'Close'}</button></div></Modal>}
+    {modal==='equipment'&&<Modal wide className="workflow-modal" title="Equipment" description={mayEdit?'Choose a generic device or review equipment across the property.':'Review equipment across the property.'} onClose={closeModal}><EquipmentPanel mayEdit={mayEdit} project={live} waiting={<EveryFloor project={live} floorLine={floorLine} isDown={isDown}>{()=>null}</EveryFloor>} saved={!shared} onPlace={chooseCatalog} onLocate={locateDevice} onClose={closeModal}/></Modal>}
     {shared&&UNAVAILABLE_TITLES[modal]&&<Modal key={modal} title={UNAVAILABLE_TITLES[modal]} onClose={closeModal}><p>{SHARED_PROJECT_MESSAGES.unavailable}</p></Modal>}
     {!shared&&modal==='revisions'&&<Modal wide className="workflow-modal" title="Design revisions" description="Save named versions, compare layouts, or return to a previous design." onClose={closeModal}>
       <RevisionPanel project={project} revisions={revisions} locked={historyLocked}
@@ -1770,15 +1868,15 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, roleMark, bac
     {!shared&&modal==='revision-review'&&reviewRevision&&<Modal wide className="workflow-modal" title="Share and review" onClose={closeModal}>
       <RevisionReviewOwner key={reviewRevision.id} revision={reviewRevision} onBack={() => setModal('revisions')}/>
     </Modal>}
-    {modal==='materials'&&<Modal wide className="workflow-modal" title="Bill of materials" description={shared?'Review equipment and routed cable across the property.':'Review equipment, routed cable, accessories, and optional installation labor.'} onClose={closeModal}>{shared?<EveryFloor project={project} floorLine={floorLine} isDown={isDown}>{whole=><QuantitiesPanel mayEdit={mayEdit} project={whole} costsLine={SHARED_PROJECT_MESSAGES.costsUnavailable} onExportCsv={()=>exportMaterials(whole)} onClose={closeModal}/>}</EveryFloor>:<MaterialsPanel project={project} onCostsChange={costs=>setProject(p=>({...p,costs}))} onEstimateChange={estimate=>setProject(p=>({...p,estimate}))} onExportCsv={()=>exportMaterials(project)} onClose={closeModal}/>}</Modal>}
+    {modal==='materials'&&<Modal wide className="workflow-modal" title="Bill of materials" description={shared?'Review equipment and routed cable across the property.':'Review equipment, routed cable, accessories, and optional installation labor.'} onClose={closeModal}>{shared?<EveryFloor project={live} floorLine={floorLine} isDown={isDown}>{whole=><QuantitiesPanel mayEdit={mayEdit} project={whole} costsLine={SHARED_PROJECT_MESSAGES.costsUnavailable} onExportCsv={()=>exportMaterials(whole)} onClose={closeModal}/>}</EveryFloor>:<MaterialsPanel project={project} onCostsChange={costs=>setProject(p=>({...p,costs}))} onEstimateChange={estimate=>setProject(p=>({...p,estimate}))} onExportCsv={()=>exportMaterials(project)} onClose={closeModal}/>}</Modal>}
     {modal==='capacity'&&<Modal wide className="workflow-modal" title="Capacity planning" description="Estimate recording storage, camera bandwidth, switch ports and PoE across the property." onClose={closeModal}>
-      <EveryFloor project={project} floorLine={floorLine} isDown={isDown}>{whole=><CapacityPanel mayEdit={mayEdit} saved={Boolean(shared)} savedAs={savedAs} retentionState={capacityState} project={whole}
+      <EveryFloor project={live} floorLine={floorLine} isDown={isDown}>{whole=><CapacityPanel mayEdit={mayEdit} saved={Boolean(shared)} savedAs={savedAs} retentionState={capacityState} project={whole}
         onRetentionChange={retentionDays=>setProject(current=>({...current,capacity:{retentionDays}}))}
         onChangeDevice={changeCapacityDevice} onLocate={locateDevice}/>}</EveryFloor>
       {comparePanel}
     </Modal>}
     {modal==='export'&&<Modal title="Export design" onClose={closeModal} wide className="report-export-modal">
-      <ReportExportPanel project={project} floor={floor} dori={dori} photos={!shared} isDown={isDown} readEveryFloor={readEveryFloor} onDownload={downloadReport} onBackup={mayEdit?exportAction:undefined}/>
+      <ReportExportPanel project={live} floor={shownGone?null:floor} dori={dori} photos={!shared} isDown={isDown} readEveryFloor={readEveryFloor} onDownload={downloadReport} onBackup={mayEdit?exportAction:undefined}/>
     </Modal>}
     {!shared&&modal==='review'&&<Modal title="Review the design" description="A clear checkpoint before taking the concept into the field." onClose={closeModal}><div className="review-summary"><div><strong>{project.floors.length}</strong><span>Floors</span></div><div><strong>{allDevices.length}</strong><span>Devices</span></div><div><strong>{allRoutes.length}</strong><span>Cable routes</span></div></div><div className="review-check"><span className={plan.locked?'check-good':'check-warn'}>{plan.locked?<CheckCircle size={24}/>:<WarningCircle size={24}/>}</span><div><strong>{plan.locked?'Plan alignment is locked':'Plan alignment is still editable'}</strong><p>{plan.locked?'Confirm the scale against a known site dimension.':'Align and lock the plan before finalizing device locations.'}</p></div></div><div className="review-check"><WarningCircle className="check-warn" size={24}/><div><strong>Field verification required</strong><p>Confirm coverage, obstructions, lighting, mounting positions and access requirements on site.</p></div></div><div className="review-check"><FileImage size={24}/><div><strong>Save a portable design file</strong><p>Export includes floors, drawings, equipment, routes, survey notes, photos and estimates. No API key is included.</p></div></div><div className="modal-actions"><button className="button secondary" onClick={closeModal}>Back to design</button><button className="button primary" onClick={openExport}><DownloadSimple size={18}/>Export design</button></div></Modal>}
     {/* In the Capacity window where it was opened there: the browser draws that window over everything else. */}

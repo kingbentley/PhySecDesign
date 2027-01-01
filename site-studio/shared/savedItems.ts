@@ -214,7 +214,7 @@ type Values = Readonly<Record<string, unknown>>;
 
 /** What the project's store needs to know of a kind; it holds nothing else about one. */
 interface SavedKind {
-  /** The values that are texts, each kept with where it came from (AD-22). */
+  /** The values that are texts, each kept with where it came from (AD-22). The first of them is the item's name. */
   readonly texts: readonly string[];
   /** The texts among them that keep their line breaks. */
   readonly multiline?: readonly string[];
@@ -231,6 +231,12 @@ interface SavedKind {
   readonly namedByFloor?: boolean;
   /** Whether the project has one item of the kind, on no floor, under the project's identifier. */
   readonly namedByProject?: boolean;
+  /**
+   * Whether the items of the kind are settings of their floor, deleted with it (version 6 story 2.6). A kind that does
+   * not say so keeps its floor from being deleted (server/project-room/standsInWay.ts), so that a kind added later
+   * blocks by itself.
+   */
+  readonly goesWithFloor?: boolean;
   /** The devices that values name, each with the value that names it. Each has to be a device of the item's floor. */
   readonly devices?: (values: Values) => readonly (readonly [string, string])[];
   /** The most of them on one floor (in the project, for a kind named by it), and what they are called when there are too many. */
@@ -281,11 +287,13 @@ export const SAVED_KINDS = {
     nestedTexts: { sourcePdf: ["filename", "pageLabel"] },
     importedTexts: { name: "file_name", filename: "file_name", "sourcePdf.filename": "file_name", "sourcePdf.pageLabel": "pdf_text" },
     namedByFloor: true,
+    goesWithFloor: true,
     perFloor: { max: 1, called: PLACEMENTS_CALLED },
     wrongValue: () => null,
   },
   analysis: {
     namedByFloor: true,
+    goesWithFloor: true,
     texts: [],
     perFloor: { max: 1, called: "analysis settings" },
     wrongValue: ({ area }) => (area === null || outlineProblem((area as { points: MapPoint[] }).points) === null ? null : "area"),
@@ -359,7 +367,7 @@ export const changeNote = z.object({ ...changed("note"), values: z.object(noteSh
 export const addAnalysis = z.object({ ...added("analysis"), values: z.object(analysisShape).strict().superRefine(wholeValues("analysis")) }).strict();
 export const changeAnalysis = z.object({ ...changed("analysis"), values: z.object(analysisShape).partial().strict().refine(someValue) }).strict();
 
-/** Its `id` is its floor's, which the store checks. No placement is deleted: a floor keeps the one it has. */
+/** Its `id` is its floor's, which the store checks. No change deletes a placement: it goes only with its floor. */
 export const addPlacement = z.object({ ...added("placement"), values: z.object(placementShape).strict() }).strict();
 export const changePlacement = z.object({ ...changed("placement"), values: z.object(placementShape).partial().strict().refine(someValue) }).strict();
 

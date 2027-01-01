@@ -1,6 +1,7 @@
 import { REFUSALS, refusalBody, type RefusalCode } from "../shared/refusal";
 import type { SavedItem } from "../shared/savedItems";
 import { createItemQueue } from "../src/projects/projectChanges.js";
+import { withoutPlaces } from "../src/deletedPlaces.js";
 import { sharedProjectModel } from "../src/projects/sharedProject.js";
 import { takeLabels, withNumbers, withPutBack, withTakenIn } from "../src/sync/itemKinds.js";
 import { notSaved, projectState } from "../src/sync/saveState.js";
@@ -96,6 +97,12 @@ export function pageWith(...items: Wall[]) {
     },
     onRole: (role: unknown) => void told.push(role),
     onStates: (states: Row[]) => void (rows = states),
+    // A deleted building or floor that nothing needs goes from the page, as App.jsx takes it (version 6 story 2.6).
+    onPlaces: ({ removed }: { removed: { item: string; id: string }[] }) => {
+      if (!removed.length) return;
+      project = withoutPlaces(project as never, removed as never) as unknown as Project;
+      void queue.take(project);
+    },
     onWaiting: (news: unknown[]) => void waiting.push(news),
     // As the page does: it shows them again, and gives the queue the project it has then.
     onFailed: () => void (failures.count += 1),

@@ -11,9 +11,11 @@ import './report-export.css';
 // With `photos` false, as for a shared project, whose notes hold none yet, nothing is asked about survey photos.
 // A report of all floors and a project file are made from the whole project alone (version 6 story 2.6, E06-REQ-18):
 // `readEveryFloor(signal)` resolves to it, or to null where a floor cannot be loaded. The report of the floor shown needs
-// that floor only.
+// that floor only. `floor` is null where the floor shown was deleted (version 6 story 2.6): it is no part of the project,
+// and no report is made of it alone.
 export default function ReportExportPanel({ project, floor, dori, photos = true, isDown = false, readEveryFloor, onDownload, onBackup }) {
-  const [scope, setScope] = useState('floor');
+  const [chosenScope, setScope] = useState('floor');
+  const scope = floor ? chosenScope : 'project';
   const [paper, setPaper] = useState('letter');
   const [coverage, setCoverage] = useState(dori ? 'dori' : 'visibility');
   const [includePhotos, setIncludePhotos] = useState(true);
@@ -33,6 +35,8 @@ export default function ReportExportPanel({ project, floor, dori, photos = true,
   const unfinished = unfinishedNumber(project);
 
   useEffect(() => () => job.current?.abort(), []);
+  // A report made before the floor was deleted is not offered any more.
+  useEffect(() => { if (!floor) { job.current?.abort(); job.current = null; setReport(null); setProgress(null); setReading(null); } }, [Boolean(floor)]);
 
   /** The whole project for the file `wanted`, or null where nothing is to be made: the wait was ended, or failed. */
   async function everyFloor(wanted, signal) {
@@ -123,7 +127,7 @@ export default function ReportExportPanel({ project, floor, dori, photos = true,
 
   function download() {
     const prefix = project.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'physec';
-    const floorSuffix = floor.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'floor';
+    const floorSuffix = floor?.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'floor';
     onDownload(report.blob, prefix + (scope === 'floor' ? '-' + floorSuffix : '') + '-design-report.pdf');
   }
 
@@ -133,7 +137,7 @@ export default function ReportExportPanel({ project, floor, dori, photos = true,
         <legend>Printable design report</legend>
         <label className="text-field"><span>Floors</span>
           <select value={scope} onChange={event => update(setScope, event.target.value)}>
-            <option value="floor">Current floor · {floor.name}</option>
+            {floor && <option value="floor">Current floor · {floor.name}</option>}
             <option value="project">All floors · {project.floors.length}</option>
           </select>
         </label>

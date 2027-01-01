@@ -18,8 +18,8 @@ export const isSavedItem = (change: ItemChange): change is SavedItemChange => ch
 // - `items`: each item with its kind, its floor (null for one of the whole project, the capacity settings), its version, its place among
 //   those of its kind on its floor, and its values as JSON, each text in it with where it came from (AD-22). The key
 //   holds the kind too, for the kinds that will be named by their floor's identifier.
-// - `deleted_items`: the identifiers of deleted items, which are never used again. Their last values are in the
-//   change log.
+// - `deleted_items`: the identifiers of deleted items, and of deleted buildings and floors (version 6 story 2.6), which
+//   are never used again. Their last values are in the change log.
 //
 // Restoring a revision (story 4.2) returns drawing placements, walls, obstructions, cable routes, security zones, analysis settings and the
 // capacity settings to the revision's values. Of devices it returns the Proposed ones and every device's capacity inputs, and leaves the
@@ -131,6 +131,9 @@ function written(item: SavedKindName, values: Values, from: Source, before: Valu
     }),
   );
 }
+/** The kinds that are deleted with their floor. */
+export const GOING_WITH_FLOOR = (Object.keys(SAVED_KINDS) as SavedKindName[]).filter((kind) => savedKind(kind).goesWithFloor);
+
 /** The values of an item as a change sends them, each text alone. */
 const plain = ({ item, values }: SavedItem): Values =>
   Object.fromEntries(
@@ -200,8 +203,7 @@ export class SavedItems {
     if (change.action === "delete") {
       // No device is deleted here yet. Once one is (story 2.10), the next number is worked out from a new reading.
       if ((item as SavedKindName) === "device") delete labels.devices;
-      this.storage.sql.exec(`DELETE FROM ${ITEMS_TABLE} WHERE id = ? AND kind = ?`, id, item);
-      this.storage.sql.exec(`INSERT INTO ${DELETED_ITEMS_TABLE} (id, kind) VALUES (?, ?)`, id, item);
+      this.remove(item, id);
       grow(before.floorId, -was);
       return { item, before, after: null };
     }
@@ -216,6 +218,24 @@ export class SavedItems {
       item,
     );
     return { item, before, after: this.item(item, id) };
+  }
+
+  /**
+   * Deletes what goes with the floor `floorId`, which is being deleted in the same operation: its settings, each under
+   * its identifier, which is kept as used. Answers each as it was.
+   */
+  deleteWithFloor(floorId: string): SavedItemChanged[] {
+    return this.read(floorId)
+      .filter(({ item }) => GOING_WITH_FLOOR.includes(item))
+      .map((before) => {
+        this.remove(before.item, before.id);
+        return { item: before.item, before, after: null };
+      });
+  }
+
+  private remove(item: SavedKindName, id: string): void {
+    this.storage.sql.exec(`DELETE FROM ${ITEMS_TABLE} WHERE id = ? AND kind = ?`, id, item);
+    this.storage.sql.exec(`INSERT INTO ${DELETED_ITEMS_TABLE} (id, kind) VALUES (?, ?)`, id, item);
   }
 
   /** The label of the next device of `type`, among every device of the project, read once for the whole operation. */

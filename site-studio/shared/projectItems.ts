@@ -64,11 +64,20 @@ const addBuilding = z
 const addFloor = z.object({ action: z.literal("add"), item: z.literal("floor"), id: projectIdField, buildingId: projectIdField, name: itemNameField }).strict();
 const rename = z.object({ action: z.literal("rename"), item: z.enum(["building", "floor"]), id: projectIdField, version: itemVersion, name: itemNameField }).strict();
 
+/**
+ * Deleting a building or a floor (version 6 story 2.6). Only an empty one goes, and never the last: the project's store
+ * judges that by what the whole operation leaves.
+ */
+export const deletePlace = z.object({ action: z.literal("delete"), item: z.enum(["building", "floor"]), id: projectIdField, version: itemVersion }).strict();
+
+/** The kinds that an operation can be answered as deleted: also the two settings that go with their floor. */
+export const deletedKind = z.enum([...deletePlace.shape.item.options, ...deleteItem.shape.item.options, "placement", "analysis"]);
+
 export const itemChange = z.discriminatedUnion("action", [
   z.discriminatedUnion("item", [addBuilding, addFloor, addObstruction, addDevice, addRoute, addZone, addNote, addAnalysis, addPlacement, addCapacity]),
   rename,
   z.discriminatedUnion("item", [changeObstruction, changeDevice, changeRoute, changeZone, changeNote, changeAnalysis, changePlacement, changeCapacity]),
-  deleteItem,
+  z.discriminatedUnion("item", [deleteItem, deletePlace]),
 ]);
 export const itemChanges = z.array(itemChange).min(1).max(CHANGES_MAX);
 
@@ -78,7 +87,7 @@ export const changedItems = z
     buildings: z.array(projectItem),
     floors: z.array(projectFloor),
     items: z.array(savedItem),
-    deleted: z.array(z.object({ item: deleteItem.shape.item, id: projectIdField }).strict()),
+    deleted: z.array(z.object({ item: deletedKind, id: projectIdField }).strict()),
   })
   .strict();
 
@@ -96,7 +105,7 @@ export const newsOperation = z
     at: z.iso.datetime(),
     by: z.object({ accountId: z.string(), name: z.string(), tokenName: z.string().nullable() }).strict().nullable(),
     changed: changedItems.omit({ deleted: true }),
-    deleted: z.array(z.object({ item: deleteItem.shape.item, id: projectIdField, version: itemVersion }).strict()),
+    deleted: z.array(z.object({ item: deletedKind, id: projectIdField, version: itemVersion }).strict()),
   })
   .strict();
 

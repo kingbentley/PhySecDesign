@@ -68,3 +68,13 @@
 .every-floor{margin:0;color:var(--color-text);font-size:var(--text-base);line-height:1.5}
 .every-floor p{margin:0 0 6px}
 .floor-row-copy .floor-unread{flex-wrap:wrap;white-space:normal}
+/* A floor or a building that was deleted and is still on the page (version 6 story 2.6, part 3). */
+.floor-line p + p{margin-top:4px}
+.floor-line button{pointer-events:auto;margin-left:8px}
+.floor-deleted-line{margin:0 0 4px;padding:0 8px;color:var(--color-danger-text);font-size:var(--text-xs);line-height:1.4;overflow-wrap:anywhere}
+.floor-deleted-line button,.floor-line button{min-height:var(--target-desktop);padding:0 10px;font-size:var(--text-xs)}
+.deleted-panel ul{margin:0 0 12px;padding:0;list-style:none}
+.deleted-panel li{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:8px;padding:8px 0;border-bottom:1px solid var(--color-control-border);overflow-wrap:anywhere}
+@media(max-width:850px){
+ .floor-deleted-line button,.floor-line button{min-height:var(--target-field)}
+}

@@ -76,6 +76,7 @@ export default function ProjectPage({
   const [floorLine] = useState(() => ({
     choose: (floorId, onFailed) => checks.current?.choose(floorId, onFailed),
     need: (floorIds, listener) => checks.current?.need(floorIds, listener) ?? (() => {}),
+    gone: (floorIds) => checks.current?.gone(floorIds),
     onFloor(take) {
       floorTaker.current = take;
       return () => { floorTaker.current = null; };

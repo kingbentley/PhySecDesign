@@ -27,10 +27,14 @@ const plural = (count, singular) => `${count} ${singular}${count === 1 ? '' : 's
 // CONFLICT or undefined; `isHeld(floorId)` whether the store has the floor, which can be opened only then, and `canRename` whether
 // its name can be changed; `canRemove(item, id)` whether it may be removed from the page, and `remove` does so;
 // `saved(item, id)` what the store holds of it, and `mayHold` what it may come to hold; `formOpened()` hears of each
-// form opened. A floor that is not loaded (version 6 story 2.6, E06-REQ-16, 17) says "Not opened yet", with the number of
+// form opened. Of a floor or a building that was deleted and is still on the page (version 6 story 2.6, part 3),
+// `deleted(item, one)` answers the line that says who deleted it, or null, `unsaved(item, id)` how many items there are
+// not saved, and `showUnsaved(item, id)` shows them; one is not renamed or given a floor, and its name is free.
+// A floor that is not loaded (version 6 story 2.6, E06-REQ-16, 17) says "Not opened yet", with the number of
 // its devices while that is still true, and nothing of its drawing, walls or obstructions; `opening` is the one being read. `reveal`, `{ buildingId, form }`, is the building to unfold, and with `form`, `{ item, id }`, the item
-// whose form is opened with the focus in its field. `onTyped(typed)` hears of the name the open form holds that it did not
-// open with, or of null (version 6 story 2.3).
+// whose form is opened with the focus in its field. `onTyped(typed, of)` hears of the name the open form holds that it did not
+// open with, or of null (version 6 story 2.3), with `of`, `{ item, id, buildingId }` of that form, `item` being
+// 'newFloor' or 'newBuilding' for a new one.
 export default function FloorManager({
   project,
   onSelectFloor,
@@ -71,8 +75,8 @@ export default function FloorManager({
   // With the name the item has by now, which may not be the one the form began with.
   const presentName = editor?.kind === 'floor' ? floors.find((floor) => floor.id === editor.id)?.name : editor?.kind === 'building' ? buildings.find((building) => building.id === editor.id)?.name : undefined;
   const typed = editor && [editor.name, presentName ?? editor.name].every((name) => nameRules.clean(draft) !== nameRules.clean(name)) ? nameRules.clean(draft) : null;
-  useLayoutEffect(() => { onTyped?.(typed); }, [typed]);
-  useLayoutEffect(() => () => onTyped?.(null), []);
+  useLayoutEffect(() => { onTyped?.(typed, typed === null ? null : { item: editor.kind, id: editor.id, buildingId: editor.buildingId }); }, [typed, editor?.kind, editor?.id]);
+  useLayoutEffect(() => () => onTyped?.(null, null), []);
 
   useEffect(() => {
     if (activeBuildingId) setCollapsed((state) => ({ ...state, [activeBuildingId]: false }));
@@ -112,7 +116,7 @@ export default function FloorManager({
   /** Opens the form of the building or floor `id`, as chosen in the list of unsaved edits, with the focus in its field. */
   function openFor({ item, id }) {
     const found = (item === 'floor' ? floors : buildings).find((one) => one.id === id);
-    if (locked || !mayEdit || !found) return;
+    if (locked || !mayEdit || !found || names?.deleted(item, found)) return;
     setManaging(true);
     // Chosen in the list, which closed with the focus on the save status.
     toFocus.current = startEditor(item, id, found.name, item === 'floor' ? found.buildingId : undefined, document.activeElement);
@@ -148,7 +152,12 @@ export default function FloorManager({
   /** Why the form does not save `name`, or ''. */
   function refusalOf(name) {
     if (names && editor.kind !== 'project') {
-      const reason = nameRules.form({ kind: isBuildingForm(editor.kind) ? 'building' : 'floor', id: editor.id, buildingId: editor.buildingId, opened: editor.seen }, name, { buildings, floors }, names.mayHold);
+      // A deleted one's name is free (E06-REQ-49). The one that the form is of stays, so that its own name is known.
+      const live = {
+        buildings: buildings.filter((one) => one.id === editor.id || !names.deleted('building', one)),
+        floors: floors.filter((one) => one.id === editor.id || !names.deleted('floor', one)),
+      };
+      const reason = nameRules.form({ kind: isBuildingForm(editor.kind) ? 'building' : 'floor', id: editor.id, buildingId: editor.buildingId, opened: editor.seen }, name, live, names.mayHold);
       // The person has seen the other name now: a second Save replaces it.
       if (reason === nameRules.changed) setEditor({ ...editor, seen: presentName });
       return reason;
@@ -185,6 +194,14 @@ export default function FloorManager({
   }
 
   const removeButton = (item, one) => names?.canRemove(item, one.id) && <button className="floor-icon-button floor-remove-button" aria-label={`Remove ${one.name}`} title="Remove" disabled={locked} onClick={() => removeUnsaved(item, one)}><Trash size={13} /></button>;
+
+  /** Who deleted the building or floor, and the button to what is not saved there; nothing of one that was not deleted. */
+  const deletedLine = (item, one) => {
+    const said = names?.deleted(item, one);
+    if (!said) return null;
+    const count = names.unsaved(item, one.id);
+    return <p className="floor-deleted-line">{said}{count > 0 && <> <button type="button" className="ui-button ui-button-quiet" aria-label={`${SHARED_PROJECT_MESSAGES.showNotSaved(count)} in ${one.name}`} onClick={() => names.showUnsaved(item, one.id)}>{SHARED_PROJECT_MESSAGES.showNotSaved(count)}</button></>}</p>;
+  };
 
   async function removeFloor(id) {
     if (locked || floors.length <= 1) return;
@@ -231,15 +248,17 @@ export default function FloorManager({
         const buildingFloors = floors.filter((floor) => floor.buildingId === building.id);
         const isCollapsed = Boolean(collapsed[building.id]);
         const buildingState = names?.stateOf('building', building.id);
+        const isBuildingGone = Boolean(names?.deleted('building', building));
         return <div className="floor-building-group" key={building.id}>
           <div className="floor-building-heading">
             <button className="floor-building-toggle" aria-expanded={!isCollapsed} disabled={locked} onClick={() => setCollapsed((state) => ({ ...state, [building.id]: !isCollapsed }))} title={building.name}>
-              {isCollapsed ? <CaretRight size={12} weight="bold" /> : <CaretDown size={12} weight="bold" />}<Buildings size={16} /><span>{building.name}</span>{buildingState && <SaveMark state={buildingState} />}<small>{buildingFloors.length}</small>
+              {isCollapsed ? <CaretRight size={12} weight="bold" /> : <CaretDown size={12} weight="bold" />}<Buildings size={16} /><span>{building.name}</span>{buildingState && <SaveMark state={buildingState} />}<small>{buildingFloors.filter((floor) => !names?.deleted('floor', floor)).length}</small>
             </button>
-            {managing && <button className="floor-icon-button" aria-label={`Rename ${building.name}`} title="Rename building" data-focus={`rename ${building.id}`} disabled={locked} onClick={event => startEditor('building', building.id, building.name, undefined, event.currentTarget)}><PencilSimple size={14} /></button>}
+            {managing && !isBuildingGone && <button className="floor-icon-button" aria-label={`Rename ${building.name}`} title="Rename building" data-focus={`rename ${building.id}`} disabled={locked} onClick={event => startEditor('building', building.id, building.name, undefined, event.currentTarget)}><PencilSimple size={14} /></button>}
             {managing && removeButton('building', building)}
           </div>
           {buildingState === CONFLICT && <CompareButton of={{ item: 'building', id: building.id }}/>}
+          {deletedLine('building', building)}
           {editor?.kind === 'building' && editor.id === building.id && editorForm('Building name', 'e.g. Building A')}
           {!isCollapsed && <div className="floor-list">
             {buildingFloors.map((floor) => {
@@ -256,17 +275,21 @@ export default function FloorManager({
               const state = names?.stateOf('floor', floor.id);
               // One that the store does not have yet cannot be opened.
               const isWaiting = names && !names.isHeld(floor.id);
+              const gone = names?.deleted('floor', floor);
+              // A deleted floor that was never read has nothing to open.
+              const isShut = isWaiting || Boolean(gone && !loaded);
               const waitingId = `${inputId}-waiting-${floor.id}`;
               return <div className="floor-item-wrap" key={floor.id}>
                 <div className={'floor-row' + (active ? ' is-active' : '')}>
-                  <button className="floor-select" aria-current={active ? 'page' : undefined} aria-label={[floor.name, ...(loaded ? [hasDrawing ? 'drawing attached' : missing ? 'drawing not saved' : 'no drawing', plural(deviceCount, 'device'), plural(barrierCount, 'barrier')] : [unread.toLowerCase().replace('\u2026', ''), ...(deviceCount === undefined ? [] : [plural(deviceCount, 'device')])]), ...(state ? [saveStateText({ state }).toLowerCase()] : [])].join(', ')} title={floor.name} disabled={locked} aria-disabled={isWaiting || undefined} aria-describedby={isWaiting ? waitingId : undefined} onClick={() => { if (!isWaiting) onSelectFloor(floor.id); }}>
+                  <button className="floor-select" aria-current={active ? 'page' : undefined} aria-label={[floor.name, ...(loaded ? [hasDrawing ? 'drawing attached' : missing ? 'drawing not saved' : 'no drawing', plural(deviceCount, 'device'), plural(barrierCount, 'barrier')] : [unread.toLowerCase().replace('\u2026', ''), ...(deviceCount === undefined ? [] : [plural(deviceCount, 'device')])]), ...(state ? [saveStateText({ state }).toLowerCase()] : []), ...(gone ? ['deleted'] : [])].join(', ')} title={floor.name} disabled={locked} aria-disabled={isShut || undefined} aria-describedby={isWaiting && !gone ? waitingId : undefined} onClick={() => { if (!isShut) onSelectFloor(floor.id); }}>
                     {hasDrawing ? <FileImage size={17} /> : <Stack size={17} />}
                     <span className="floor-row-copy"><strong>{floor.name}</strong>{loaded ? <small><span className={hasDrawing ? 'floor-drawing-present' : 'floor-drawing-missing'}>{drawing}</span><span className="floor-meta-dot">·</span>{plural(deviceCount, 'device')}</small> : <small className="floor-unread"><span>{unread}</span>{deviceCount !== undefined && opening !== floor.id && <><span className="floor-meta-dot">·</span>{plural(deviceCount, 'device')}</>}</small>}{state && <SaveMark state={state} />}</span>
                   </button>
-                  {managing && <div className="floor-row-actions">{(!names || names.canRename(floor.id)) && <button className="floor-icon-button" aria-label={`Rename floor ${floor.name}`} title="Rename floor" data-focus={`rename ${floor.id}`} disabled={locked} onClick={event => startEditor('floor', floor.id, floor.name, building.id, event.currentTarget)}><PencilSimple size={13} /></button>}{removeButton('floor', floor)}{onRemoveFloor && <button className="floor-icon-button floor-remove-button" aria-label={`Remove floor ${floor.name}`} title={floors.length <= 1 ? 'Keep at least one floor in the project' : 'Remove floor'} disabled={locked || floors.length <= 1} onClick={() => { setRemoving(floor.id); closeEditor(); }}><Trash size={13} /></button>}</div>}
+                  {managing && <div className="floor-row-actions">{(!names || (!gone && names.canRename(floor.id))) && <button className="floor-icon-button" aria-label={`Rename floor ${floor.name}`} title="Rename floor" data-focus={`rename ${floor.id}`} disabled={locked} onClick={event => startEditor('floor', floor.id, floor.name, building.id, event.currentTarget)}><PencilSimple size={13} /></button>}{removeButton('floor', floor)}{onRemoveFloor && <button className="floor-icon-button floor-remove-button" aria-label={`Remove floor ${floor.name}`} title={floors.length <= 1 ? 'Keep at least one floor in the project' : 'Remove floor'} disabled={locked || floors.length <= 1} onClick={() => { setRemoving(floor.id); closeEditor(); }}><Trash size={13} /></button>}</div>}
                 </div>
                 {state === CONFLICT && <CompareButton of={{ item: 'floor', id: floor.id }}/>}
-                {isWaiting && <p id={waitingId} className="floor-waiting-line">Can be opened once it is saved.</p>}
+                {deletedLine('floor', floor)}
+                {isWaiting && !gone && <p id={waitingId} className="floor-waiting-line">Can be opened once it is saved.</p>}
                 {missing && <p className="drawing-line">{missing}</p>}
                 {editor?.kind === 'floor' && editor.id === floor.id && editorForm('Floor name', 'e.g. Ground floor')}
                 {mayEdit && removing === floor.id && <div className="floor-remove-confirm" role="group" aria-label={`Confirm removal of ${floor.name}`}>
@@ -278,7 +301,7 @@ export default function FloorManager({
               </div>;
             })}
             {buildingFloors.length === 0 && <p className="floor-empty-building">No floors added</p>}
-            {managing && !(editor?.kind === 'newFloor' && editor.buildingId === building.id) && <button className="floor-add-button" data-focus={`add floor ${building.id}`} disabled={locked} onClick={() => startEditor('newFloor', undefined, '', building.id)}><Plus size={13} />Add floor</button>}
+            {managing && !isBuildingGone && !(editor?.kind === 'newFloor' && editor.buildingId === building.id) && <button className="floor-add-button" data-focus={`add floor ${building.id}`} disabled={locked} onClick={() => startEditor('newFloor', undefined, '', building.id)}><Plus size={13} />Add floor</button>}
             {editor?.kind === 'newFloor' && editor.buildingId === building.id && editorForm(`New floor in ${building.name}`, 'e.g. Level 2', true)}
           </div>}
         </div>;

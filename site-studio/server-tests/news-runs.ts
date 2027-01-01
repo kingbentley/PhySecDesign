@@ -9,10 +9,11 @@ import { createNewsChecks } from "../src/projects/newsChecks.js";
 import { createItemQueue } from "../src/projects/projectChanges.js";
 import { readFloors } from "../src/projects/projectsClient.js";
 import { nameRemoved, sharedProjectModel, withAdded, withLoaded, withName, withoutCounts } from "../src/projects/sharedProject.js";
+import { rowsOn, withoutPlaces } from "../src/deletedPlaces.js";
 import { floorsNotLoaded, isLoaded } from "../src/floorLoaded.js";
 import { comparison, heldChoices } from "../src/sync/conflict.js";
 import { ITEM_KINDS, everyItemIn, objectOf, takeLabels, withItem, withNumbers, withPlaced, withPutBack, withTakenIn } from "../src/sync/itemKinds.js";
-import { CONFLICT, itemKey, SAVING } from "../src/sync/saveState.js";
+import { CONFLICT, itemKey, notSaved, SAVING } from "../src/sync/saveState.js";
 import { refused, settled, SERVER_TIME, uuid } from "./save-queue-helpers";
 
 // Others' changes at random (version 6 story 2.4, story 2; INV-1 to INV-3; E04-REQ-15 to 28), run by the two files
@@ -52,6 +53,14 @@ import { refused, settled, SERVER_TIME, uuid } from "./save-queue-helpers";
 // that is taken in has just what its reading held; no request of an item on a floor not loaded; each accepted change is
 // judged value by value: what it replaces was shown to that person or was their own; and at the end, with every floor
 // opened, both pages are as the store.
+
+// With `deletes` besides (version 6 story 2.6, part 3; project-place-deletion-random.test.ts) floors and buildings are
+// deleted, by either person's account through the route and by the agent, empty ones and ones that hold something, also
+// with their last items in the same operation, and twice over. Each page has a floor that it shows and now and then a
+// name's form open, and the person lets all unsaved work of a deleted place go. Checked besides: no floor is deleted that
+// held anything, nor a building that had a floor; a page takes off no floor that it shows, has something begun on or lists
+// something of; nothing is sent for a place that the queue knows to be deleted; and at the end no deleted floor is left on
+// a page that does not show it and lists nothing on it.
 
 const tally: Record<string, number> = {};
 const count = (what: string, by = 1) => { tally[what] = (tally[what] ?? 0) + by; };
@@ -125,7 +134,7 @@ function seedIdentifiers(seed: number) {
   vi.spyOn(crypto, "randomUUID").mockImplementation(() => `${hex(8)}-${hex(4)}-4${hex(3)}-8${hex(3)}-${hex(12)}`);
 }
 
-async function run(seed: number, room: ProjectRoom, projectId: string, chooses = false, floors = false) {
+async function run(seed: number, room: ProjectRoom, projectId: string, chooses = false, floors = false, deletes = false) {
   serial = 0;
   const random = randomFrom(seed);
   const pick = <T>(of: T[]) => of[Math.floor(random() * of.length)]!;
@@ -164,11 +173,30 @@ async function run(seed: number, room: ProjectRoom, projectId: string, chooses =
       if (one.floorId) floorOf.set(itemKey(one as never), one.floorId);
       changed(one.floorId);
     }
+    // Judged in a list: a throw here would be taken for a lost reply.
+    const isThere = (key: string) => history.get(key)!.at(-1)!.values !== null;
+    for (const one of made.deleted) {
+      if (one.item === "floor") {
+        const held = [...floorOf].filter(([key, floor]) => floor === one.id && !/^(placement|analysis) /.test(key) && isThere(key) && !made.deleted.some((each) => itemKey(each as never) === key));
+        if (held.length) storeWrong.push(`floor ${one.id} was deleted holding ${held.map(([key]) => key).join(", ")}`);
+        count("floor deleted");
+      }
+      if (one.item === "building") {
+        const held = [...history].filter(([key, all]) => key.startsWith("floor ") && all.at(-1)!.values?.buildingId === one.id && !made.deleted.some((each) => itemKey(each as never) === key));
+        if (held.length) storeWrong.push(`building ${one.id} was deleted with floors`);
+        count("building deleted");
+      }
+    }
     for (const one of made.deleted) {
       add(itemKey(one as never), { version: history.get(itemKey(one as never))!.at(-1)!.version, values: null, by });
       changed(floorOf.get(itemKey(one as never)));
     }
   };
+  const storeWrong: string[] = [];
+  /** Whether the store has deleted the floor or building of the key. */
+  const isDeletedPlace = (key: string) => /^(floor|building) /.test(key) && history.get(key)?.at(-1)?.values === null;
+  /** Whether the key is of a deleted floor or building, or of a setting that went with its floor: a page may still have it. */
+  const isLeftOfDeleted = (key: string) => isDeletedPlace(key) || (/^(placement|analysis) /.test(key) && isDeletedPlace(`floor ${key.split(" ")[1]}`));
   /** What each page has shown of each value, so that a change is judged by what it replaces. */
   const seen = new Map<string, Set<string>>();
   /** Whether what `who` replaced in the store, value by value, was shown to them or was their own. */
@@ -262,6 +290,16 @@ async function run(seed: number, room: ProjectRoom, projectId: string, chooses =
     const past: Obj[][] = [];
     let checks = 0;
     const taken = new Map();
+    /** The floor that the page shows, the building or floor whose name's form is open, and the deleted ones it was told of. */
+    let shownFloor = opened.floors[0].id as string;
+    let form: { item: string; id: string } | null = null;
+    const requested = new Set<string>();
+    let places: Obj[] = [];
+    const floorOnPage = (key: string) => {
+      const [item, id] = key.split(" ") as [string, string];
+      return item === "floor" || item === "analysis" || item === "placement" ? id : floorOf.get(key) ?? (everyItemIn(project as never) as unknown as Ref[]).find((one) => itemKey(one as never) === key)?.floorId;
+    };
+    const isPlaceInUse = (item: string, id: string) => (form?.item === item && form.id === id) || (item === "floor" && (shownFloor === id || [...inUse.keys()].some((key) => floorOnPage(key) === id)));
     /** Every state of an item that the page has drawn; the items the person edited; and the edits not yet in the store. */
     const shown = new Set<string>();
     const shownValues = new Set<string>();
@@ -312,6 +350,25 @@ async function run(seed: number, room: ProjectRoom, projectId: string, chooses =
       onTakeIn: (items: unknown) => { checkRule(); renders.push((now) => withTakenIn(now as never, items as never) as never); render(); },
       onPutBack: (items: unknown) => void renders.push((now) => withPutBack(now as never, items as never) as never),
       onFloor: ({ floorId, items }: { floorId: string; items: Obj[] }) => { checkRule(); renders.push((now) => withLoaded(now as never, floorId as never, items as never) as never); render(); },
+      isPlaceInUse,
+      // As App.jsx does: the page takes off what it is told to, and wishes for no deleted floor.
+      onPlaces: ({ places: now, removed: off }: { places: Obj[]; removed: Obj[] }) => {
+        checkRule();
+        const listedNow = notSaved(rows as never);
+        for (const one of off) {
+          if (isPlaceInUse(one.item, one.id)) wrong.push(`${one.item} ${one.id} is taken off while it is shown or begun on`);
+          if (rowsOn(listedNow as never, project as never, one as never).length) wrong.push(`${one.item} ${one.id} is taken off with something of it not saved`);
+          count(`${one.item} taken off a page`);
+        }
+        for (const one of [...now, ...off]) {
+          if (places.some((known) => known.item === one.item && known.id === one.id)) continue;
+          if (one.item === "floor" && shownFloor === one.id) count("deleted while a page showed it");
+          if (rowsOn(listedNow as never, project as never, one as never).length) count("deleted with unsaved work on it");
+        }
+        places = now;
+        if (off.length) { renders.push((before) => withoutPlaces(before as never, off as never) as never); render(); }
+        line?.gone([...now, ...off].filter(({ item }) => item === "floor").map(({ id }) => id) as never);
+      },
       onDeviceNews: (ids_: string[]) => void renders.push((now) => withoutCounts(now as never, ids_ as never) as never),
       onNumbered: (devices: any) => {
         takeLabels(taken, devices);
@@ -338,6 +395,8 @@ async function run(seed: number, room: ProjectRoom, projectId: string, chooses =
         const [change] = body.changes;
         const key = itemKey(change);
         if (!touched.has(key)) wrong.push(`${key} was sent and nobody edited it here`);
+        // A request that had no answer is sent again as it was; no new one is made.
+        if (!requested.has(body.operationId) && queue.isOnDeleted({ item: change.item, id: change.id })) wrong.push(`${key} is sent, though its floor or building is known to be deleted`);
         if (change.item !== "building" && change.item !== "floor" && floorOf.has(key) && unloaded(floorOf.get(key)!)) wrong.push(`${key} is sent, of a floor that is not loaded`);
         if (change.action === "add" && told.get(key)?.values === null) wrong.push(`${key} is added again, though known to be deleted`);
         if (change.action === "delete" && !removed.has(key)) wrong.push(`${key} is deleted, which nobody did here`);
@@ -352,6 +411,7 @@ async function run(seed: number, room: ProjectRoom, projectId: string, chooses =
           const values = at?.values ?? null;
           if (at && at.by !== who && !shown.has(`${key} ${text(values)}`)) wrong.push(`${key} is sent over version ${change.version} of ${at.by}, unseen: ${text(values)}`);
         }
+        requested.add(body.operationId);
         sent.push({ body, answer: async (reply) => { resolve(reply); await settled(); } });
       }),
     } as never) as any;
@@ -445,6 +505,7 @@ async function run(seed: number, room: ProjectRoom, projectId: string, chooses =
         const mine = answering!;
         if (!queue.load(floor, found)) return false;
         readSince.add(floor);
+        if (chance(0.5)) shownFloor = floor;
         const here = (everyItemIn(project as never) as unknown as (Ref & { object: Obj })[]).filter((one) => one.floorId === floor && one.item !== "floor" && one.item !== "building");
         // What the floor has is what its reading held, and no more: one floor's content is never on another.
         const held = found.map((one) => `${itemKey(one as never)} ${text(valuesOf(one.item, kindOf(one.item).shown(one)))}`).sort();
@@ -579,6 +640,7 @@ async function run(seed: number, room: ProjectRoom, projectId: string, chooses =
       see();
     }
     const items = () => everyItemIn(project as never) as unknown as (Ref & { object: Obj })[];
+    const showFloor = (id: string) => { shownFloor = id; log.push(`${who} shows floor ${id.slice(0, 4)}`); queue.judgeNews(); };
 
     /** What the queue answers that the store holds, or held: it was so at the version said. */
     const wasSo = () => {
@@ -620,6 +682,34 @@ async function run(seed: number, room: ProjectRoom, projectId: string, chooses =
         await settled();
       },
       async closeWindow() { windows.shift()?.(); await settled(); },
+      show_() {
+        if (renders.length) render();
+        const floor = pick(loadedFloors());
+        // A floor that the store does not have yet cannot be opened (E03-REQ-47).
+        if (floor && queue.isHeld({ item: "floor", id: floor.id })) showFloor(floor.id);
+      },
+      openForm() {
+        const one = pick(items().filter((each) => each.item === "floor" || each.item === "building"));
+        if (one) form = { item: one.item, id: one.id };
+      },
+      closeForm() { form = null; queue.judgeNews(); },
+      letGo() {
+        if (renders.length) render();
+        const listedNow = notSaved(rows as never);
+        const going = places.filter((place) => rowsOn(listedNow as never, project as never, place as never).length);
+        if (!going.length) return;
+        const place = pick(going);
+        const keys = (rowsOn(listedNow as never, project as never, place as never) as unknown as Ref[]).map((row) => itemKey(row as never));
+        const answer = queue.letGo(place);
+        if (answer.refused) { count(`let go refused ${answer.refused}`); return; }
+        count("let go");
+        log.push(`${who} lets ${place.item} ${place.id.slice(0, 4)} go: ${keys.map((key) => key.slice(0, key.indexOf(" ") + 5)).join(", ")}`);
+        for (const key of keys) { edits.delete(key); inUse.delete(key); own.delete(key); removed.add(key); }
+        render();
+      },
+      shown_: () => shownFloor,
+      /** The floors of what is not saved, and of the name's form. */
+      at: () => [...rows.map((row) => row.floorId as string), ...(form ? [form.id] : [])],
       async bar() { isBarred = !isBarred; if (isBarred) count("covered"); line!.silence({ hidden: isHidden, barred: isBarred }); await settled(); },
       async back() { line!.back({ isOnline: chance(0.5) }); await settled(); },
       /** Every floor is opened, as by a window, and the page is neither hidden nor covered. */
@@ -696,7 +786,7 @@ async function run(seed: number, room: ProjectRoom, projectId: string, chooses =
         // A person is on a floor that is loaded.
         const floor = pick(loadedFloors());
         if (item === "floor" || item === "building") {
-          if ((project.floors as Obj[]).length > (floors ? 6 : 4)) return;
+          if ((project.floors as Obj[]).length > (deletes ? 14 : floors ? 6 : 4)) return;
           const id = uuid(), first = item === "building" ? uuid() : id, name = `${item} ${seed} ${log.length} ${who}`;
           const made = { item, id, buildingId: item === "floor" ? floor.buildingId : undefined, floorId: first, name };
           for (const [kind, one] of item === "building" ? [["building", id], ["floor", first]] : [["floor", id]]) {
@@ -1001,7 +1091,7 @@ async function run(seed: number, room: ProjectRoom, projectId: string, chooses =
         log.push(`${who} Save again`);
       },
       resume() { queue.resume(); queue.lookAgain(); },
-      dropUses() { inUse.clear(); queue.judgeNews(); },
+      dropUses() { inUse.clear(); form = null; queue.judgeNews(); },
       /** The keys of the items that are not saved, for the agent to act on. */
       listed: () => rows.map((row) => itemKey(row as never)),
       /** Additions that had no answer and that the page has not heard of since. */
@@ -1041,6 +1131,8 @@ async function run(seed: number, room: ProjectRoom, projectId: string, chooses =
           const [item, id] = key.split(" ") as [string, string];
           const listed_ = isListed(key);
           const known = queue.known({ item, id });
+          // A deleted floor that the page still has keeps its name and its settings there (version 6 story 2.6).
+          if (deletes && !listed_ && isLeftOfDeleted(key)) continue;
           if (queue.theirs({ item, id }) && !listed_ && known) expect.fail(said(`${who}: theirs stands beside ${key}, which is not listed`));
           if (listed_ || inUse.has(key) || out.has(key) || clocks.length || removed.has(key)) continue;
           // Nothing is said of what stands on a floor that the page has not loaded.
@@ -1086,8 +1178,10 @@ async function run(seed: number, room: ProjectRoom, projectId: string, chooses =
           // All news is taken in: what the queue answers of the store is so now.
           const known = queue.known({ item, id });
           const version = history.get(key)?.at(-1);
+          if (deletes && !isListed(key) && isLeftOfDeleted(key)) continue;
           if (history.has(key)) expect(known ? text(known.values) : null, said(`${who}: known of ${key}`)).toBe(text(version!.values) === "null" ? null : text(version!.values));
           if (isListed(key)) {
+            if (deletes && isLeftOfDeleted(key)) { count("a deleted place with something listed at the end"); continue; }
             count("listed at the end");
             const theirs = queue.theirs({ item, id });
             if (theirs) expect(theirs.version, said(`${who}: theirs of ${key} is not the last`)).toBe(version!.version);
@@ -1108,6 +1202,21 @@ async function run(seed: number, room: ProjectRoom, projectId: string, chooses =
           count("equal at the end");
         }
         expect(rows.filter((row) => row.state === SAVING), said(`${who} is saving for ever`)).toEqual([]);
+        if (!deletes) return;
+        const listedNow = notSaved(rows as never);
+        const isNeeded = (place: Obj) => rowsOn(listedNow as never, project as never, place as never).length > 0;
+        const marked = new Set(places.map((place) => `${place.item} ${place.id}`));
+        for (const floor of project.floors as Obj[]) {
+          if (!isDeletedPlace(`floor ${floor.id}`)) continue;
+          expect(marked.has(`floor ${floor.id}`), said(`${who}: a deleted floor is not marked`)).toBe(true);
+          const building = { item: "building", id: floor.buildingId };
+          expect(shownFloor === floor.id || isNeeded({ item: "floor", id: floor.id }) || (isDeletedPlace(`building ${floor.buildingId}`) && isNeeded(building)), said(`${who}: a deleted floor is left that nothing needs`)).toBe(true);
+          count(shownFloor === floor.id ? "deleted floor kept as shown" : "deleted floor kept for unsaved work");
+        }
+        for (const building of project.buildings as Obj[]) {
+          if (!isDeletedPlace(`building ${building.id}`)) continue;
+          expect((project.floors as Obj[]).some((floor) => floor.buildingId === building.id) || isNeeded({ item: "building", id: building.id }), said(`${who}: a deleted building is left that nothing needs`)).toBe(true);
+        }
       },
     };
     render();
@@ -1120,6 +1229,7 @@ async function run(seed: number, room: ProjectRoom, projectId: string, chooses =
     ["send", 12], ["answer", 11], ["tell", 5], ["settings", 12], ["hide", 1], ["pass", 6], ["takeRole", 1], ["giveRole", 1], ["sendAgain", 1], ["resume", 2], ["take", 6],
     ...(chooses ? [["open", 14], ["lookAt", 14], ["choose", 24]] as const : []),
     ...(floors ? [["chooseFloor", 2], ["giveUpFloor", 1], ["openWindow", 1], ["closeWindow", 1], ["bar", 1], ["back", 2], ["read", 10]] as const : []),
+    ...(deletes ? [["show_", 7], ["openForm", 2], ["closeForm", 3], ["letGo", 5], ["add", 6]] as const : []),
   ] as const;
   const total = acts.reduce((sum, [, weight]) => sum + weight, 0);
   // Only a page that something happened to is looked at: a check is most of what a run costs.
@@ -1136,7 +1246,7 @@ async function run(seed: number, room: ProjectRoom, projectId: string, chooses =
     const unread = pages.flatMap((page) => page.unreadFloors());
     const floor = unread.length && chance(0.7) ? pick(unread) : (pick(store.floors as Obj[]).id as string);
     const cameras = (store.items as Obj[]).filter((each) => each.item === "device" && each.floorId === floor).map((each) => each.id);
-    const item = pick(["obstruction", "device", "route", "zone", "note", "analysis", "placement"]);
+    const item = pick(deletes && !setUp.has(floor) && chance(0.8) ? ["obstruction", "zone", "analysis", "placement"] : ["obstruction", "device", "route", "zone", "note", "analysis", "placement"]);
     const values = (make(pick, cameras) as Record<string, () => Obj | null>)[item]!();
     if (!values) return;
     // The settings of a floor are one each, under its identifier: added once.
@@ -1151,11 +1261,57 @@ async function run(seed: number, room: ProjectRoom, projectId: string, chooses =
       log.push(`agent deletes ${id.slice(0, 4)} again`);
     }
   };
+  /** A floor or a building is deleted by `who`, through the room as the route calls it. */
+  const deletion = async (who: string) => {
+    const store = contents();
+    const items = store.items as Obj[];
+    const onFloor = (id: string) => items.filter((each) => each.floorId === id && each.item !== "placement" && each.item !== "analysis");
+    const remove = (item: string, one: Obj) => ({ action: "delete", item, id: one.id, version: one.version });
+    const empties = (store.floors as Obj[]).filter((floor) => onFloor(floor.id).every((each) => DELETABLE.includes(each.item)));
+    const changes: unknown[] = [];
+    // An empty floor or building, for there to be one to delete: a floor with a device or a note keeps its place for good.
+    if (chance(0.4)) {
+      if ((store.floors as Obj[]).length >= 14) return;
+      const [id, first, name] = [uuid(), uuid(), `A${uuid()}`];
+      const building = chance(0.3) ? undefined : pick(store.buildings as Obj[]).id;
+      await agent([building ? { action: "add", item: "floor", id, buildingId: building, name } : { action: "add", item: "building", id, name, floor: { id: first, name: "Ground floor" } }]);
+      log.push(`agent adds an empty ${building ? "floor" : "building"} ${id.slice(0, 4)}`);
+      return;
+    }
+    const roll = random();
+    if (roll < 0.25) {
+      // A building, with its floors now and then in the same operation.
+      const building = pick(store.buildings as Obj[]);
+      const inIt = (store.floors as Obj[]).filter((floor) => floor.buildingId === building.id);
+      if (chance(0.6) && inIt.every((floor) => empties.includes(floor))) for (const floor of inIt) changes.push(remove("floor", floor), ...onFloor(floor.id).map((each) => remove(each.item, each)));
+      changes.push(remove("building", building));
+    } else {
+      // Most often one that a person is at or has just looked at.
+      const at = empties.filter((floor) => pages.some((page) => page.shown_() === floor.id || page.at().includes(floor.id)));
+      const floor = roll < 0.35 || !empties.length ? pick(store.floors as Obj[]) : at.length && chance(0.6) ? pick(at) : pick(empties);
+      if (chance(0.6) && empties.includes(floor)) changes.push(...onFloor(floor.id).map((each) => remove(each.item, each)));
+      changes.push(remove("floor", floor));
+    }
+    const send = () => serve(who, { operationId: `${SERVER_TIME.slice(0, 19)}Z.${uuid()}`, changes }, "editor");
+    const reply = await send() as Obj;
+    log.push(`${who} deletes ${text(changes)}: ${reply.body.error?.code ?? "done"}`);
+    if (reply.status !== 200) { count(`deletion refused ${reply.body.error.code}`); return; }
+    // The other asks the same at once, of what is gone already.
+    if (chance(0.15)) count(`deletion again refused ${((await send()) as Obj).body.error.code}`);
+  };
   for (let turn = 0; turn < (floors ? FLOOR_STEPS : STEPS); turn += 1) {
     let acted: (typeof pages)[number] | undefined;
     // Now and then the agent changes or deletes what a page added and has not heard of.
     const unheard = new Set(pages.flatMap((page) => page.unheard()));
     const fresh = unheard.size && chance(0.2) ? (contents().items as Obj[]).filter((each) => unheard.has(itemKey(each as never))) : [];
+    if (deletes && chance(0.18)) {
+      await deletion(pick(["agent", "account-a", "account-b"]));
+      expect(storeWrong, said("the store")).toEqual([]);
+      // Often a page hears of it at once.
+      if (chance(0.5)) { const page_ = pick(pages); page_.send(true); await page_.answer(true); }
+      await step();
+      continue;
+    }
     if (floors && chance(0.07)) {
       await agentOnAFloor();
       await step();
@@ -1213,7 +1369,7 @@ async function run(seed: number, room: ProjectRoom, projectId: string, chooses =
       const [act] = acts.find(([, weight]) => (at -= weight) < 0)!;
       acted = pick(pages);
       // What the person set before is drawn by the time they do the next thing.
-      if (["change", "add", "remove", "rename", "begin", "end", "settings", "sendAgain", "open", "lookAt"].includes(act) || (act === "choose" && chance(0.5))) acted.take();
+      if (["change", "add", "remove", "rename", "begin", "end", "settings", "sendAgain", "open", "lookAt", "openForm"].includes(act) || (act === "choose" && chance(0.5))) acted.take();
       await acted[act]();
     }
     await step(acted);
@@ -1358,6 +1514,31 @@ export function floorRuns(from: number, to: number) {
       }
       console.log(JSON.stringify(Object.fromEntries(Object.entries(tally).sort())));
       expectFloors();
+    }, 900_000);
+  });
+}
+
+// Of the runs with deletions: floors and buildings deleted and refused for each reason, met by a page that showed the
+// floor and by one with unsaved work on it, kept and taken off, and let go.
+function expectDeletions() {
+  const at = (least: number, ...what: string[]) => { for (const one of what) expect(tally[one] ?? 0, one).toBeGreaterThanOrEqual(least); };
+  at(300, "floor deleted", "floor taken off a page", "deletion refused item_not_empty");
+  at(50, "building deleted", "building taken off a page", "deleted while a page showed it", "deleted with unsaved work on it", "deletion refused item_last", "deletion again refused item_not_found");
+  at(30, "let go", "deleted floor kept as shown", "deleted floor kept for unsaved work");
+  at(100, "floor read", "saved floor", "saved building", "saved obstruction", "equal at the end");
+}
+
+/** The runs of the seeds `from` to `to`, on a project opened floor by floor, with floors and buildings deleted. */
+export function deletionRuns(from: number, to: number) {
+  describe("floors and buildings deleted under two people who work on them, on the project's room (version 6 story 2.6, part 3; INV-1, INV-3, INV-4)", () => {
+    it(`runs ${from} to ${to}, of ${FLOOR_STEPS} steps`, async () => {
+      for (let seed = from; seed <= to; seed += 1) {
+        seedIdentifiers(seed);
+        const id = uuid();
+        await runInDurableObject(env.PROJECT_ROOM.get(env.PROJECT_ROOM.idFromName(id)), (room) => run(seed, room as ProjectRoom, id, false, true, true));
+      }
+      console.log(JSON.stringify(Object.fromEntries(Object.entries(tally).sort())));
+      expectDeletions();
     }, 900_000);
   });
 }

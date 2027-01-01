@@ -166,12 +166,12 @@ describe("one way to save (E03-REQ-41, 42)", () => {
   });
 
   it("a floor or a new floor's building that is not there: the reason, and sent once", async () => {
-    for (const [isAddition, line] of [[false, REASONS.deleted], [true, "not saved: its building is no longer in the project."]] as const) {
+    for (const [isAddition, line] of [[false, REASONS.floorDeleted], [true, REASONS.buildingDeleted]] as const) {
       const { page, building, ground } = opened();
       if (isAddition) page.addFloor(building, "Level 2");
       else page.rename("floor", ground, "Lobby");
       await settled();
-      await page.refuse(0, "item_not_found", { field: "changes.0.id" });
+      await page.refuse(0, "item_not_found", { field: isAddition ? "changes.0.buildingId" : "changes.0.id" });
       await page.pass();
       expect([page.reasons(), page.sent.length]).toEqual([[line], 1]);
     }

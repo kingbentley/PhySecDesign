@@ -121,9 +121,12 @@ export class ProjectRoom extends ObjectBase<Env> {
         try {
           return asTold(run(parsed.data), admission);
         } catch (error) {
-          // `item_changed` answers the items as they are now, their texts as for a reading.
-          if (!(error instanceof OperationRefusal) || !error.current) throw error;
-          throw new OperationRefusal(error.code, error.field, error.retryAfterSeconds, asTold(error.current, admission), error.wording);
+          // `item_changed` answers the items as they are now, and `item_not_empty` names what stands in the way, their
+          // texts as for a reading.
+          if (!(error instanceof OperationRefusal) || (!error.current && !error.standing)) throw error;
+          const told = new OperationRefusal(error.code, error.field, error.retryAfterSeconds, asTold(error.current, admission), error.wording);
+          told.standing = asTold(error.standing, admission);
+          throw told;
         }
       },
     };

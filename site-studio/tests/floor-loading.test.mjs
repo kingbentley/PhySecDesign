@@ -577,3 +577,21 @@ test("any order of presses, windows, answers, hiding and dialogs: never two requ
   console.log(`floor line, random orders: ${JSON.stringify(counts)}`);
   assert.ok(counts.taken >= 300 && counts.givenUp >= 100 && counts.unanswered >= 100 && counts.unusable >= 100 && counts.barred >= 100 && counts.checksBetween >= 100 && counts.failed >= 10, JSON.stringify(counts));
 });
+
+describe("a floor that was deleted (version 6 story 2.6, part 3; E06-REQ-48)", () => {
+  test("its wish ends with no word of a failure: the reading out is given up, and whoever needed it hears as of one that is there", async () => {
+    const p = page();
+    await p.choose("two");
+    const needed = p.need(["two", "three"]);
+    assert.equal(p.last().what, "two");
+    p.checks.gone(["two"]);
+    await flush();
+    assert.equal(p.asked[0].signal.aborted, true);
+    assert.deepEqual([p.failed, needed.told], [[], [["two", true]]]);
+    // The next in the line goes on, and the floor is asked for no more.
+    assert.equal(p.last().what, "three");
+    await p.answer(content("three"));
+    await p.advance(60000);
+    assert.equal(p.sent().filter((what) => what === "two").length, 1);
+  });
+});
