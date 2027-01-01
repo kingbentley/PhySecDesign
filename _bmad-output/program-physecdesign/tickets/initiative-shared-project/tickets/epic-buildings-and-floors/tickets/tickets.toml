@@ -1,0 +1,76 @@
+# The stories of version 6 story 2.6, in build order. One lane, one pull request: each uses what the one before built.
+
+[[entry]]
+id = 1
+type = "story"
+title = "Every floor is read by itself"
+description = "The server answers the content of one floor at a time, each read in one step and never larger than a floor may be. The page still reads every floor before it opens, one after another, so that a project too large for one answer opens."
+verify = "Open a project of three floors: \"Opening the project… 2 of 3 floors\" is shown while it opens, and all three floors have what they had. In the browser's network panel there is one reading for each floor, and each answer holds the items of one floor. Fill two floors with about 10 MB each: the project opens."
+covers = ["E06-REQ-01", "E06-REQ-02", "E06-REQ-03", "E06-REQ-04", "E06-REQ-05", "E06-REQ-06", "E06-REQ-07", "E06-REQ-08", "E06-REQ-09"]
+invariants = ["INV-1", "INV-2", "INV-5"]
+context = ["_bmad-output/program-physecdesign/ux-PhySecDesign-2026-11-18/ux-PhySecDesign-2026-11-18.md", "_bmad-output/program-physecdesign/architecture-PhySecDesign-2026-11-18/architecture-PhySecDesign-2026-11-18.md", "_bmad-output/program-physecdesign/architecture-PhySecDesign-2026-11-18/cloudflare-limits.md"]
+references = ["design — _bmad-output/program-physecdesign/ux-PhySecDesign-2026-11-18/ux-PhySecDesign-2026-11-18.md, section 7.1 Plan workspace (S-03); section 8.5 Connection loss and conflicts", "design — _bmad-output/program-physecdesign/ux-PhySecDesign-2026-11-18/design-canvas.md, row \"Plan workspace with device inspector\" (S-03)", "architecture — _bmad-output/program-physecdesign/architecture-PhySecDesign-2026-11-18/architecture-PhySecDesign-2026-11-18.md (AD-2, AD-5, AD-6, AD-7, AD-22)"]
+after = []
+hitl = false
+risk = "high"
+refine = true
+
+[[entry]]
+id = 2
+type = "story"
+title = "The page loads a floor when it is first needed"
+description = "A project opens with the list of its floors and the content of one; each other floor is read when it is first opened, or when something needs every floor. Changes by others are neither lost nor taken for the whole of a floor."
+verify = "Open a project with three floors, each with devices: two rows read \"Not opened yet\" with their number of devices. Have a colleague add a camera on the second floor, then open it: the camera is there. Open the bill of materials: \"Loading every floor\" is shown and then the quantities of all three. Cut the network and choose a floor that is not open: the floor shown stays, and the page says that it is not connected."
+covers = ["E06-REQ-10", "E06-REQ-11", "E06-REQ-12", "E06-REQ-13", "E06-REQ-14", "E06-REQ-15", "E06-REQ-16", "E06-REQ-17", "E06-REQ-18", "E06-REQ-19", "E06-REQ-20", "E06-REQ-21", "E06-REQ-22", "E06-REQ-23", "E06-REQ-24", "E06-REQ-25", "E06-REQ-26", "E06-REQ-27", "E06-REQ-28", "E06-REQ-29", "E06-REQ-30"]
+invariants = ["INV-1", "INV-2", "INV-3"]
+context = ["_bmad-output/program-physecdesign/ux-PhySecDesign-2026-11-18/ux-PhySecDesign-2026-11-18.md", "_bmad-output/program-physecdesign/architecture-PhySecDesign-2026-11-18/architecture-PhySecDesign-2026-11-18.md"]
+references = ["design — _bmad-output/program-physecdesign/ux-PhySecDesign-2026-11-18/ux-PhySecDesign-2026-11-18.md, section 7.1 Plan workspace (S-03); section 8.5 Connection loss and conflicts", "design — _bmad-output/program-physecdesign/ux-PhySecDesign-2026-11-18/design-canvas.md, row \"Plan workspace with device inspector\" (S-03)", "architecture — _bmad-output/program-physecdesign/architecture-PhySecDesign-2026-11-18/architecture-PhySecDesign-2026-11-18.md (AD-2, AD-5, AD-6, AD-7, AD-22)"]
+after = [1]
+hitl = false
+risk = "high"
+refine = true
+
+[[entry]]
+id = 3
+type = "story"
+title = "A deleted floor takes nothing with it that someone has not saved"
+description = "The project's store deletes an empty floor or building and refuses every other with what it holds. On the page of someone else it goes only when nothing on the page needs it; unsaved work on it stays listed, with Copy and a way to let it go."
+verify = "With a token, delete an empty floor while a second person has it open and a third has another floor open: on the third page it goes from the list; the second page keeps it, says who deleted it, and lets it go once another floor is chosen. Do it again while the second person draws a wall: the wall can be finished and is listed as not saved, \"its floor was deleted\". Try to delete a floor with a device: refused, with the device named."
+covers = ["E06-REQ-31", "E06-REQ-32", "E06-REQ-33", "E06-REQ-34", "E06-REQ-35", "E06-REQ-36", "E06-REQ-37", "E06-REQ-38", "E06-REQ-39", "E06-REQ-40", "E06-REQ-41", "E06-REQ-42", "E06-REQ-43", "E06-REQ-44", "E06-REQ-45", "E06-REQ-46", "E06-REQ-47", "E06-REQ-48", "E06-REQ-49"]
+invariants = ["INV-1", "INV-3", "INV-4", "INV-5"]
+context = ["_bmad-output/program-physecdesign/ux-PhySecDesign-2026-11-18/ux-PhySecDesign-2026-11-18.md", "_bmad-output/program-physecdesign/architecture-PhySecDesign-2026-11-18/architecture-PhySecDesign-2026-11-18.md"]
+references = ["design — _bmad-output/program-physecdesign/ux-PhySecDesign-2026-11-18/ux-PhySecDesign-2026-11-18.md, section 7.1 Plan workspace (S-03); section 8.5 Connection loss and conflicts", "design — _bmad-output/program-physecdesign/ux-PhySecDesign-2026-11-18/design-canvas.md, row \"Plan workspace with device inspector\" (S-03)", "architecture — _bmad-output/program-physecdesign/architecture-PhySecDesign-2026-11-18/architecture-PhySecDesign-2026-11-18.md (AD-2, AD-5, AD-6, AD-7, AD-22)"]
+after = [2]
+hitl = false
+risk = "high"
+refine = true
+
+[[entry]]
+id = 4
+type = "story"
+title = "I delete an empty floor or building, and see what stands in the way"
+description = "An Editor deletes a floor or a building in the list of floors, and nothing goes before the server has done it. When it is refused, the page lists what is there; without a server, restoring a revision deletes and renames no building or floor."
+verify = "Press Manage and delete an empty floor: after \"Deleting…\" it is gone and the focus is on the next control of the list. Try a floor that a colleague has just put a camera on: refused, with the camera named, and the floor is as it was. With one floor left, the control says why it cannot be deleted. Do the first two at 375 wide with the keyboard alone."
+covers = ["E06-REQ-50", "E06-REQ-51", "E06-REQ-52", "E06-REQ-53", "E06-REQ-54", "E06-REQ-55", "E06-REQ-56", "E06-REQ-57", "E06-REQ-58", "E06-REQ-59", "E06-REQ-60"]
+invariants = ["INV-3", "INV-4"]
+context = ["_bmad-output/program-physecdesign/ux-PhySecDesign-2026-11-18/ux-PhySecDesign-2026-11-18.md", "_bmad-output/program-physecdesign/architecture-PhySecDesign-2026-11-18/architecture-PhySecDesign-2026-11-18.md"]
+references = ["design — _bmad-output/program-physecdesign/ux-PhySecDesign-2026-11-18/ux-PhySecDesign-2026-11-18.md, section 7.1 Plan workspace (S-03); section 8.5 Connection loss and conflicts", "design — _bmad-output/program-physecdesign/ux-PhySecDesign-2026-11-18/design-canvas.md, row \"Plan workspace with device inspector\" (S-03)", "architecture — _bmad-output/program-physecdesign/architecture-PhySecDesign-2026-11-18/architecture-PhySecDesign-2026-11-18.md (AD-2, AD-5, AD-6, AD-7, AD-22)"]
+after = [3]
+hitl = false
+risk = "medium"
+refine = true
+
+[[entry]]
+id = 5
+type = "story"
+title = "Unsaved work on a deleted floor can be added again, and the whole is described"
+description = "A person whose unsaved work is on a floor that someone deleted adds it again as a new floor with all of it, and edits kept in the browser for a deleted floor stay to be copied. The story's criteria are shown as a whole with two people, and the manual describes it."
+verify = "Cut the network of one page and place three devices and a cable route on an empty floor; delete that floor in another browser; connect again: the first page says so. Choose \"Add it again as a new floor, with 4 items\": both pages have a new floor of that name with the three devices, numbered by the server, and the route between the same two."
+covers = ["E06-REQ-61", "E06-REQ-62", "E06-REQ-63", "E06-REQ-64", "E06-REQ-65", "E06-REQ-66", "E06-REQ-67", "E06-REQ-68"]
+invariants = ["INV-1", "INV-2", "INV-3", "INV-4", "INV-5"]
+context = ["_bmad-output/program-physecdesign/ux-PhySecDesign-2026-11-18/ux-PhySecDesign-2026-11-18.md", "_bmad-output/program-physecdesign/architecture-PhySecDesign-2026-11-18/architecture-PhySecDesign-2026-11-18.md"]
+references = ["design — _bmad-output/program-physecdesign/ux-PhySecDesign-2026-11-18/ux-PhySecDesign-2026-11-18.md, section 7.1 Plan workspace (S-03); section 8.5 Connection loss and conflicts", "design — _bmad-output/program-physecdesign/ux-PhySecDesign-2026-11-18/design-canvas.md, row \"Plan workspace with device inspector\" (S-03)", "architecture — _bmad-output/program-physecdesign/architecture-PhySecDesign-2026-11-18/architecture-PhySecDesign-2026-11-18.md (AD-2, AD-5, AD-6, AD-7, AD-22)"]
+after = [4]
+hitl = false
+risk = "high"
+refine = true

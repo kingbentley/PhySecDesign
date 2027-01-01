@@ -196,6 +196,8 @@ Every 3 seconds while the page is visible, and on regaining focus. Incoming chan
 
 2026-12-31, the product owner's decision: it answers only what is still so: each item as it is now, and of a deleted one that it was deleted. The page takes the parts of a long answer in together.
 
+2027-01-01, story 2.6 refined (Claude, accepted on the product owner's instruction): a reading of a project answers its lists and the content of one floor, read in one step with the number of the change log. The page has a check or such a reading under way, never both, and only a check moves its number; so news for a floor that it has not loaded can be dropped. A floor holds at most 10 MB. The deletion of a building or a floor is an AD-5 operation that the page waits for, and every kind of item on a floor stands in its way unless it says that it goes with the floor.
+
 ### AD-7 — The change log is history, feed and basis for undo (confirmed)
 
 Undo is a new operation restoring the before-values of one of the same user's own operations in the same session, accepted only if nothing affected has changed since.
