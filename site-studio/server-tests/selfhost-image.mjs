@@ -3,8 +3,9 @@
 //   npm run smoke:selfhost-image [-- <group> ...]
 // Groups: `start` (part 1: the image, the set-up code, whose records a start uses) and `https` (part 2: the
 // Compose files, the web server with an operator's certificate, the client's address, two installations;
-// selfhost-https.mjs). With no group, all run. `https` needs `openssl`, and `ip` with root for its client from
-// outside.
+// selfhost-https.mjs) and `settings` (part 4: the private mail server, and what stays when the images are made
+// again; selfhost-settings.mjs). With no group, all run. `https` and `settings` need `openssl`, and `https` also
+// `ip` with root for its client from outside.
 //
 // It needs Docker with BuildKit on Linux, on the platform it checks. The image is built with the Dockerfile's
 // own `bundle` stage (npm ci and npm run build inside Docker), as an operator does.
@@ -23,6 +24,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { gunzipSync } from "node:zlib";
 import { checkHttps } from "./selfhost-https.mjs";
+import { checkSettings } from "./selfhost-settings.mjs";
 
 const site = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const root = path.dirname(site);
@@ -247,7 +249,7 @@ function build(tag, extra = BUNDLE, mayFail = false) {
   return docker(["build", "--file", dockerfile, "--target", "app", ...PLATFORM, ...extra, "--tag", tag, root], { mayFail, env: { DOCKER_BUILDKIT: "1" } });
 }
 
-const APP_FILES = [/^bin\/workerd$/, /^dist\/client\/./, /^dist\/worker\/index\.js$/, /^deploy\/(bundle-check|deployment-key|setup-code)\.mjs$/, /^deploy\/selfhost\/(config\.capnp|image\.capnp|start\.mjs|health\.mjs|check-bundle\.mjs)$/, /^deploy\/selfhost\/start\/[a-z]+\.mjs$/];
+const APP_FILES = [/^bin\/workerd$/, /^dist\/client\/./, /^dist\/worker\/index\.js$/, /^deploy\/(bundle-check|deployment-key|setup-code)\.mjs$/, /^deploy\/selfhost\/(config\.capnp|image\.capnp|start\.mjs|health\.mjs|check-bundle\.mjs)$/, /^deploy\/selfhost\/start\/[a-z]+\.mjs$/, /^licenses\/(LICENSE|THIRD_PARTY_NOTICES\.md|workerd\.txt|app-packages\.txt)$/];
 
 function checkImage(mark) {
   const [image] = JSON.parse(docker(["image", "inspect", IMAGE]).stdout);
@@ -612,7 +614,7 @@ async function start() {
 /** What the group in selfhost-https.mjs uses of this file. */
 const kit = { RUN, check, fail, passed, sleep, docker, hidden, secrets, containers, volumes, images, temporaryFolder, site, root, PLATFORM, BUNDLE_FOLDER: process.env.SELFHOST_BUNDLE, PATIENCE, CODE_LINE, ADMIN };
 
-const GROUPS = { start, https: () => checkHttps(kit) };
+const GROUPS = { start, https: () => checkHttps(kit), settings: () => checkSettings(kit) };
 
 function cleanUp() {
   for (const name of containers) docker(["rm", "--force", name], { mayFail: true });

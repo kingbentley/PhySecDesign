@@ -50,7 +50,7 @@ function snapshot(root) {
 
 describe("settings", () => {
   test("the host name is required and made small, and is all that is required", () => {
-    assert.deepEqual(readSettings({ SITE_HOST: "Survey.Example.COM" }), { ok: true, settings: { host: "survey.example.com", port: 443, before: "", deploymentKey: null } });
+    assert.deepEqual(readSettings({ SITE_HOST: "Survey.Example.COM" }), { ok: true, settings: { host: "survey.example.com", port: 443, before: "", deploymentKey: null, mailServer: null } });
     for (const host of ["a", "a.example.test", "xn--mnchen-3ya.example", "3com.example", "survey.internal"]) assert.equal(hostNameProblem(host), null, host);
     assert.equal(readSettings({}).setting, "SITE_HOST");
   });
@@ -247,6 +247,8 @@ function place(t, { bundle = "export default {};" } = {}) {
     bundle: path.join(root, "index.js"),
     decided: path.join(root, "decided"),
     mountinfo: path.join(root, "mountinfo"),
+    // No folder: no certificate of a mail server's authority.
+    authorities: path.join(root, "authorities"),
   };
   mkdirSync(paths.records);
   mkdirSync(paths.socketFolder);

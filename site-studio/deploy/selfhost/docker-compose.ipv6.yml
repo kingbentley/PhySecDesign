@@ -11,3 +11,6 @@ services:
 networks:
   web:
     enable_ipv6: true
+  # For an IPv6 PRIVATE_MAIL_SERVER: without this the application reaches no IPv6 address.
+  outgoing:
+    enable_ipv6: true

@@ -2,6 +2,10 @@
 # named. The paths are from the repository root.
 **
 
+!LICENSE
+!THIRD_PARTY_NOTICES.md
+!site-studio/deploy/selfhost/licenses/*.txt
+
 !site-studio/.openai/hosting.json
 !site-studio/index.html
 !site-studio/package.json

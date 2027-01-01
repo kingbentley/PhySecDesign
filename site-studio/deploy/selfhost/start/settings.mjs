@@ -4,6 +4,7 @@
 // value of the deployment key.
 import { isDeploymentKey } from "../../deployment-key.mjs";
 import { hostNameProblem, lower, PORT_PROBLEM, publicPort, siteHost } from "./host.mjs";
+import { mailAddress } from "./mail.mjs";
 
 export { hostNameProblem };
 
@@ -28,5 +29,9 @@ export function readSettings(env) {
   const port = publicPort(env.HTTPS_PORT);
   if (port === null) return { ok: false, setting: "HTTPS_PORT", problem: PORT_PROBLEM };
 
-  return { ok: true, settings: { host, port, before, deploymentKey: key === "" ? null : key } };
+  const server = env.PRIVATE_MAIL_SERVER ?? "";
+  const mail = server === "" ? { ok: true, address: null } : mailAddress(server);
+  if (!mail.ok) return { ok: false, setting: "PRIVATE_MAIL_SERVER", problem: mail.problem };
+
+  return { ok: true, settings: { host, port, before, deploymentKey: key === "" ? null : key, mailServer: mail.address } };
 }

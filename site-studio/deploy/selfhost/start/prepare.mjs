@@ -9,6 +9,7 @@ import path from "node:path";
 import { bundleProblem } from "../../bundle-check.mjs";
 import { LINES } from "./lines.mjs";
 import { takeFolderLock, takeLock } from "./lock.mjs";
+import { MAIL_AUTHORITY, readMailAuthority, writeMailConfiguration } from "./mail.mjs";
 import { mountPoints } from "./mounts.mjs";
 import { decideRecords, LOCK_FILE, readVolume, RECORDS_FOLDER, recordsAreEmpty, writeVolume } from "./records.mjs";
 import { readSettings } from "./settings.mjs";
@@ -68,7 +69,30 @@ function onVolume(what, work) {
 }
 
 /**
- * Answers `{ settings, lockFiles, setUpCompleted }` when the runtime may start, else throws `Refused`. `say`
+ * The configuration for a private mail server as `{ config, importPath }`, written into memory, or null when
+ * none is set and the image's own is served. `say` prints a line.
+ */
+function mailServer(settings, paths, say) {
+  const read = readMailAuthority(path.join(paths.authorities, MAIL_AUTHORITY));
+  // A folder that is closed to the server says nothing where no mail server is set: it worked without it before.
+  if (!read.ok && !(read.fault === "closed_folder" && settings.mailServer === null)) refuse(LINES.mailAuthority(read));
+  if (settings.mailServer === null) {
+    if (read.certificates?.length > 0) refuse(LINES.mailAuthorityAlone);
+    return null;
+  }
+  let written;
+  try {
+    written = writeMailConfiguration({ folder: paths.generated, config: paths.config, bundle: paths.bundle, address: settings.mailServer, certificates: read.certificates });
+  } catch (error) {
+    // Without a code it is no failure of a file: the image's config.capnp does not hold the block.
+    refuse(error.code ? LINES.temporary(error.code) : LINES.mailConfiguration);
+  }
+  say(LINES.mailServer(settings.mailServer, read.certificates.length));
+  return written;
+}
+
+/**
+ * Answers `{ settings, lockFiles, setUpCompleted, configuration }` when the runtime may start, else throws `Refused`. `say`
  * prints a line. `paths` is `{ records, socketFolder, bundle, decided, mountinfo }` (start/paths.mjs).
  */
 export async function prepare({ env, paths, say }) {
@@ -79,6 +103,7 @@ export async function prepare({ env, paths, say }) {
   const problem = await bundleProblem(() => readFile(paths.bundle, "utf8"));
   if (problem) refuse(LINES.bundle[problem]);
   probeTemporary(paths.decided);
+  const configuration = mailServer(settings, paths, say);
 
   // Records that are no volume go with the container; a records folder mounted by itself could be another's,
   // with a lock file and a name of its own around it.
@@ -111,5 +136,5 @@ export async function prepare({ env, paths, say }) {
   if (empty && decision.action === "keep") say(LINES.emptyRecords(settings.host));
   if (!settings.deploymentKey) say(LINES.noKey);
 
-  return { settings, lockFiles: [records.fd, folder.fd, socket.fd], setUpCompleted: decision.setUp === true };
+  return { settings, lockFiles: [records.fd, folder.fd, socket.fd], setUpCompleted: decision.setUp === true, configuration };
 }

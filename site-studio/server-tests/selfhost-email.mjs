@@ -6,7 +6,7 @@
 // What it shows, the mail server's rows for both forms of encryption but "Forgot password", which uses encryption
 // from the start only:
 // - as delivered, the private mail server is not reached, and the settings read names the host `selfhost`;
-// - with the block of config.capnp turned on (selfhost-network.mjs: its markers, this run's address and
+// - with the block of config.capnp turned on (start/network.mjs: its markers, this run's address and
 //   authority in place of the examples), a message arrives there, signed in;
 // - without the block's certificate line, with a certificate for another name, and with one of a second
 //   authority, the secure connection fails and workerd's log holds the reason;
@@ -178,7 +178,7 @@ async function prepare() {
   try {
     blockOn();
   } catch (error) {
-    // These texts are selfhost-network.mjs's own: a marker or a line's name, and a count.
+    // These texts are start/network.mjs's own: a marker or a line's name, and a count.
     fail(error.message);
   }
   const { version } = JSON.parse(readFileSync(path.join(root, "node_modules", "workerd", "package.json"), "utf8"));

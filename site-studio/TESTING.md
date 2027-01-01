@@ -24,6 +24,12 @@ The commands are in `README.md`, under "Commands". This file says how to use the
 - **Name a cause from what failed,** not from what changed last: which step, which file it left and how large that is. Until that is looked at, write "not known".
 - **Traces stay out of the repository.** They hold what the test typed. A test that handles an access token turns its trace off.
 
+## The self-hosted images
+
+- `npm run smoke:selfhost-image` takes the groups `start`, `https` and `settings`; name one to run it alone. Run a group when what it checks changed. Where `npm ci` inside Docker cannot reach npm, set `SELFHOST_BUNDLE` to a folder with `bin/workerd`, `dist/client` and `dist/worker/index.js`, and make that folder anew after `npm run build`.
+- `settings` makes internal Docker networks and a mail server of its own. It needs no address or service outside the machine.
+- The licence texts in `deploy/selfhost/licenses/` are made by `scripts/make-image-licenses.mjs`; run it again when Caddy, `workerd` or a package of the application changes. The unit tests and the `https` group fail when it was not.
+
 ## When you add something
 
 - A control in the workspace goes into `browser-tests/editing-controls.mjs`, as one that edits or one that stays for a Viewer. `view-only.spec.mjs` fails otherwise. Give it a use in `every-control.spec.mjs` too, with what it saves, or why it saves nothing.

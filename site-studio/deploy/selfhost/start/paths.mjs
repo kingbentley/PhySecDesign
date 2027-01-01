@@ -18,6 +18,10 @@ export const PATHS = Object.freeze({
   socket: "/run/site-studio/app.sock",
   /** What is mounted where. */
   mountinfo: "/proc/self/mountinfo",
+  /** The operator's folder authorities/, read-only, where PRIVATE_MAIL_SERVER finds mail-authority.pem. */
+  authorities: "/authorities",
   /** There while the start has decided about the code and serves; in memory (/tmp). */
   decided: "/tmp/site-studio-decided",
+  /** The configuration for a private mail server, written at each start; in memory. */
+  generated: "/tmp/site-studio-config",
 });

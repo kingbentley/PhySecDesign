@@ -317,9 +317,31 @@ export async function checkHttps(kit) {
     const [web] = JSON.parse(docker(["image", "inspect", WEB]).stdout);
     check(web.Config.User === "65532:65532" && !web.Config.ExposedPorts, `The web server's image runs as "${web.Config.User}" or names a port.`);
     const held = docker(["run", "--rm", ...PLATFORM, "--network", "none", "--user", "0", "--entrypoint", "find", WEB, "/app", "-type", "f"]).stdout.trim().split("\n");
-    const listed = /^\/app\/deploy\/selfhost\/(Caddyfile|start-web\.mjs|health-web\.mjs|web\/[a-z]+\.mjs|start\/host\.mjs)$/;
+    const listed = /^\/app\/(deploy\/selfhost\/(Caddyfile|start-web\.mjs|health-web\.mjs|web\/[a-z]+\.mjs|start\/host\.mjs)|licenses\/(LICENSE|THIRD_PARTY_NOTICES\.md|caddy\.txt))$/;
     check(held.every((file) => listed.test(file)), `The web server's /app holds files that are not on the list: ${held.filter((file) => !listed.test(file)).join(", ")}`);
     passed("the Compose file builds both images, and the web server's holds the listed files alone");
+
+    // Without them Caddy cannot verify Let's Encrypt's own address. A test authority's root does not show this.
+    const roots = docker(["run", "--rm", ...PLATFORM, "--network", "none", "--entrypoint", "cat", WEB, "/etc/ssl/certs/ca-certificates.crt"], { mayFail: true });
+    check(roots.status === 0 && roots.stdout.split("-----BEGIN CERTIFICATE-----").length > 100, "The web server's image lacks the usual certificate authorities, so no public authority could be asked.");
+    passed("the web server's image holds the usual certificate authorities");
+
+    // The licences (E21-REQ-57): every module that the program names itself, Node's, and each Debian package's.
+    const inImage = (image, command, ...args) => docker(["run", "--rm", ...PLATFORM, "--network", "none", "--entrypoint", command, image, ...args]).stdout;
+    const texts = inImage(WEB, "cat", "/app/licenses/caddy.txt");
+    const info = inImage(WEB, "/usr/bin/caddy", "build-info").split("\n").map((line) => line.split("\t"));
+    const modules = info.filter(([kind]) => kind === "dep" || kind === "=>").map(([, module, version]) => `\n${module} ${version}\n`);
+    const lacking = [`\nGo standard library ${info.find(([kind]) => kind === "go")?.[1]}\n`, ...modules].filter((title) => !texts.includes(title) && !info.some(([kind], at) => kind === "=>" && title === `\n${info[at - 1][1]} ${info[at - 1][2]}\n`));
+    check(modules.length > 100 && lacking.length === 0, `licenses/caddy.txt lacks ${lacking.length} of the program's modules, such as ${lacking.slice(0, 3).join(", ").trim()}. Run scripts/make-image-licenses.mjs.`);
+    const version = JSON.parse(readFileSync(path.join(site, "package-lock.json"), "utf8")).packages["node_modules/workerd"].version;
+    check(inImage(APP, "cat", "/app/licenses/workerd.txt").startsWith(`workerd ${version},`), "licenses/workerd.txt is of another version of the runtime.");
+    for (const image of [APP, WEB]) {
+      const missing = inImage(image, "node", "-e", `const fs = require("fs"); const need = ["/app/licenses/LICENSE", "/app/licenses/THIRD_PARTY_NOTICES.md", "/usr/local/LICENSE", "/usr/share/common-licenses/MPL-2.0",
+        ...fs.readFileSync("/var/lib/dpkg/status", "utf8").match(/^Package: .+$/gm).map((line) => "/usr/share/doc/" + line.slice(9) + "/copyright")];
+        process.stdout.write(need.filter((file) => !fs.existsSync(file)).join(" "));`);
+      check(missing === "", `An image lacks ${missing}.`);
+    }
+    passed("both images hold their licences: ours, Node's, the base's packages', and those of the runtime or of Caddy and its modules");
 
     // Compose ends with its own sentence without a host name.
     const nameless = docker(["compose", "--project-directory", temporaryFolder(), "--file", path.join(selfhost, "docker-compose.yml"), "config"], { mayFail: true, env: { SITE_HOST: "" } });

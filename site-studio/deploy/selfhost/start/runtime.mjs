@@ -9,13 +9,14 @@ import { RECORDS_FOLDER } from "./records.mjs";
  * this process's, so that a SETUP_CODE given to the container from outside is never passed on. Neither value is
  * an argument.
  */
-export function runtimeCommand({ paths, settings, code }) {
+export function runtimeCommand({ paths, settings, code, configuration = null }) {
   const env = {};
   if (settings.deploymentKey) env.DEPLOYMENT_KEY = settings.deploymentKey;
   if (code) env.SETUP_CODE = code;
   const args = [
     "serve",
-    paths.config,
+    // With a private mail server, the copy that has its block turned on, which names the bundle from there.
+    ...(configuration ? [configuration.config, "--import-path", configuration.importPath] : [paths.config]),
     "--directory-path",
     `do-storage=${path.join(paths.records, RECORDS_FOLDER)}`,
     "--directory-path",
@@ -27,11 +28,11 @@ export function runtimeCommand({ paths, settings, code }) {
 }
 
 /** A runtime as supervise.mjs wants it: `{ exited, stop, kill }`. */
-export function startRuntime({ paths, settings, lockFiles, code }) {
+export function startRuntime({ paths, settings, lockFiles, code, configuration }) {
   // A socket file left behind, by force or by the runtime before this one, stops the runtime ("address already
   // in use"). Under the socket folder's lock nobody else listens on it.
   rmSync(paths.socket, { force: true });
-  const { command, args, env } = runtimeCommand({ paths, settings, code });
+  const { command, args, env } = runtimeCommand({ paths, settings, code, configuration });
   // The lock files are handed on: a lock lasts as long as either process lives.
   const child = spawn(command, args, { env, stdio: ["ignore", "inherit", "inherit", ...lockFiles] });
   const exited = new Promise((resolve) => {

@@ -37,9 +37,12 @@ services:
       SITE_HOST_BEFORE: ${SITE_HOST_BEFORE:-}
       HTTPS_PORT: ${HTTPS_PORT:-443}
       DEPLOYMENT_KEY: ${DEPLOYMENT_KEY:-}
+      PRIVATE_MAIL_SERVER: ${PRIVATE_MAIL_SERVER:-}
     volumes:
       - records:/var/lib/site-studio
       - socket:/run/site-studio
+      # For authorities/mail-authority.pem, the private mail server's authority.
+      - ./authorities:/authorities:ro
     # For email alone: nothing listens on a network here, and the web server is not on it.
     networks: [outgoing]
 

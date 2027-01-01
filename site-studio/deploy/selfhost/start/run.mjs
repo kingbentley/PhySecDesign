@@ -28,10 +28,10 @@ export function run({ env, paths, say, startRuntime = startWorkerd, timing }) {
 
   async function main() {
     rmSync(paths.decided, { force: true });
-    const { settings, lockFiles, setUpCompleted } = await prepare({ env, paths, say });
+    const { settings, lockFiles, setUpCompleted, configuration } = await prepare({ env, paths, say });
     if (stopRequested) return 0;
     supervisor = supervise({
-      startRuntime: (code) => startRuntime({ paths, settings, lockFiles, code }),
+      startRuntime: (code) => startRuntime({ paths, settings, lockFiles, code, configuration }),
       askState: () => askSetupState(paths.socket, SETUP_STATE_PATH, settings.host),
       makeCode: () => generateSetupCode(),
       printCode: (code) => say(LINES.code(code, publicAuthority(settings.host, settings.port), new Date().toISOString())),
