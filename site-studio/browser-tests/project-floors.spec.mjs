@@ -290,7 +290,7 @@ for (const width of [1280, 375]) {
         if (width < 800 && await pressed.count()) await pressed.click();
         if (name) await page.locator(".compact-panels").getByRole("button", { name }).click();
         else await expect(page.locator(".coverage-map-card")).toBeVisible();
-        expect(await coveredByLine(page), `${what}, ${name ?? "the map"}`).toEqual([]);
+        await expect.poll(() => coveredByLine(page), { message: `${what}, ${name ?? "the map"}` }).toEqual([]);
         await shot(page, `line-${what}-${width}-${name ? name[0] : "map"}`);
       }
     }
@@ -713,6 +713,8 @@ test("The kept edits' panel says why it waits without a connection, and closed w
 
 test("\"Put back\" with a floor that cannot be loaded saves the edits of the others, and that one stays with its reason (E06-REQ-26, 27)", async ({ page, playwright }, testInfo) => {
   const { of, panel } = await keptOn(page, playwright, testInfo, "keptbroken", [0, 1], async (made) => {
+    // No check is to come between the made-up refusal and what is asserted of the put-back.
+    await withoutChecks(page);
     await readingsBy(page, (floor) => (floor === made.ids.floors[1] ? (route) => route.fulfill({ status: 500, contentType: "application/json", body: "{}" }) : null));
   });
   await expect(panel.locator(".kept-list li")).toHaveCount(1, { timeout: 60_000 });

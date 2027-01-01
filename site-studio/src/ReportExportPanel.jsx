@@ -35,8 +35,17 @@ export default function ReportExportPanel({ project, floor, dori, photos = true,
   const unfinished = unfinishedNumber(project);
 
   useEffect(() => () => job.current?.abort(), []);
-  // A report made before the floor was deleted is not offered any more.
-  useEffect(() => { if (!floor) { job.current?.abort(); job.current = null; setReport(null); setProgress(null); setReading(null); } }, [Boolean(floor)]);
+  // A report of the floor shown is not made once that was deleted.
+  useEffect(() => { if (!floor) { if (job.current) setError(SHARED_PROJECT_MESSAGES.reportOutdated); job.current?.abort(); job.current = null; setProgress(null); setReading(null); } }, [Boolean(floor)]);
+  // A prepared report that holds a floor which has been deleted since is not offered any more (E06-REQ-45).
+  const isOutdated = Boolean(report?.floorIds.some(id => !project.floors.some(one => one.id === id)));
+  useEffect(() => {
+    if (!isOutdated) return;
+    setReport(null);
+    setPreviewUrl('');
+    setPageIndex(0);
+    setError(SHARED_PROJECT_MESSAGES.reportOutdated);
+  }, [isOutdated]);
 
   /** The whole project for the file `wanted`, or null where nothing is to be made: the wait was ended, or failed. */
   async function everyFloor(wanted, signal) {
@@ -109,7 +118,7 @@ export default function ReportExportPanel({ project, floor, dori, photos = true,
         signal: controller.signal,
         onProgress: count => { if (!controller.signal.aborted) setProgress(count); },
       });
-      if (!controller.signal.aborted) setReport(result);
+      if (!controller.signal.aborted) setReport({ ...result, floorIds });
     } catch (cause) {
       if (!controller.signal.aborted) setError(cause.message || 'The PDF could not be prepared.');
     } finally {

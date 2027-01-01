@@ -268,7 +268,7 @@ An access token lets an AI agent or another program use the API for the person w
 
 Make a new one for each change, and send the same one again when no answer came. Its time may be at most 5 minutes ahead of the server's clock and at most 24 hours old. It must not contain `ssat_`, with which every token starts.
 
-**Buildings and floors.** `POST /api/v1/project/change` adds, renames and deletes them, for an agent and for the app's own page alike. One request is one operation: all of its changes are saved, or none.
+**Buildings and floors.** `POST /api/v1/project/change` adds, renames and deletes them. The app's own page adds and renames through it; it offers no deletion yet, so only a program deletes. One request is one operation: all of its changes are saved, or none.
 
     {
       "projectId": "<the project>",

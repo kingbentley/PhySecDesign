@@ -208,7 +208,10 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, roleMark, bac
   // What a finished drawing is called: in a shared project it is on this page only, until the server saves it.
   const savedText = shared ? 'Applied' : 'Saved';
   // The floor shown is always one that is loaded: another is shown only once it is (version 6 story 2.6, E06-REQ-12).
-  const floor=project.floors.find(f=>f.id===project.activeFloorId)||project.floors.find(isLoaded);
+  const shownBefore=useRef(null);
+  // The one shown before stands in if neither is there, which nothing is known to bring about: the page does not fail.
+  const floor=project.floors.find(f=>f.id===project.activeFloorId)||project.floors.find(isLoaded)||shownBefore.current;
+  shownBefore.current=floor;
   const building=project.buildings.find(b=>b.id===floor.buildingId);
   // Hiding the drawing changes the project. A person who may not edit hides it for themselves, by floor.
   const [ownPlanViews,setOwnPlanViews]=useState({});
@@ -593,7 +596,15 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, roleMark, bac
       const before=working.current.project,all=[...now,...removed];
       const learned=all.filter(({item,id})=>!knownGone.current.has(item+' '+id));
       for(const{item,id}of all)knownGone.current.add(item+' '+id);
+      const focused=document.activeElement,list=focused?.closest('.floor-manager');
       flushSync(()=>{setPlaces(now);if(removed.length)takeSaved(p=>withoutPlaces(p,removed))});
+      // The focus would fall to the page with the row it was in: it goes to a control of the list that stays (E06-REQ-42).
+      if(list&&!focused.isConnected){
+        for(const control of list.querySelectorAll('.floor-manage-button, .floor-row.is-active .floor-select, .floor-select, .floor-building-toggle')){
+          control.focus();
+          if(document.activeElement===control)break;
+        }
+      }
       tellOfGone(learned,before);
     },
     // Whether the page shows the floor, or has anything begun on it or in the building (deletedPlaces.js).
@@ -654,24 +665,31 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, roleMark, bac
     }
     floorLine.gone(floorIds);
   }
-  /** What the window of a deleted floor or building shows, and its "Let it all go". */
-  function showDeleted(item,id){setDeletedPlace({item,id});setModal('deleted')}
-  /** The deleted floor or building that a name in the list of unsaved items is of, or null. */
-  const placeOfName=of=>{
-    const one=shared&&ITEM_KINDS[of.item].isName?(of.item==='floor'?project.floors:project.buildings).find(found=>found.id===of.id):null;
-    if(!one)return null;
-    const record=of.item==='floor'?goneFloor(places,one):places.find(place=>place.item==='building'&&place.id===of.id);
-    // A floor that is not yet saved, in a deleted building: what is there is the building's.
-    return record??null;
+  /** The record of the deletion that the building or floor `id` is gone by, or undefined. */
+  const deletionOf=(item,id)=>{
+    if(item==='building')return places.find(place=>place.item==='building'&&place.id===id);
+    const found=project.floors.find(f=>f.id===id);
+    return found&&goneFloor(places,found);
   };
+  /**
+   * What the window of a deleted floor or building shows, and its "Let it all go": the one that was deleted, which for a
+   * floor that is not yet saved in a deleted building is the building.
+   */
+  function showDeleted(item,id){const record=deletionOf(item,id);if(!record)return;setDeletedPlace({item:record.item,id:record.id});setModal('deleted')}
+  /** Whether the item is one that the window of its deleted floor or building alone gives up: a name, a drawing's place. */
+  const isGivenUpThere=of=>Boolean(shared)&&(ITEM_KINDS[of.item].isName||of.item==='placement')&&queue.isOnDeleted(of);
+  /** The deletion in whose window such an item of the list of unsaved items is, or null for any other item. */
+  const placeGivingUp=of=>(shared&&(ITEM_KINDS[of.item].isName||of.item==='placement')?deletionOf(of.item==='building'?'building':'floor',of.id)??null:null);
   /** Answers why nothing was let go, or nothing. */
   function letGo(place,name){
     const floors=new Set(place.item==='floor'?[place.id]:project.floors.filter(f=>f.buildingId===place.id).map(f=>f.id));
     // Also what is begun and is in no item yet: a shape, a note's form, a file being read, a value being typed.
-    const isBegun=(floors.has(floor.id)&&(historyLocked||noteChanged||choosingFile))||typedValues.typed().some(text=>!text.isKept&&floors.has(text.of.floorId));
+    const isBegun=(floors.has(floor.id)&&(historyLocked||noteChanged||choosingFile))||typedValues.typed().some(text=>!text.isKept&&floors.has(text.of.floorId))
+      // A name typed in a form there: of a floor, of the building, or of a new floor in it.
+      ||(formOpen?.item==='floor'&&floors.has(formOpen.id))||(place.item==='building'&&Boolean(formOpen)&&(formOpen.item==='building'?formOpen.id===place.id:formOpen.item==='newFloor'&&formOpen.buildingId===place.id));
     const answer=isBegun?{refused:'busy'}:queue.letGo(place);
     if(answer.refused==='busy')return SHARED_PROJECT_MESSAGES.letGoBusy;
-    if(answer.refused)return'';
+    if(answer.refused)return SHARED_PROJECT_MESSAGES[answer.refused==='viewer'?'letGoViewer':'letGoOver'];
     typedValues.prune(of=>floors.has(of.floorId));
     flushSync(()=>setModal(null));
     queue.judgeNews();
@@ -1376,8 +1394,8 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, roleMark, bac
   // it is there again only for the person's own session, as the page is reloaded for another's.
   const compared=comparing&&!isBarred?queue.comparing(comparing):null;
   function openCompare(of,from){
-    // A deleted floor's or building's name has nothing to be compared with: the window of what is not saved there.
-    const deleted=placeOfName(of);
+    // A deleted floor's or building's name, or its drawing's place, is not compared: the window of what is not saved there.
+    const deleted=placeGivingUp(of);
     if(deleted){showDeleted(deleted.item,deleted.id);return}
     compareFrom.current=from;compareSeen.current=null;setComparing({item:of.item,id:of.id});
   }
@@ -1417,6 +1435,16 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, roleMark, bac
   useEffect(()=>{
     if(!comparing||isBarred||chosenOf.current===comparing)return;
     if(compared){compareSeen.current=compared;return}
+    // Its floor or building was deleted while it was open: the window of that place takes over, which says so.
+    if(isGivenUpThere(comparing)){
+      const record=placeGivingUp(comparing);
+      // Not yet drawn as deleted: at the next drawing.
+      if(!record)return;
+      setComparing(null);
+      focusBack();
+      showDeleted(record.item,record.id);
+      return;
+    }
     setComparing(null);
     if(!queue.isUnsaved(comparing)){
       const seen=compareSeen.current,now=itemOf(project,comparing)?.object;
@@ -1475,7 +1503,7 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, roleMark, bac
   // goes on (E03-REQ-45); for one that is deleted its floor alone. The focus else stays on the status.
   const [wentTo,setWentTo]=useState(null);
   function goToUnsaved(row){
-    const deleted=placeOfName(row);
+    const deleted=placeGivingUp(row);
     if(deleted){showDeleted(deleted.item,deleted.id);return}
     const {floorId,select,at,inList,buildingId}=placeOf(row,project);
     if(inList){
@@ -1633,7 +1661,8 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, roleMark, bac
     :wordOf&&floorWord.kind!=='deleted'&&!(floorWord.kind==='failed'&&isLoaded(wordOf))&&SHARED_PROJECT_MESSAGES[{opening:'openingFloor',openable:'canBeOpened',failed:'floorFailed'}[floorWord.kind]](wordOf.name);
   // The floor shown was deleted (E06-REQ-43): said above the map for as long as it is shown.
   const shownGone=shared?goneFloor(places,floor):undefined;
-  const shownGoneText=shownGone&&(isOwn(shownGone)?SHARED_PROJECT_MESSAGES.deletedByYou(shownGone.item):SHARED_PROJECT_MESSAGES.deletedShown(floor.name,deleter(shownGone)));
+  const shownGoneText=shownGone&&(isOwn(shownGone)?SHARED_PROJECT_MESSAGES.deletedByYou(shownGone.item)
+    :<><span className="floor-gone-name">{floor.name}</span>{SHARED_PROJECT_MESSAGES.deletedShown.by}<span className="floor-gone-name">{deleter(shownGone)}</span><span className="floor-gone-more">{SHARED_PROJECT_MESSAGES.deletedShown.more}</span></>);
   const shownGoneCount=shownGone?rowsOn(unsavedItems,project,{item:'floor',id:floor.id}).length:0;
   // The deleted floor or building whose window is open, while it is on the page.
   const inWindow=modal==='deleted'&&deletedPlace?(deletedPlace.item==='floor'?project.floors:project.buildings).find(one=>one.id===deletedPlace.id):null;

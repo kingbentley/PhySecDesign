@@ -60,7 +60,9 @@ import { refused, settled, SERVER_TIME, uuid } from "./save-queue-helpers";
 // name's form open, and the person lets all unsaved work of a deleted place go. Checked besides: no floor is deleted that
 // held anything, nor a building that had a floor; a page takes off no floor that it shows, has something begun on or lists
 // something of; nothing is sent for a place that the queue knows to be deleted; and at the end no deleted floor is left on
-// a page that does not show it and lists nothing on it.
+// a page that does not show it and lists nothing on it. These runs choose in comparisons too (`chooses`), on deleted
+// places among others, and after each step no floor and no building has left a page but by `onPlaces`, or by the
+// person's own Remove of one that is not saved.
 
 const tally: Record<string, number> = {};
 const count = (what: string, by = 1) => { tally[what] = (tally[what] ?? 0) + by; };
@@ -295,6 +297,9 @@ async function run(seed: number, room: ProjectRoom, projectId: string, chooses =
     let form: { item: string; id: string } | null = null;
     const requested = new Set<string>();
     let places: Obj[] = [];
+    /** The buildings and floors that the page had at the last step, and those that it was told to take off or removed itself. */
+    let had: string[] = [];
+    const mayLeave = new Set<string>();
     const floorOnPage = (key: string) => {
       const [item, id] = key.split(" ") as [string, string];
       return item === "floor" || item === "analysis" || item === "placement" ? id : floorOf.get(key) ?? (everyItemIn(project as never) as unknown as Ref[]).find((one) => itemKey(one as never) === key)?.floorId;
@@ -356,6 +361,7 @@ async function run(seed: number, room: ProjectRoom, projectId: string, chooses =
         checkRule();
         const listedNow = notSaved(rows as never);
         for (const one of off) {
+          mayLeave.add(`${one.item} ${one.id}`);
           if (isPlaceInUse(one.item, one.id)) wrong.push(`${one.item} ${one.id} is taken off while it is shown or begun on`);
           if (rowsOn(listedNow as never, project as never, one as never).length) wrong.push(`${one.item} ${one.id} is taken off with something of it not saved`);
           count(`${one.item} taken off a page`);
@@ -570,6 +576,7 @@ async function run(seed: number, room: ProjectRoom, projectId: string, chooses =
       }
       // What the person has seen: a change may go on this version from now on.
       if (data.saved?.values) shown.add(`${itemKey(ref as never)} ${text(data.saved.values)}`);
+      if (data.saved?.values && floors) for (const [name, value] of Object.entries(data.saved.values as Obj)) shownValues.add(`${itemKey(ref as never)}|${name}|${text(value)}`);
       return { ref, data: data as Obj, memo: chosen, view: view as Obj };
     };
     /** A press in the comparison as it was last drawn, every value that has no side being given one. */
@@ -579,8 +586,11 @@ async function run(seed: number, room: ProjectRoom, projectId: string, chooses =
       const view = comparison(ref.item, data as never) as unknown as Obj;
       if (view.state === "waiting") return;
       const how = standing(key);
+      const isDeletedThere = queue.isOnDeleted(ref);
+      if (isDeletedThere) count("chosen on a deleted place");
       let use: Obj;
-      if (view.state === "gone") use = chance(0.5) && DELETABLE.includes(ref.item) ? { addAs: uuid() } : { isLetGo: true };
+      // The panel offers no "Add it again" for what is on a deleted floor (ComparePanel.jsx, `mayAddAgain`).
+      if (view.state === "gone") use = chance(0.5) && DELETABLE.includes(ref.item) && !isDeletedThere ? { addAs: uuid() } : { isLetGo: true };
       else if (data.isDeletedHere && chance(0.5)) use = { isDelete: true };
       else {
         const saved = chance(0.25);
@@ -660,6 +670,13 @@ async function run(seed: number, room: ProjectRoom, projectId: string, chooses =
       wrong,
       who,
       render,
+      /** No building or floor has left the page since the last step, but those that it was told of or that the person removed. */
+      placesKept() {
+        const now = [...(project.buildings as Obj[]).map((one) => `building ${one.id}`), ...(project.floors as Obj[]).map((one) => `floor ${one.id}`)];
+        const here = new Set(now);
+        expect(had.filter((key) => !here.has(key) && !mayLeave.has(key)), said(`${who}: left the page, and not by onPlaces`)).toEqual([]);
+        had = now;
+      },
       /** Draws what waits, and answers whether anything did. */
       take: () => { if (!renders.length) return false; render(); return true; },
       isQuiet: () => { lineNow(); return !renders.length && !sent.some((one) => one.reply !== "gone") && !late.length && !readings.length && !clocks.length && !putOff.length && !check && !parts.length && !floorReading; },
@@ -755,7 +772,8 @@ async function run(seed: number, room: ProjectRoom, projectId: string, chooses =
       onItsWay: () => [...mustBe.keys()],
       /** The key of the item whose comparison is open, for the agent to change behind what was drawn. */
       comparing: () => (panel ? [itemKey(panel.ref as never)] : []),
-      conflicts: () => rows.filter((row) => row.state === CONFLICT).length,
+      // Not a name or a drawing's place of a deleted floor or building: its window alone gives those up.
+      conflicts: () => rows.filter((row) => row.state === CONFLICT && !(/^(building|floor|placement)$/.test(row.item) && queue.isOnDeleted(row))).length,
       /** What became of each conflict, and of each choice, since the last step: a cell of the table of conflict.js each. */
       tallyStates() {
         const keys = new Set([...stood.keys(), ...saving, ...rows.filter((row) => row.state === CONFLICT).map((row) => itemKey(row as never))]);
@@ -836,6 +854,7 @@ async function run(seed: number, room: ProjectRoom, projectId: string, chooses =
           const { item, id } = pick(names) as unknown as Ref;
           if (!queue.isUnsent({ item, id })) return;
           const gone = (project.floors as Obj[]).filter((floor) => floor.id === id || floor.buildingId === id);
+          for (const key of [`${item} ${id}`, ...gone.map((floor) => `floor ${floor.id}`)]) mayLeave.add(key);
           // What is on a removed floor goes with it, as the person chose.
           for (const floor of gone) { edits.delete(`floor ${floor.id}`); removed.add(`floor ${floor.id}`); }
           for (const each of items()) if (gone.some((floor) => floor.id === each.floorId)) { edits.delete(itemKey(each)); inUse.delete(itemKey(each)); removed.add(itemKey(each)); }
@@ -1229,7 +1248,7 @@ async function run(seed: number, room: ProjectRoom, projectId: string, chooses =
     ["send", 12], ["answer", 11], ["tell", 5], ["settings", 12], ["hide", 1], ["pass", 6], ["takeRole", 1], ["giveRole", 1], ["sendAgain", 1], ["resume", 2], ["take", 6],
     ...(chooses ? [["open", 14], ["lookAt", 14], ["choose", 24]] as const : []),
     ...(floors ? [["chooseFloor", 2], ["giveUpFloor", 1], ["openWindow", 1], ["closeWindow", 1], ["bar", 1], ["back", 2], ["read", 10]] as const : []),
-    ...(deletes ? [["show_", 7], ["openForm", 2], ["closeForm", 3], ["letGo", 5], ["add", 6]] as const : []),
+    ...(deletes ? [["show_", 14], ["openForm", 2], ["closeForm", 3], ["letGo", 5], ["add", 6]] as const : []),
   ] as const;
   const total = acts.reduce((sum, [, weight]) => sum + weight, 0);
   // Only a page that something happened to is looked at: a check is most of what a run costs.
@@ -1238,6 +1257,7 @@ async function run(seed: number, room: ProjectRoom, projectId: string, chooses =
     for (const one of pages) if ((chance(0.65) && one.take()) || one === acted) one.check();
     // What a callback of either queue noted, at every step: it is cheap, and says which step did it (TESTING.md).
     for (const one of pages) expect(one.wrong, said("noted")).toEqual([]);
+    if (deletes) for (const one of pages) one.placesKept();
     if (chooses) for (const one of pages) one.tallyStates();
   };
   /** The agent adds something on any floor, a page's unloaded ones among them, and now and then deletes it at once. */
@@ -1525,6 +1545,8 @@ function expectDeletions() {
   at(300, "floor deleted", "floor taken off a page", "deletion refused item_not_empty");
   at(50, "building deleted", "building taken off a page", "deleted while a page showed it", "deleted with unsaved work on it", "deletion refused item_last", "deletion again refused item_not_found");
   at(30, "let go", "deleted floor kept as shown", "deleted floor kept for unsaved work");
+  // Presses in comparisons that were drawn of an item on a deleted floor or in a deleted building.
+  at(1, "chosen on a deleted place");
   at(100, "floor read", "saved floor", "saved building", "saved obstruction", "equal at the end");
 }
 
@@ -1535,7 +1557,7 @@ export function deletionRuns(from: number, to: number) {
       for (let seed = from; seed <= to; seed += 1) {
         seedIdentifiers(seed);
         const id = uuid();
-        await runInDurableObject(env.PROJECT_ROOM.get(env.PROJECT_ROOM.idFromName(id)), (room) => run(seed, room as ProjectRoom, id, false, true, true));
+        await runInDurableObject(env.PROJECT_ROOM.get(env.PROJECT_ROOM.idFromName(id)), (room) => run(seed, room as ProjectRoom, id, true, true, true));
       }
       console.log(JSON.stringify(Object.fromEntries(Object.entries(tally).sort())));
       expectDeletions();

@@ -77,4 +77,11 @@
 .deleted-panel li{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:8px;padding:8px 0;border-bottom:1px solid var(--color-control-border);overflow-wrap:anywhere}
 @media(max-width:850px){
  .floor-deleted-line button,.floor-line button{min-height:var(--target-field)}
+ /* A short form of the line on a floor that was deleted: with a long name it else covers the map's controls, and beside a
+    side panel, where the line is narrow, it reaches past the screen. The names are cut by style alone, so a screen reader
+    has them whole. */
+ .floor-gone-name{display:inline-block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom}
+ .workspace:is([data-panel="project"],[data-panel="inspector"]) .floor-gone-more{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+ .workspace:is([data-panel="project"],[data-panel="inspector"]) .floor-line p{position:relative}
+ .workspace:is([data-panel="project"],[data-panel="inspector"]) .floor-line button{margin-left:0}
 }

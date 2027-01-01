@@ -1,6 +1,7 @@
 import { BUILDINGS_MAX, FLOORS_MAX, itemNameKey } from "../shared/projectItems";
 import { REFUSALS, refusalBody, type RefusalCode } from "../shared/refusal";
 import { NO_ANSWER } from "../src/admin/postJson.js";
+import { withoutPlaces } from "../src/deletedPlaces.js";
 import { createItemQueue, SHARED_NAME_RULES } from "../src/projects/projectChanges.js";
 import { nameRemoved, nameSaved, sharedProjectModel, withAdded } from "../src/projects/sharedProject.js";
 import { withTakenIn } from "../src/sync/itemKinds.js";
@@ -126,6 +127,10 @@ export function namesPage(store: Store, { heard = () => {}, serverClock }: { hea
     onStates: (states: Row[]) => void (rows = states),
     onPutBack: () => { throw new Error("A name was put back."); },
     onTakeIn: (items: unknown[]) => change((before) => withTakenIn(before as never, items as never)),
+    // A floor that the store has no more leaves the page by this alone, as App.jsx takes it (version 6 story 2.6).
+    onPlaces: ({ removed }: { removed: { item: string; id: string }[] }) => {
+      if (removed.length) change((before) => withoutPlaces(before as never, removed as never));
+    },
     later: (run: () => void) => void putOff.push(run),
     look: (floors: string[]) => new Promise((resolve) => void readings.push((answer: unknown) => resolve(asRead(answer, floors)))),
     lookAtClock: () => clock.read(),

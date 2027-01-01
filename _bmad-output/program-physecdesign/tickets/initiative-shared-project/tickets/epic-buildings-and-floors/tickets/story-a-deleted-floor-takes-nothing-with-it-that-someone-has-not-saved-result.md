@@ -1,9 +1,9 @@
 ---
 title: "A deleted floor takes nothing with it that someone has not saved"
 ticket: 3
-status: built
+status: done
 interactive: false
-review: "by the builder's own reading and the runs below; the separate bmad-code-review that the ticket asks for is still to be done"
+review: "the builder's own reading, then the separate review that the ticket asks for, and CodeRabbit; every finding fixed, see Review"
 baseline_revision: "36bac09c7104040355ba8e851d3ea8eb53fe04dd"
 ---
 
@@ -71,7 +71,14 @@ Each was a fault of this part as first written: a floor taken off while the page
 6. Ruling: an addition whose answer was lost, deleted by another before the repeat is answered, is listed as "saved, and has been deleted since", as since story 2.4; the ticket says it goes. It goes where the answer comes first. A building or a floor of the page's own goes in both cases. "What happens to a deleted wall" was not to change. Cost if wrong: a row of `intake.js`; `accepted-limits.md`, story 2.6, row 16.
 7. Ruling: a refusal marks a floor or building deleted only where the store had it when the request was made. Of another, the line is the general one. Cost if wrong: a floor is marked one check later.
 8. Ruling: "Let it all go" is refused while something there is on its way, being typed or being drawn. Cost if wrong: one more press.
-9. Ruling: the window closes when nothing is left to list, and opens from the line above the map, from the row in the list of floors, and from Compare or "Go to" of a name. Cost if wrong: buttons.
+9. Ruling: the window closes when nothing is left to list, and opens from the line above the map, from the row in the list of floors, and from Compare or "Go to" of a name, and since the review of a drawing's place. Cost if wrong: buttons.
+
+After the review (2027-01-01):
+
+10. Ruling: the window of the deleted place is the one way to give up a name or a drawing's place there. `comparing` answers null for them, an open comparison gives way to the window, and `choose` answers "over". Walls, routes, zones, notes, devices and analysis settings keep the comparison. Cost if wrong: one more press, and the two names are not seen side by side there.
+11. Ruling: no floor or building leaves the page's project but by `onPlaces`. `withTakenIn` takes no name away; a new floor that is let go, and a new building's first floor that the store no longer has, leave that way; a reading that no longer finds a name learns the deletion. Should the floor shown ever be missing with no other loaded, the one shown before stands in. Cost if wrong: a floor stays on a page until it is reloaded.
+12. Ruling: a new floor or building refused for its name goes again where the deleted one that the page had held that name and nothing left holds it. A rename that was refused is not sent again. Cost if wrong: one Save by hand.
+13. Ruling: on a phone the names on the line of a deleted floor are cut by style, and beside an open side panel "Nothing more can be saved on it. Choose another floor." is to a screen reader alone. Cost if wrong: a few style rules.
 
 ## Tests run
 
@@ -84,9 +91,41 @@ Container; server tests in `workerd`; Chromium. Nothing on Cloudflare.
 - That stopped run left its test servers running. They were stopped by their process ids.
 - Older tests changed: `project-changes.test.ts` (a deletion of a floor is now a known change), `project-save-names.test.ts` and `refusal-reasons.test.mjs` (the line for a deleted floor or building), `take-in.test.mjs` and `save-queue-helpers.ts` (a deleted place leaves by `onPlaces`).
 
+## Review
+
+The separate review by a fresh agent, and CodeRabbit (C1 to C5). Each finding was checked against the code and reproduced by a test that failed before its fix, but for the test findings and the words.
+
+| Finding | Done | Shown by |
+| --- | --- | --- |
+| F1 (high): "Let it go" in an open comparison of a deleted floor's or building's name took the floor off the page, with what was unsaved on it; the page could then fail to load | rulings 10 and 11 | `tests/deleted-places.test.mjs` (the three cases, a reading before any check, the two ways a new floor leaves); browser, an open comparison with a wall on its way |
+| F2: a drawing's place "let go" in a comparison was at once Unsaved again | ruling 10 | unit; browser, in the drag test |
+| F3: "Let it all go" did nothing, without a word, for a new floor in a deleted building | the window is of the record that took the floor; "nothing to let go" and a lost right to edit are said | browser |
+| F4 (tests): the random runs opened no comparison | they do now; a press on a deleted place is counted; after each step no floor or building has left a page but by `onPlaces` or the person's Remove. No further fault of the app was found | with the queue and `itemKinds.js` as before, seed 1 fails: "left the page, and not by onPlaces" (with an earlier check of the run taken out) |
+| F5 (tests): nothing failed without the `madeOnSaved` guard | a unit test | fails with the guard removed |
+| F6: a new floor refused for its name stayed refused after the floor that had it was deleted | ruling 12 | unit, with a deletion of a floor of another name |
+| F7: the focus fell to the page with a row that went | it goes to "Manage", or else a row or a building of the list | browser, at both widths, "Manage" only |
+| F8: the line above the map at 375 with an 80-character name | ruling 13 | browser at both widths, boxes measured |
+| F9: a name typed in a new floor's form did not count as begun | it does, as does a floor's or the building's form there | browser; fails with that line alone removed |
+| C1: a prepared report stayed after one of its floors was deleted | it is dropped, with a line that says to prepare it again | browser, a report of all floors |
+| C2, C3: a single reading of what covers the line; checks not held off | polled; held off | `project-floors.spec.mjs` |
+| C4: the orders test let a wall that was never saved be missing from the list or from the page | both are asked; a saved wall that another deleted stays excused | `project-place-deletion-orders.test.ts` |
+| C5: the README said that the page deletes floors | it does not yet | read |
+
+Changes to the random runs: a choice may replace a value that the comparison showed; "Add it again" is not pressed for what is on a deleted place, as the panel offers none; the deletion runs choose a floor to show more often (weight 7 to 14), as comparisons took steps and the least number of deleted floors kept as shown was no longer met. No least number was lowered.
+
+### Tests run after the fixes
+
+Container, `workerd`, Chromium. Type check: no error. Unit tests: 2,589, of which 2,581 passed and 8 skipped. Build: succeeded.
+
+- Server: `project-place-deletion*`, `project-news-random*`, `project-floors-random`, `project-conflict-random`, `put-back*`, `project-save-names*`, `project-save-news`, `project-save-queue`: 247 tests in 14 files; one failed, as the names' test page did not take `onPlaces`. With that put right, `project-save-names*` and `project-save-access`: 61 passed.
+- Deletion runs, 250 orders of 220 steps, all passed: floors deleted 3,045, buildings 464; refused as not empty 2,335, as the last 525; comparisons opened 730; presses on an item of a deleted place 15; a deletion met by a page that showed the floor 283, by one with unsaved work 622; let go 84.
+- Browser, one run at a time: `project-deleted-floor` 11, `project-floors` 27, `conflict` 17, `project-changes` 25, `project-news-changes` 35, `view-only` 9, `every-control` 1, `unsaved-list` 17, all passed. A first run of `project-news-changes` was cut off by a time limit of 290 s that was too short; its servers were stopped by their process ids and it was run again.
+- The new browser tests against the source from before the fixes: 7 of 11 failed, each of the new checks but F9's, which was tried alone.
+
 ## Not checked
 
 - WebKit (not installed here); a real screen reader; a finger's drag; Cloudflare.
 - The other browser files are left to CI.
 - The focus after "Let it all go" by a browser test.
+- The tests for F1, F2, F3 and C1 in a browser at 375; the focus of a Viewer, who has no "Manage", when a row goes; a report of one floor whose floor is deleted (the code path of a deleted floor shown).
 - Screenshots at 375 of the line above the map, the row and the window were looked at (with a long name the line covers a good part of the map); none at 1280.

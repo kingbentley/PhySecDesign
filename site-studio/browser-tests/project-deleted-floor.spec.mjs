@@ -9,7 +9,7 @@ import { signInServers } from "./playwright.config.mjs";
 import { buildings, setUpSecondServer, showBuildings, stayLocal, untilClosed } from "./project-test-helpers.mjs";
 import { expectSharedClasses } from "./shared-classes.mjs";
 import { completeSetupThroughApi } from "./two-step-helpers.mjs";
-import { answered, changesOf, expectAccessible, open, openedBy, sentBy, status, walls } from "./wall-helpers.mjs";
+import { CHANGE_PATH, answered, changesOf, expectAccessible, open, openedBy, sentBy, status, walls, withoutChecks } from "./wall-helpers.mjs";
 import { centreOf, clearMap, clickMap, inspector, mapStill, pressIn, pressTool, sidebar } from "./workspace-helpers.mjs";
 
 test.describe.configure({ timeout: 120_000 });
@@ -66,9 +66,13 @@ for (const width of [1280, 375]) {
     const of = await threeFloors(page, playwright, testInfo, `goes${width}`);
     await choose(page, "Loft");
     // Nothing of the floor shown is disturbed.
-    await of.remove("Cellar");
     await showBuildings(page);
+    // The focus is in the row of the floor that goes (E06-REQ-42).
+    await floorRow(page, "Cellar").focus();
+    await expect(floorRow(page, "Cellar")).toBeFocused();
+    await of.remove("Cellar");
     await expect(floorRow(page, "Cellar")).toHaveCount(0, SOON);
+    await expect(buildings(page).getByRole("button", { name: "Manage" })).toBeFocused();
     await expect(floorRow(page, "Loft")).toHaveAttribute("aria-current", "page");
     await expect(floorLine(page)).toHaveText("");
 
@@ -199,5 +203,156 @@ test("A drawing dragged by its handle as its floor is deleted stays where it is 
   await expect(status(page)).toHaveText(/^(Conflict|Unsaved) 1$/, SOON);
   await expect(sidebar(page).locator(".plan-row .save-reason")).toHaveText("not saved: its floor was deleted.");
   expect(await sentBy(page, changes)).toBeLessThanOrEqual(sent + 1);
+  // The drawing's place is given up in the floor's window, and not in a comparison: let go there, it would be Unsaved again.
+  await page.locator(".save-status").click();
+  await page.locator(".save-list").getByRole("button", { name: /Loft/ }).first().click();
+  const window_ = panel(page, "Loft");
+  await window_.getByRole("button", { name: "Let it all go" }).click();
+  await expect(window_).toHaveCount(0);
+  await expect(page.locator(".toast")).toContainText("Loft was let go.");
+  await expect(status(page)).toHaveText("Saved");
   await of.other.dispose();
 });
+
+test("A comparison of a floor's name that is open as its floor is deleted gives way to the floor's window, which lists the wall on it too (E06-REQ-43, 44; INV-3)", async ({ page, playwright }, testInfo) => {
+  await sized(page, 1280);
+  const of = await threeFloors(page, playwright, testInfo, "compare");
+  await choose(page, "Loft");
+  const checks = await withoutChecks(page);
+  // The wall's save is held, so that it is not saved as the floor is deleted.
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  const isHeld = [];
+  await page.route(at(CHANGE_PATH), untilClosed(page, async (route) => {
+    if (route.request().postDataJSON().changes[0].item === "obstruction") { isHeld.push(true); await held; }
+    await route.continue().catch(() => {});
+  }));
+  await of.other.send((now) => ({ action: "rename", item: "floor", id: of.ids.Loft, version: now.floors.find((floor) => floor.id === of.ids.Loft).version, name: "Their loft" }));
+  await buildings(page).getByRole("button", { name: "Manage" }).click();
+  await buildings(page).getByRole("button", { name: "Rename floor Loft" }).click();
+  await buildings(page).getByLabel("Floor name").fill("Attic");
+  await buildings(page).getByRole("button", { name: "Save" }).click();
+  await expect(status(page)).toHaveText("Conflict 1", SOON);
+  await clearMap(page);
+  await pressTool(page, "Wall");
+  await clickMap(page, [0.3, 0.4], [0.6, 0.45]);
+  await pressIn(inspector(page), "Save wall");
+  await expect.poll(() => isHeld.length).toBe(1);
+  await buildings(page).getByRole("button", { name: "Compare" }).click();
+  const comparison = page.getByRole("dialog", { name: "Compare: Attic" });
+  await expect(comparison).toBeVisible();
+  await of.remove("Loft");
+  await checks();
+  await expect(panel(page, "Attic")).toBeVisible(SOON);
+  await expect(comparison).toHaveCount(0);
+  release();
+  await expect(panel(page, "Attic").getByRole("listitem")).toHaveCount(2);
+  await expect(panel(page, "Attic")).toContainText("not saved: its floor was deleted.");
+  await panel(page, "Attic").getByRole("button", { name: "Close", exact: true }).click();
+  await expect(walls(page)).toHaveCount(1);
+  await expect(floorRow(page, "Attic")).toHaveAttribute("aria-current", "page");
+  // The focus is not left on the page's body.
+  expect(await page.evaluate(() => document.activeElement === document.body)).toBe(false);
+  // Pressed again, "Compare" opens the window too.
+  await buildings(page).getByRole("button", { name: "Compare" }).click();
+  await expect(panel(page, "Attic")).toBeVisible();
+  await of.other.dispose();
+});
+
+test("A new floor in a deleted building: its line opens the building's window, which waits for a name typed there and then lets all go (E06-REQ-46)", async ({ page, playwright }, testInfo) => {
+  await sized(page, 1280);
+  const of = await threeFloors(page, playwright, testInfo, "newfloor");
+  const [building, ground] = [crypto.randomUUID(), crypto.randomUUID()];
+  await of.other.send({ action: "add", item: "building", id: building, name: "Annexe", floor: { id: ground, name: "Annexe ground" } });
+  await expect(floorRow(page, "Annexe ground")).toBeVisible(SOON);
+  // The new floor's addition is held until the building is gone.
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  await page.route(at(CHANGE_PATH), untilClosed(page, async (route) => { await held; await route.continue().catch(() => {}); }));
+  await buildings(page).getByRole("button", { name: "Manage" }).click();
+  const group = buildings(page).locator(".floor-building-group").filter({ has: page.getByTitle("Annexe", { exact: true }) });
+  await group.getByRole("button", { name: "Add floor" }).click();
+  await group.getByRole("textbox").fill("Shed");
+  await group.getByRole("button", { name: "Add" }).click();
+  await group.getByRole("button", { name: "Add floor" }).click();
+  await group.getByRole("textbox").fill("Store");
+  await of.other.send(
+    (now) => ({ action: "delete", item: "floor", id: ground, version: now.floors.find((floor) => floor.id === ground).version }),
+    (now) => ({ action: "delete", item: "building", id: building, version: now.buildings.find((one) => one.id === building).version }),
+  );
+  await expect(group.locator(".floor-deleted-line").first()).toHaveText(/^Deleted by /, SOON);
+  release();
+  await expect(status(page)).toHaveText("Unsaved 1", SOON);
+  await group.getByRole("button", { name: "1 item not saved in Shed" }).click();
+  const window_ = panel(page, "Annexe");
+  await expect(window_.getByRole("listitem")).toHaveText(/Shed.*not saved: its building was deleted\./);
+  // The name typed in the form is begun work.
+  await window_.getByRole("button", { name: "Let it all go" }).click();
+  await expect(window_.locator("p.save-reason")).toContainText("Finish or cancel what you are doing there");
+  await expect(group.getByRole("textbox", { includeHidden: true })).toHaveValue("Store");
+  await window_.getByRole("button", { name: "Close", exact: true }).click();
+  await group.getByRole("button", { name: "Cancel" }).click();
+  await group.getByRole("button", { name: "1 item not saved in Shed" }).click();
+  await window_.getByRole("button", { name: "Let it all go" }).click();
+  await expect(window_).toHaveCount(0);
+  await expect(page.locator(".toast")).toContainText("Annexe was let go.");
+  await expect(floorRow(page, "Shed")).toHaveCount(0);
+  await expect(status(page)).toHaveText("Saved");
+  await of.other.dispose();
+});
+
+test("A prepared report of all floors is not offered once one of its floors is deleted (E06-REQ-45)", async ({ page, playwright }, testInfo) => {
+  await sized(page, 1280);
+  const of = await threeFloors(page, playwright, testInfo, "report");
+  await page.locator(".app-header").getByRole("button", { name: "Export", exact: true }).click();
+  const window_ = page.getByRole("dialog", { name: "Export design" });
+  await window_.getByLabel("Floors").selectOption("project");
+  await window_.getByRole("button", { name: "Preview PDF" }).click();
+  await expect(window_.getByRole("button", { name: "Download PDF" })).toBeVisible({ timeout: 60_000 });
+  await of.remove("Cellar");
+  await expect(window_.getByRole("alert")).toHaveText("A floor in the prepared report was deleted. Prepare the report again.", SOON);
+  await expect(window_.getByRole("button", { name: "Download PDF" })).toHaveCount(0);
+  await expect(window_.getByRole("button", { name: "Preview PDF" })).toBeVisible();
+  await of.other.dispose();
+});
+
+for (const width of [1280, 375]) {
+  test(`${width} wide: the line on a deleted floor with a long name keeps its button and the map's in reach beside either side panel (E06-REQ-43)`, async ({ page, playwright }, testInfo) => {
+    await sized(page, width);
+    const of = await threeFloors(page, playwright, testInfo, `long${width}`);
+    const name = "Level 12 north wing with the archive, the plant room and the visitors' centre 01";
+    expect(name).toHaveLength(80);
+    await of.other.send((now) => ({ action: "rename", item: "floor", id: of.ids.Loft, version: now.floors.find((floor) => floor.id === of.ids.Loft).version, name }));
+    await showBuildings(page);
+    await expect(floorRow(page, name)).toBeVisible(SOON);
+    await choose(page, name);
+    await clearMap(page);
+    await pressTool(page, "Wall");
+    await clickMap(page, [0.3, 0.6], [0.6, 0.65]);
+    await of.remove("Loft");
+    await expect(floorLine(page)).toContainText("was deleted by", SOON);
+    await pressIn(inspector(page), "Save wall");
+    // The whole of it is there for a screen reader, cut or not.
+    await expect(floorLine(page)).toContainText(`${name} was deleted by`);
+    await expect(floorLine(page)).toContainText("Nothing more can be saved on it. Choose another floor.");
+    await expect(floorLine(page).getByRole("button")).toHaveText("1 item not saved", SOON);
+    /** Whether the control is whole on the screen and on top there. */
+    const isInReach = (locator) => locator.evaluate((element) => {
+      const box = element.getBoundingClientRect();
+      const whole = box.left >= 0 && box.top >= 0 && box.right <= window.innerWidth && box.bottom <= window.innerHeight;
+      return whole && element.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2));
+    });
+    for (const side of [null, "Properties", "Project & layers"]) {
+      if (width >= 800 && side) continue;
+      if (width < 800) for (const pressed of await page.locator(".compact-panels").locator('[aria-expanded="true"], [aria-pressed="true"]').all()) await pressed.click();
+      if (side) await page.locator(".compact-panels").getByRole("button", { name: side }).click();
+      await expect.poll(() => isInReach(floorLine(page).getByRole("button")), { message: `the line's button, ${side}` }).toBe(true);
+      await page.screenshot({ path: testInfo.outputPath(`line-${width}-${side?.replace(/\W/g, "") ?? "map"}.png`) });
+      // A side panel lies over the map's right side, where "Fit plan" is: only the project panel leaves it.
+      if (side !== "Properties") await expect.poll(() => isInReach(page.getByRole("button", { name: "Fit plan" })), { message: `Fit plan, ${side}` }).toBe(true);
+      const box = await floorLine(page).locator("p").boundingBox();
+      expect(box.height, `the line's height, ${side}`).toBeLessThan(width < 800 ? 220 : 80);
+    }
+    await of.other.dispose();
+  });
+}

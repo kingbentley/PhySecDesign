@@ -503,8 +503,12 @@ export function withTakenIn(project, items) {
   }, project);
 }
 
-/** The same for the name of a building or a floor, which goes from the page when there is no `object`. */
+/**
+ * The same for the name of a building or a floor. With no `object` nothing goes: a building or a floor leaves a shared
+ * project's page only as the queue says that it was deleted (saveQueue.js, `onPlaces`), with what is on it judged.
+ */
 function withNameTaken(project, item, id, object, before) {
+  if (before && !object) return project;
   const list = `${item}s`;
   if (!before) {
     if (!object || project[list].some(one => one.id === id)) return project;
@@ -514,7 +518,7 @@ function withNameTaken(project, item, id, object, before) {
     return { ...project, [list]: [...project[list], added] };
   }
   const isBefore = one => one.id === id && nameOf(id, one.name, item === 'floor' ? one.buildingId : undefined) === before;
-  return { ...project, [list]: project[list].flatMap(one => (isBefore(one) ? (object ? [{ ...one, name: object.name }] : []) : [one])) };
+  return { ...project, [list]: project[list].map(one => (isBefore(one) ? { ...one, name: object.name } : one)) };
 }
 
 /**

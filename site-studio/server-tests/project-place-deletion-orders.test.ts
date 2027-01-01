@@ -168,8 +168,8 @@ async function run(room: ProjectRoom, state: DurableObjectState, projectId: stri
     // A wall that this person added, did not take away and the store lacks is not lost: it is listed and on the page.
     for (const [id, made] of walls) {
       if (pages[made.who] !== one || made.isTakenAway || items.has(id)) continue;
-      const deletedByOther = !listed.has(id) && !onPage.some((wall) => wall.id === id);
-      expect(deletedByOther && !wasSaved(id), `${said}: ${one.who} lost a wall`).toBe(false);
+      // One that the store never had is the person's alone: listed and on the page. One that was saved, another deleted.
+      if (!wasSaved(id)) expect([listed.has(id), onPage.some((wall) => wall.id === id)], `${said}: ${one.who} lost a wall`).toEqual([true, true]);
     }
     for (const floor of one.project().floors as Obj[]) {
       if (storeFloors.has(floor.id)) continue;

@@ -44,7 +44,9 @@ export const SHARED_PROJECT_MESSAGES = {
   // did it, 'you', or 'someone else'.
   deletedBy: who => `Deleted by ${who}`,
   deletedByYou: kind => `You deleted this ${kind}. Choose another floor.`,
-  deletedShown: (name, who) => `${name} was deleted by ${who}. Nothing more can be saved on it. Choose another floor.`,
+  // The floor shown was deleted: "‹floor› was deleted by ‹name›. Nothing more…", in parts, as a phone cuts the two names
+  // and leaves the last part to a screen reader where a side panel lies over the map.
+  deletedShown: { by: ' was deleted by ', more: '. Nothing more can be saved on it. Choose another floor.' },
   wasDeleted: (name, who) => `${name} was deleted by ${who}.`,
   deletedUnsaved: (name, who, count) => `${name} was deleted by ${who}. ${count === 1 ? '1 item on it is' : `${count} items on it are`} not saved.`,
   deletedTitle: name => `${name} was deleted`,
@@ -53,7 +55,10 @@ export const SHARED_PROJECT_MESSAGES = {
   copyAll: 'Copy all',
   letAllGo: 'Let it all go',
   close: 'Close',
+  reportOutdated: 'A floor in the prepared report was deleted. Prepare the report again.',
   letGoDone: name => `${name} was let go.`,
+  letGoOver: 'There is nothing here to let go any more. Close this window.',
+  letGoViewer: 'You can no longer change this project, so nothing was let go.',
   letGoBusy: 'Finish or cancel what you are doing there, and wait for what is being saved, then let it all go.',
   notEveryFloor: 'Not every floor can be loaded at the moment, so this is not shown.',
   notExported: 'Nothing was exported: not every floor can be loaded at the moment.',

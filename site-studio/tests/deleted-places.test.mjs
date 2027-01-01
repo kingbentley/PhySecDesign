@@ -349,3 +349,128 @@ describe('a deleted floor is no part of the project (E06-REQ-45, 49; INV-1)', ()
     assert.deepEqual(mayHold('floor', OTHER), []);
   });
 });
+
+/** The deletion of a floor or a building is given up in its window alone: a press in a comparison that was drawn does nothing. */
+async function letGoInComparison(made, of) {
+  const shown = made.queue.comparing(of);
+  const answer = made.queue.choose(of, shown ?? {}, { isLetGo: true });
+  await settle();
+  return { shown, answer };
+}
+
+/** What a reading of the project finds: these buildings and floors, and nothing on any floor. */
+const found = (buildings, floors = []) => async () => ({ kind: 'found', project: { role: 'editor', serverTime: '2026-12-24T12:00:02.000Z', buildings, floors, items: [], floorsRead: new Set() } });
+
+describe('a name or a drawing’s place on a deleted floor is not given up in a comparison (E06-REQ-43, 44; INV-3)', () => {
+  const offered = { shown: null, answer: { refused: 'over' } };
+
+  test('a floor’s name: the refused wall beside it stays listed, and the floor on the page', async () => {
+    const made = page();
+    const wall = barrier();
+    await made.edit(addWall(OTHER, wall));
+    await made.edit(project => withName(project, 'floor', OTHER, 'Attic'));
+    await made.news(deletion(['floor', OTHER]));
+    await made.answer(notFound('changes.0.floorId'));
+    await made.answer(notFound('changes.0.id'));
+    assert.equal(made.row('floor', OTHER).state, CONFLICT);
+    assert.deepEqual(await letGoInComparison(made, { item: 'floor', id: OTHER }), offered);
+    assert.deepEqual([made.has(OTHER), made.row('obstruction', wall.id).reasons, made.row('floor', OTHER).state], [true, [REASONS.floorDeleted], CONFLICT]);
+  });
+
+  test('the name of the only loaded floor: the floor stays on the page', async () => {
+    const made = page({ read: [SHOWN] });
+    await made.edit(project => withName(project, 'floor', SHOWN, 'Lobby'));
+    await made.news(deletion(['floor', SHOWN]));
+    await made.answer(notFound('changes.0.id'));
+    assert.deepEqual(await letGoInComparison(made, { item: 'floor', id: SHOWN }), offered);
+    assert.equal(made.has(SHOWN), true);
+  });
+
+  test('a building’s name, with a new floor in it that is not saved: both stay', async () => {
+    const made = page();
+    const id = uuid();
+    await made.edit(project => withName(project, 'building', ANNEXE, 'Barn'));
+    await made.edit(project => withAdded(project, { item: 'floor', id, buildingId: ANNEXE, floorId: id, name: 'Cellar' }, createBlankPlan()));
+    await made.news(deletion(['floor', OTHER], ['building', ANNEXE]));
+    await made.answer(notFound('changes.0.id'));
+    assert.deepEqual(await letGoInComparison(made, { item: 'building', id: ANNEXE }), offered);
+    assert.deepEqual([made.has(ANNEXE), made.has(id), made.row('floor', id).reasons], [true, true, [REASONS.buildingDeleted]]);
+  });
+
+  test('a drawing’s place moved after the deletion is not said to be let go', async () => {
+    const made = page({ items: [placement(SHOWN)] });
+    await made.news(deletion(['placement', SHOWN], ['floor', SHOWN]));
+    await made.edit(project => ({ ...project, floors: project.floors.map(one => (one.id === SHOWN ? { ...one, plan: { ...one.plan, rotation: 40 } } : one)) }));
+    assert.deepEqual([made.row('placement', SHOWN).state, made.sent.length], [CONFLICT, 0]);
+    assert.deepEqual(await letGoInComparison(made, { item: 'placement', id: SHOWN }), offered);
+    // The window of the floor gives it up, and for good.
+    assert.deepEqual(made.queue.letGo({ item: 'floor', id: SHOWN }), { isDone: true });
+    await settle();
+    assert.deepEqual([made.rows.size, made.floor(SHOWN).plan.rotation], [0, 40]);
+  });
+
+  test('a rename found by a reading before any check: the deletion is learned from it', async () => {
+    const made = page({ look: found([{ id: ANNEXE, version: 1, name: text('Annexe') }]) });
+    await made.edit(project => withName(project, 'floor', OTHER, 'Attic'));
+    await made.answer(NO_ANSWER);
+    made.tries.shift()();
+    await settle();
+    // An answer that does not say whether the rename was made: the project is read.
+    await made.answer({ status: 409, body: refusalBody('operation_reused') });
+    assert.deepEqual(await letGoInComparison(made, { item: 'floor', id: OTHER }), offered);
+    assert.deepEqual([made.has(OTHER), made.places.map(({ id }) => id), made.row('floor', OTHER).state], [true, [OTHER], CONFLICT]);
+  });
+});
+
+describe('a floor leaves the page by `onPlaces` alone', () => {
+  test('a new floor that is let go with its deleted building', async () => {
+    const made = page();
+    const id = uuid();
+    await made.edit(addWall(SHOWN));
+    await made.edit(project => withAdded(project, { item: 'floor', id, buildingId: ANNEXE, floorId: id, name: 'Cellar' }, createBlankPlan()));
+    await made.news(deletion(['floor', OTHER], ['building', ANNEXE]));
+    made.queue.letGo({ item: 'building', id: ANNEXE });
+    await settle();
+    assert.deepEqual([made.has(id), made.removed.some(one => one.id === id)], [false, true]);
+  });
+
+  test('the first floor of a new building that a reading no longer finds, its addition having had no answer', async () => {
+    const [building, floor] = [uuid(), uuid()];
+    const made = page({ look: found([{ id: building, version: 1, name: text('Barn') }]) });
+    await made.edit(project => withAdded(project, { item: 'building', id: building, floorId: floor, name: 'Barn' }, createBlankPlan()));
+    await made.answer(NO_ANSWER);
+    made.tries.shift()();
+    await settle();
+    await made.answer({ status: 409, body: refusalBody('item_exists', { field: 'changes.0.id' }) });
+    assert.deepEqual([made.has(floor), made.has(building), made.removed.map(one => one.id)], [false, true, [floor]]);
+  });
+});
+
+test('a refusal says nothing of a deletion where the store did not have the floor as the request was made (ruling 7)', async () => {
+  const made = page();
+  const id = uuid();
+  await made.edit(project => withAdded(project, { item: 'floor', id, buildingId: BUILDING, floorId: id, name: 'Cellar' }, createBlankPlan()));
+  await made.answer(NO_ANSWER);
+  const wall = barrier();
+  await made.edit(addWall(id, wall));
+  assert.equal(made.sent.length, 2);
+  // A check tells that the floor is saved, and then the answer comes that the store gave before it had it.
+  await made.news([{ at: '2026-12-24T12:00:01.000Z', by: BOB, changed: { buildings: [], floors: [{ id, version: 1, buildingId: BUILDING, name: text('Cellar') }], items: [] }, deleted: [] }]);
+  await made.answer(notFound('changes.0.floorId'));
+  assert.deepEqual([made.places, made.has(id), made.row('obstruction', wall.id).reasons], [[], true, [REASONS.refused]]);
+});
+
+describe('a new floor refused for its name goes again once the floor that had it is deleted (E06-REQ-49)', () => {
+  const taken = { status: 409, body: refusalBody('item_name_taken', { field: 'changes.0.name' }) };
+
+  for (const [what, name, sends] of [['that had the name', 'Loft', 2], ['that had another name', 'Garage', 1]]) {
+    test(`the deletion of a floor ${what}`, async () => {
+      const made = page();
+      const id = uuid();
+      await made.edit(project => withAdded(project, { item: 'floor', id, buildingId: ANNEXE, floorId: id, name }, createBlankPlan()));
+      await made.answer(taken);
+      await made.news(deletion(['floor', OTHER]));
+      assert.deepEqual([made.has(OTHER), made.sent.length], [false, sends]);
+    });
+  }
+});
