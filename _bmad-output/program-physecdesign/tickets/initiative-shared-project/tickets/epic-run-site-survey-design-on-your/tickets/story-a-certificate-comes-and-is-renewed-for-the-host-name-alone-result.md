@@ -64,6 +64,18 @@ Claude, accepted on the product owner's instruction; `decisions.md`, D-2, 16 to 
 
 ## What stays unproven (D-2, 9)
 
+Update, the public test (on 2027-01-01, on commit 8189119, a rented Linux server (x64, Ubuntu 24.04) with a public host name, set up by the product owner; read by the orchestrator from the output the product owner sent):
+
+| Seen | Result |
+| --- | --- |
+| With `SITE_HOST` alone set, `docker compose up -d` builds both images and starts them; both are healthy | Pass |
+| Let's Encrypt checks the server from outside (TLS-ALPN-01, from seven addresses) and gives a certificate about five seconds after the start, valid for 90 days | Pass |
+| The product owner's browser opens the site without a warning; set-up and sign-in work | Pass, as reported |
+| `docker compose down`, then new containers: the same serial, both healthy, and sign-in works | Pass |
+| Visitors from the internet are in the log at their own addresses; their guesses at secret files got 404 | Pass |
+
+Of the list below there remain its limits, a router or firewall in between, and the renewal at its real time. Let's Encrypt's renewal information was read, and named about 2027-03-01.
+
 Let's Encrypt's own service, its limits and its renewal information; validation from outside; DNS; a router or firewall in between; the renewal of a 90-day certificate at its real time; a browser's trust in the public root. Version 6 story 9.1's walk on a real server is the place (`deferred-work.md`).
 
 ## Limits

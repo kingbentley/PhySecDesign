@@ -98,7 +98,7 @@ Made against the result files and the review of the whole story; not by a separa
 
 **Left open:**
 
-- Certificates by themselves with a public authority are unproven, and pull request 63 waits for that test. `deferred-work.md`, "story 2.21, part 3", has what it needs and its owner.
+- The renewal of a public certificate at its real time is unproven. The rest of the public test was done on 2027-01-01, before the merge: `deferred-work.md`, "story 2.21, part 3", has what was seen, and story 9.1 owns what is left.
 - The last fixes, `8d24a2b` and `a2a857f`, were read by no fresh agent: the review of the whole story and CodeRabbit both stopped at `4964036`. They touch the line about `installation.json`, which kept certificates are set aside, and what two pages say of a change whose outcome is not known. The second review of the whole story, after this file, read `418dca7`, which holds them.
 - The rest is in `deferred-work.md` and `accepted-limits.md`, with an owner where a later story takes it up.
 

@@ -131,7 +131,7 @@ Read this first:
 
 - **It is installed from the source files.** No ready-made image is published. Your server builds the images itself.
 - **It is not yet a supported way to run the product.** Use it to try the product. The product is still for testing.
-- A certificate that is obtained by itself was tested only with a private certificate authority, never with Let's Encrypt.
+- A certificate from Let's Encrypt was obtained and kept in one test on a public server. Its renewal was tested only with a private certificate authority.
 - There is no way back in yet if the only administrator is locked out, and no backup feature.
 
 Words used below: a **container** is a program that Docker runs, apart from the rest of the server. An **image** is what a container is made from. A **volume** is where Docker keeps data that must stay.

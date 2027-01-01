@@ -66,9 +66,9 @@ The design workspace is the proof of concept. It is reachable by everyone who ca
 Not walked:
 
 - The build itself as `docker compose up -d` runs it. The walk's images were built beforehand from a ready-made application, as the walking machine could not reach npm; `docker compose up -d --build` for a newer version was not run as written.
-- **Let's Encrypt.** No public certificate authority was asked. Automatic certificates were tested only with a private authority, by an automated check (`npm run smoke:selfhost-certificates`), and the lines of chapter 2 for your own authority were not followed by hand.
+- **Renewal from Let's Encrypt.** On 1 January 2027 a public server got a certificate from Let's Encrypt and kept it in new containers, but no renewal was seen. Renewal was tested only with a private authority, by an automated check (`npm run smoke:selfhost-certificates`), and the lines of chapter 2 for your own authority were not followed by hand.
 - `sudo` as a person other than the system's administrator, and `nano` (the walk edited the files with other tools).
-- A real mail server on a private network (the automated check uses a stand-in), and a server reached from the internet. IPv6 and arm64 hardware were not walked; the automated checks ran on both on 1 January 2027.
+- A real mail server on a private network (the automated check uses a stand-in). IPv6 and arm64 hardware were not walked; the automated checks ran on both on 1 January 2027.
 - There is no way back in for a locked-out only administrator, and no backup feature.
 
 **Email: no real service or mail server was used.** Resend was walked against a local stand-in that accepts every message. Postmark uses the same form and was not sent through. For a mail server, the form, its checks, and the messages for a server that is not reached, is not a mail server or has no secure connection were seen. No mail server accepted a message. The other messages come from `src/admin/settingsClient.js`.

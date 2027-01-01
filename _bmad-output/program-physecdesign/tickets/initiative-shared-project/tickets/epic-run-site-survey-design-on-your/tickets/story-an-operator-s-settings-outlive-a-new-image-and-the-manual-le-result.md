@@ -98,7 +98,7 @@ Not walked by the orchestrator: automatic certificates (shown by `smoke:selfhost
 
 ## Not verified
 
-Update (2027-01-01): in run 53083319543 on GitHub, 2027-01-01, on 49ca57e, all three groups passed on x64 (594 s) and on a real arm64 machine, with images built from source by the Compose file, and the certificates check passed on x64 (378 s); each job took 6 to 10 minutes. Of the list below there remain Let's Encrypt, a real mail server, and an IPv6 mail server.
+Update (2027-01-01): in run 53083319543 on GitHub, 2027-01-01, on 49ca57e, all three groups passed on x64 (594 s) and on a real arm64 machine, with images built from source by the Compose file, and the certificates check passed on x64 (378 s); each job took 6 to 10 minutes. Let's Encrypt was used on a public server the same day (the result file of the part about automatic certificates). Of the list below there remain a real mail server and an IPv6 mail server.
 
 The CI job and its time. A real arm64 machine, and arm64 for the `settings` group. IPv6. A build of the images by `docker compose up` itself (npm cannot be reached inside Docker here). Let's Encrypt. A real mail server.
 
@@ -139,7 +139,7 @@ A fresh agent reviewed the whole of story 2.21 on 2027-01-01 (4964036 and the wa
 | One image with the pinned runtime, the same bundle and the configuration | Met (the web server is a second image, D-7) |
 | x64 and arm64 on glibc, starts on both | Met: on x64 and on a real arm64 machine (run 53083319543 on GitHub, 2027-01-01, on 49ca57e) |
 | A Compose file starts the application and a web server with HTTPS | Met |
-| With only a host name set, the sign-in page over HTTPS | Met with a stated deviation: shown with a private authority, Let's Encrypt never asked |
+| With only a host name set, the sign-in page over HTTPS | Met: with a private authority in the checks, and with Let's Encrypt on a public server on 2027-01-01 |
 | A certificate obtained and renewed by itself, shown | Met with the same deviation |
 | The operator's own files, shown | Met |
 | First set-up with the printed code | Met |
