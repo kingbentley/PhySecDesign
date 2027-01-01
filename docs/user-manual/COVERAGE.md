@@ -30,7 +30,7 @@ Every story marked `done` in `sprint-status.yaml` at that commit. Since 2026-12-
 | 1.20 Theme tokens | Nothing to do: it changes how the program is built | None needed |
 | 1.21 Shared classes and components | Nothing to do: it changes how the program is built | None needed |
 
-Story 1.19 was finished after that commit, on 23 December 2026. No chapter gives its steps yet: they are in `site-studio/README.md`, under "Access tokens". Stories 2.1, 2.2 and 12.1 were also finished later. What stories 2.1 and 2.2 changed for a reader is in chapters 1 and 5 to 10 (see "Corrected after the walk" below). Story 12.2 (common passwords are refused) was finished on 27 December 2026: chapters 1, 2, 3 and 6 tell of it (see "Corrected after the walk" below). Story 2.3 (unsaved edits are kept) followed: see chapters 6, 7 and 9. The rest of Epic 2 and Epics 3 to 11 are not built. Some of what they bring is listed in "Coming later" in chapter 10.
+Story 1.19 was finished after that commit, on 23 December 2026. No chapter gives its steps yet: they are in `site-studio/README.md`, under "Access tokens". Stories 2.1, 2.2 and 12.1 were also finished later. What stories 2.1 and 2.2 changed for a reader is in chapters 1 and 5 to 10 (see "Corrected after the walk" below). Story 12.2 (common passwords are refused) was finished on 27 December 2026: chapters 1, 2, 3 and 6 tell of it (see "Corrected after the walk" below). Story 2.3 (unsaved edits are kept) followed: see chapters 6, 7 and 9. Story 2.5 (conflicts are compared and chosen) is in chapters 6, 7, 9 and 10. The rest of Epic 2 and Epics 3 to 11 are not built. Some of what they bring is listed in "Coming later" in chapter 10.
 
 ## Screens
 
@@ -71,6 +71,8 @@ On 31 December 2026 chapters 1, 5, 6, 7 and 9 were changed for story 2.4 (seeing
 On 29 December 2026 chapters 6, 7 and 9 were changed, from the source and the story's records, for story 2.3 (unsaved edits on leaving, without a connection, when access changes and when another account signs in; names of buildings and floors; kept edits) and for the two-step offer's **Try again**. None of it was walked through in a browser, and no new pictures were taken.
 
 On 27 December 2026 chapters 1, 2, 3 and 6 were changed, from the source and the browser tests, for the refusal of a password that is easy to guess, and the picture of the set-up page (`setup.png`) was taken again on a fresh local installation.
+
+On 1 January 2027 chapters 6, 7, 9 and 10 were changed for story 2.5 (a clash reads **Conflict**, is compared and chosen; **Put back** makes conflicts). The sentences and quoted texts were checked against the source and the story's tests. None of it was walked through by hand, and no new pictures were taken.
 
 **Also not verified:**
 

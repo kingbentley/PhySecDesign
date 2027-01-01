@@ -44,8 +44,8 @@ The project's name is not shown on a phone or in a narrow window. Select **Overv
 
 There is no Save button for the design. A change is saved when you make it: when you let go of something you dragged, select a button or a choice, or finish a drawing or a note with its own button. A value that you type is taken when you leave the field, press Enter (in a text of several lines, Enter only starts a new line), or, if the value is valid, stop typing for two seconds. If the value is not valid when you leave the field, the field goes back to its earlier value, or changes a number to the nearest one allowed. A few camera and capacity numbers that would change another value too wait until you leave the field. A building's or floor's name is saved by its **Add** or **Save** button, and a survey note by **Save survey note**.
 
-- The top of the page says **Saved**, **Saving** or **Unsaved**, with the number of items.
-- **Saved** means that your installation has the change. **Saving** means that it is on its way or waits its turn. **Unsaved** means that it is not saved, or that the installation has not confirmed it.
+- The top of the page says **Saved**, **Saving**, **Unsaved** or **Conflict**, with the number of items. Where items stand differently, it says **Conflict** before **Unsaved**, and **Unsaved** before **Saving**, and counts only those.
+- **Saved** means that your installation has the change. **Saving** means that it is on its way or waits its turn. **Unsaved** means that it is not saved, or that the installation has not confirmed it. **Conflict** means that someone else changed or deleted the item, so that your edit of it is not sent: you choose what to keep. See [When you both changed the same item](#when-you-both-changed-the-same-item).
 - Floor drawings are not saved: only where each one lies. After you reload the page, import each drawing again.
 - What you only look at is not saved: the floor shown, the map, the layers you hide, a measurement, and a Google Maps key.
 - **Undo**, saved versions, sharing for review and opening a project file are not available yet.
@@ -54,7 +54,7 @@ There is no Save button for the design. A change is saved when you make it: when
 
 Select the status at the top of the page. The list **Not saved yet** names each item, with its building and floor and the reason. Select an item to go to it.
 
-To keep the values somewhere else, select **Copy** beside an item marked **Unsaved**, or **Copy all** when there are two or more. The copied text has the item's name, place, reason and the values that are not saved, and you see "Copied." If the browser does not allow copying, you see "Copying is not allowed here. This is the text as it was when you pressed Copy: select it and copy it." That text does not follow later changes.
+To keep the values somewhere else, select **Copy** beside an item marked **Unsaved** or **Conflict**, or **Copy all** when there are two or more. An item marked **Conflict** also has **Compare**. The copied text has the item's name, place, reason and the values that are not saved, and you see "Copied." If the browser does not allow copying, you see "Copying is not allowed here. This is the text as it was when you pressed Copy: select it and copy it." That text does not follow later changes.
 
 ### Without a connection
 
@@ -77,7 +77,7 @@ If your account was deactivated, the window "Your session has ended" lists your 
 
 ### Before you leave the page
 
-If you close the page, reload it or go to another address while something is **Saving** or **Unsaved**, or while you have something unfinished, the browser asks whether you want to leave. Unfinished means a shape, a path or an area you are drawing, an alignment you are making, a changed survey note, or a name typed for a building or floor.
+If you close the page, reload it or go to another address while something is **Saving**, **Unsaved** or in **Conflict**, or while you have something unfinished, the browser asks whether you want to leave. Unfinished means a shape, a path or an area you are drawing, an alignment you are making, a changed survey note, or a name typed for a building or floor.
 
 **What is not kept:** if you leave anyway, or the browser closes or crashes, everything that is not saved is lost, along with what you had not finished. Do not rely on the question on a phone or tablet: an iPhone or iPad does not ask it.
 
@@ -111,7 +111,36 @@ When your role changes, a line already on the page stays as it is. The next chan
 
 ### When you both changed the same item
 
-If someone else changes or deletes an item while you have an edit of it that is not saved, nothing is merged and nothing of theirs is written over, even where you changed different things, such as its name and its position. Your value stays on your page, marked **Unsaved**, theirs stays in the project, and the list of what is not saved says "not saved: *name* changed this. Reload the page to see the latest. Reloading loses your edit." or "not saved: *name* deleted this." It says "someone else" for a moment, until the page has heard who it was, and to a Viewer it goes on saying so. **Copy** your values first, then reload. If they saved just what you have, your edit counts as saved.
+If someone else changes or deletes an item while you have an edit of it that is not saved, the item reads **Conflict**. Nothing is merged and nothing of theirs is written over, even where you changed different things, such as its name and its position. Your value stays on your page, theirs stays in the project, and the list of what is not saved says "not saved: *name* changed this." or "not saved: *name* deleted this." It says "someone else" for a moment, until the page has heard who it was. The same happens to an edit made without a connection, once the connection is back, and to a kept edit that you put back: see [Edits kept in this browser](06-signing-in-and-your-account.md#edits-kept-in-this-browser). Edits of different items never clash. If they saved just what you have, your edit counts as saved.
+
+#### Compare and choose
+
+Select **Compare** in that list, under the heading of the item on the right, beside the name of a building or a floor (its pencil does the same), or beside the retention or a device in the **Capacity** window. The window **Compare:** with the item's name shows who last changed the item and when, and each value that you changed, **Saved** beside **Yours**. Where the page does not know who it was, it says "This was changed since your edit."
+
+- Where the saved value is still as it was when you made your edit, **Yours** is already chosen, and the window says so.
+- Where it says "Changed on both sides.", or where the page does not know what the value was, nothing is chosen. Choose **Saved** or **Yours** for each such value.
+- **Also changed, and kept as saved** lists what only someone else changed. It stays as saved, and you are not asked.
+- Some values belong together and are chosen as one: a position; a camera's lens, sensor width and field of view; a switch's copper and PoE ports; a cable route's devices and path; and a drawing's file, PDF page, position, width, height and rotation.
+- A changed outline or path is also drawn as a sketch, north up, the saved one as a full line and yours as a broken line.
+
+Select **Use these choices**. Only the values of yours that you chose are sent. The page says "*item*: your choices are being saved.", or "*item* is shown as saved." where you chose nothing of yours. Where you have no value of your own that differs, the button is **Show what is saved**. **Close** leaves the item in **Conflict**: what you chose in the window is forgotten, and your values stay on the page.
+
+While the window is open, the page goes on hearing of others' changes:
+
+- If a value that you are choosing changes again, its choice is taken back: "Changed again: choose once more."
+- If someone changes the item just as you select the button, nothing is written: "Nothing was changed: *name* changed this in the meantime. Compare again."
+- "The saved version is being loaded." lasts a few seconds. Then you can choose.
+- If someone saves just your values, the window closes and says "This is saved now: the same values were saved by someone else."
+- "Finish or cancel what you are doing with this item first." means that you are changing the item elsewhere, such as in a survey note's form or by drawing its shape again.
+- "First choose “Save again” in the list of unsaved items, or type the value again: a text that you typed is not taken in yet." appears after your access had changed.
+
+#### If one of you deleted the item
+
+- **Someone else deleted it:** the window says "Your values are not in the project." and shows them. **Let it go** drops them. For a wall, an obstacle, a cable route or a zone, **Add it again as a new item** makes a new item with your values. It is not the old one.
+- **You deleted it, and they changed it:** the item is back on the page, and the window says "You deleted this. It was changed since." **Delete it** deletes it as it is saved now, and **Keep it** keeps it.
+- **You both deleted it:** there is nothing to do.
+
+A Viewer can open the window and **Copy** from the list, but cannot choose: "You can no longer edit this project. You can still copy your values from the list." A Viewer who reloads the page sees what is saved. Choices are not made for you: until you choose, or reload, your values stay on the page. A reload, and closing the page, loses them.
 
 ### When the page is not up to date
 
@@ -135,7 +164,7 @@ The form closes as soon as you select **Add** or **Save**, and the list shows **
 
 If a name cannot be used, the form stays open and says why, for example "A floor in this building already uses this name." A name can also be refused after the form has closed, for example because someone else has just used it. It then shows **Unsaved**, and the list at the top of the page says why:
 
-- Select it in that list. Its form opens with your name in it. Type another name and select **Save**. To try the same one again, select **Save** as it is; this does not work where someone else changed the item.
+- Select it in that list. Its form opens with your name in it. Type another name and select **Save**. To try the same one again, select **Save** as it is. Where the name is marked **Conflict**, the pencil opens the comparison instead: see [When you both changed the same item](#when-you-both-changed-the-same-item).
 - To give up a new name for an existing item, type the saved name again. The form shows it as **Saved name**.
 - A new building or floor that was refused, or never sent, has a **Remove** button (a waste bin) under **Manage**. Removing a building removes the floors waiting in it. One that may have been saved cannot be removed, but you can correct its name.
 

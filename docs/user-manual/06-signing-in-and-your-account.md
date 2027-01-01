@@ -183,15 +183,19 @@ Sign in again with your own account, in the same browser on the same computer. T
 | Button | What it does |
 | --- | --- |
 | **Copy**, **Copy all** | Copies one edit, or all of them, as text. **Copy all** appears when there are two or more. |
-| **Put back** | Saves the edits, as if you had just made them. Only on the project's own page, and only if you may edit it. |
+| **Put back** | Saves the edits, as if you had just made them. Where the item was changed since, it puts your edit on the page as a **Conflict** and sends nothing of it. Only on the project's own page, and only if you may edit it. |
 | **Discard** | Removes them, after you confirm "Discard these edits? They cannot be brought back." |
 
-**Put back** never writes over a newer change. An edit stays in the window, to be copied, when it cannot be saved:
+**Put back** never writes over a newer change. Where someone changed the item since, your edit becomes a **Conflict** on the page: select **Compare** and choose what to keep, as described under [When you both changed the same item](07-designing.md#when-you-both-changed-the-same-item). The list says "not saved: this was changed since your edit.", or that the edit may have been saved. A kept edit often does not say what a value was before you changed it: then nothing is chosen for you.
 
-- someone changed or deleted the item since: "not saved: this was changed since." or "not saved: this was deleted since."
+An edit stays in the window, to be copied, when it cannot be put back:
+
+- someone deleted the item since: "not saved: this was deleted since." It can be copied or discarded, and not added again from there.
+- someone changed it, and the page cannot compare it yet, for example while you are working on that item: "not saved: this was changed since." Finish, then select **Put back** again.
 - the page already has another edit of that item, or a later kept edit of it was saved;
 - what it belongs to is no longer in the project, or the project holds no more buildings or floors;
 - it is only a typed text, or a deletion that was refused: these can only be copied.
+- its values no longer make an item together with what is saved.
 
 A line that begins "not put back:" gives the reason. While the window is open, these reasons are brought up to date as others save. If a line says that the page is older than the edit, wait a few seconds and select **Put back** again. If it still says so, reload the page. Where the project already has an edit as you made it, the page says "… was saved after all." and takes it off the list. If another tab has already put them back, you see "Nothing is left to put back."
 

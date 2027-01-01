@@ -39,17 +39,18 @@ The chapters explain the messages of each task: [installing and recovery](02-ins
 
 - **A floor drawing:** drawings are not saved yet. Import the same file again, and for a PDF the same page. It comes back where it was.
 - **A change:** it may not have been saved before the page was closed or reloaded. Make it again, and wait for **Saved**. If someone else signed in while it was unsaved, see [My edits are not there after someone else signed in](#my-edits-are-not-there-after-someone-else-signed-in).
-- **Someone else's change:** it appears by itself within a few seconds. If a line says that the page is not connected, that you no longer have access, or that others' changes cannot be loaded, see [When the page is not up to date](07-designing.md#when-the-page-is-not-up-to-date). Where you have an edit of the same item that is not saved, the page keeps yours: see [When you both changed the same item](07-designing.md#when-you-both-changed-the-same-item).
+- **Someone else's change:** it appears by itself within a few seconds. If a line says that the page is not connected, that you no longer have access, or that others' changes cannot be loaded, see [When the page is not up to date](07-designing.md#when-the-page-is-not-up-to-date). Where you have an edit of the same item that is not saved, the item reads **Conflict** and the page keeps yours: see [When you both changed the same item](07-designing.md#when-you-both-changed-the-same-item).
 - **Something that was there:** someone else may have deleted it.
 
 ## A change stays Unsaved
 
-Select **Unsaved** at the top of the page. The list says why. Copy what you want to keep before you reload: see [See and copy what is not saved](07-designing.md#see-and-copy-what-is-not-saved).
+Select **Unsaved** or **Conflict** at the top of the page. The list says why. Copy what you want to keep before you reload: see [See and copy what is not saved](07-designing.md#see-and-copy-what-is-not-saved).
 
 | The list says | What to do |
 | --- | --- |
-| "… *name* changed this. Reload the page to see the latest. Reloading loses your edit." ("someone else" to a Viewer, and until the page has heard who) | Copy your values, reload, and make the change again. |
-| "… *name* deleted this." or "… someone else deleted this." (to a Viewer, always "someone else") | The item is gone. Copy your values, and add it again if it is still wanted. |
+| "… *name* changed this." or "… this was changed since your edit." ("someone else" to a Viewer, and until the page has heard who) | The item reads **Conflict**. Select **Compare** and choose: see [When you both changed the same item](07-designing.md#when-you-both-changed-the-same-item). |
+| "… *name* deleted this." or "… someone else deleted this." (to a Viewer, always "someone else") | The item is gone. Select **Compare**, then **Let it go** or, where offered, **Add it again as a new item**. |
+| "This may have been saved, and was changed since." or "This may have been saved, and was deleted since." or "This was saved, and has been deleted since." | Select **Compare**, and look at both before you choose. |
 | "… you were signed out …" | Sign in again with the same account. It is then sent. |
 | "… set up two-step verification first …" | Set it up. It is then sent. |
 | "… this could not be sent …" | It goes with your next edit on the page. |
@@ -57,6 +58,7 @@ Select **Unsaved** at the top of the page. The list says why. Copy what you want
 | "… already uses this name." | Select the item in the list, type another name, and select **Save**. |
 | "… may have been saved …" | The installation did not confirm it. If the line says it is sent again by itself, wait. Otherwise do what the line says, such as reload the page to check. |
 | "Waiting for … to be saved." | Save the item it names first. This one then follows. |
+| "This page cannot go on: a change could not be shown. Copy what is not saved, then reload the page." | Nothing more is sent from this page. Select **Copy all**, reload, and make the changes again. |
 
 ## My edits are not there after someone else signed in
 

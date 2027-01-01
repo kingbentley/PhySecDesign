@@ -12,6 +12,7 @@
 | **Bitrate** | How much data a camera's video uses each second. |
 | **Blind spot** | A place that no camera sees. |
 | **Cloudflare** | A company whose computers can run Site Survey Design for you. |
+| **Conflict** | An item that you and someone else both changed, or that one of you deleted. Nothing is written over until you choose. |
 | **Coverage** | The area that cameras can see. |
 | **Deactivate** | To stop an account from being used, without deleting it. |
 | **Deploy** | To put a version of the program on a server. |
