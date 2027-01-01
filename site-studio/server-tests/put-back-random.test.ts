@@ -407,11 +407,14 @@ async function run(seed: number, tally: Record<string, number>) {
     const without = (is: (intent: Intent) => boolean) => { intents = intents.filter((one) => !(one.page === who && one.key === key && is(one))); };
     const saw = (what: string, version: number) => basis.set(what, Math.max(version, basis.get(what) ?? 0));
     if (isGone) {
-      // Let go, or meant from now on under the new identifier.
+      // Let go, or meant from now on under the new identifier: each value too, which the new item has to have. Forgotten is
+      // only one that the store had already, as a later change of it may be what the page then showed.
+      const typed = intents.filter((one) => one.page === who && one.key === key && one.kind === "value" && !history.has(valueKey(key, one.name!, one.value)));
       without(() => true);
       if (!addAs) { counted("let go"); return; }
       counted("added again");
       meant(who, `${item} ${addAs}`, undefined, { kind: "exists" });
+      for (const { name, value } of typed) { meant(who, `${item} ${addAs}`, name, { kind: "value", value }); counted("value added again"); }
       for (const [name, value] of Object.entries(shown.mine)) basis.set(valueKey(`${item} ${addAs}`, name, value), 0);
     } else if ("isDelete" in use) {
       counted("deleted by choice");
@@ -560,7 +563,7 @@ describe("Put back, in random orders", () => {
     for (const what of ["taken over", "pressed", "put back", "saved after all", "checked", "news waiting", "left: changed", "left: later", "left: mine", "left: deleted", "not kept",
       "compared", "own values chosen", "all shown as saved"]) expect(tally[what] ?? 0, what).toBeGreaterThan(RUNS / 50);
     // The rarer ends of a comparison.
-    for (const what of ["let go", "added again", "deleted by choice", "kept after a deletion", "press refused: changed", "press refused: inUse"]) expect(tally[what] ?? 0, what).toBeGreaterThan(RUNS / 100);
+    for (const what of ["let go", "added again", "deleted by choice", "kept after a deletion", "value added again", "press refused: changed", "press refused: inUse"]) expect(tally[what] ?? 0, what).toBeGreaterThan(RUNS / 100);
     // A conflict of each kind of item was ended.
     for (const item of KINDS_ENDED) expect(tally[`ended ${item}`] ?? 0, item).toBeGreaterThan(0);
   });

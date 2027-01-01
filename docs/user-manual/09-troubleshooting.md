@@ -58,7 +58,7 @@ Select **Unsaved** or **Conflict** at the top of the page. The list says why. Co
 | "… already uses this name." | Select the item in the list, type another name, and select **Save**. |
 | "… may have been saved …" | The installation did not confirm it. If the line says it is sent again by itself, wait. Otherwise do what the line says, such as reload the page to check. |
 | "Waiting for … to be saved." | Save the item it names first. This one then follows. |
-| "This page cannot go on: a change could not be shown. Copy what is not saved, then reload the page." | Nothing more is sent from this page. Select **Copy all**, reload, and make the changes again. |
+| "This page cannot go on: a change could not be shown. Copy what is not saved, then reload the page." | Nothing more is sent from this page. Select **Copy** beside the item, or **Copy all** where there are two or more, then reload and make the changes again. |
 
 ## My edits are not there after someone else signed in
 

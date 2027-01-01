@@ -524,6 +524,12 @@ test("Two people move two cameras at the same time, ten times: both are saved ea
     await on.mouse.move(x + by, y + by, { steps: 4 });
     return () => on.mouse.up();
   };
+  /** From the first camera to the second, on the screen of `on`. */
+  const apart = async (on) => {
+    await mapStill(on);
+    const [one, two] = [await centreOf(markers(on).nth(0)), await centreOf(markers(on).nth(1))];
+    return [two[0] - one[0], two[1] - one[1]];
+  };
   const places = async () => [await stored(colleague, ids.c1), await stored(colleague, ids.c2)].map(({ lat, lng }) => `${lat} ${lng}`);
   for (let turn = 0; turn < 10; turn += 1) {
     const before = await places();
@@ -532,9 +538,13 @@ test("Two people move two cameras at the same time, ten times: both are saved ea
     await Promise.all(drop.map((each) => each()));
     await expect.poll(async () => (await places()).map((place, at) => place !== before[at]), SOON).toEqual([true, true]);
     for (const each of [page, there]) await expect(status(each)).toHaveText("Saved", SOON);
+    // Each page has the other's move too: the two cameras lie to each other as they do on the other page, however each
+    // map is panned. Asked each time, as the moves go to and fro.
+    await expect.poll(async () => {
+      const [here, over] = [await apart(page), await apart(there)];
+      return Math.max(Math.abs(here[0] - over[0]), Math.abs(here[1] - over[1]));
+    }, SOON).toBeLessThan(3);
   }
-  // Each page has the other's last move too.
-  await expect.poll(async () => JSON.stringify(await Promise.all([page, there].map((each) => each.locator(".physec-device-marker").count())))).toBe("[2,2]");
   await context.close();
   await colleague.dispose();
 });
