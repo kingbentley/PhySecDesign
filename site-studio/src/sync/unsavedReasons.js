@@ -13,6 +13,8 @@ export const REASONS = {
   data: 'The server cannot open this project’s data yet. This is sent again by itself.',
   changed: 'not saved: someone else changed this.',
   deleted: 'not saved: someone else deleted this.',
+  /** A kept edit put back over a change of which nobody is named (version 6 story 2.5). */
+  changedSinceEdit: 'not saved: this was changed since your edit.',
   access: 'not saved: access changed',
   otherAccount: 'not saved: another account is signed in in this browser',
   signedOut: 'not saved: you were signed out. This is sent when you sign in again with the same account.',

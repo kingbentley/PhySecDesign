@@ -23,6 +23,22 @@
 // | being saved after a   | waits for the answer,| waits, then deleted  | waits, sent after it| as for every save       | there is no comparison | -              | as for every save |
 // |   choice              | then a new conflict  |                      |   on its version    |                         |                        |                |                   |
 //
+// A conflict also begins from a kept edit that is put back over a change (story 4; account/putBack.js). It is then in one
+// of the states above, by this table, and nothing of it is sent before a press:
+//
+// | The kept edit                           | State it begins in          | Compared with                                  |
+// | a change                                | changed, both known         | what the page shows, which is the saved version|
+// | an addition that is there, changed      | changed, both known         | nothing is known of what it was made from      |
+// | settings or a drawing's place added too | changed, both known         | nothing is known of what it was made from      |
+// | a deletion                              | deleted by the person,      | the item stays on the page as it is saved      |
+// |                                         | changed by another          |                                                |
+// | its item is deleted since               | none: it stays in the offer | -                                              |
+//
+// Of such a conflict, what a value was made from is known only where the kept entry says it (`base`, beside a sending
+// without an answer). A value that the person changed and that is not known so has nothing chosen beforehand. Every value
+// that the person did not change counts as made from the saved one that the page shows at the time, so a later change of
+// it is another's, and it is never offered as the person's own.
+//
 // | What else can come, in every state           |                                                                              |
 // | a press twice                                 | the second finds no conflict: nothing                                        |
 // | news that waits, also a deletion that waits   | a press does nothing and says that the item was changed in the meantime      |
@@ -79,7 +95,7 @@ const UNITS = {
 /**
  * One row for each value to show, `{ key, called, names, whose }`, from what `comparing` of saveQueue.js answers. `whose`:
  * 'own', the person changed it and the saved one is as it was; 'both', each changed it; 'unknown', the person changed it
- * and it is not known whether another did, as what it was made on is not known, or the saved value is one that the person
+ * and it is not known whether another did, as what it was made on is not known (`base` is null, or lacks its name), or the saved value is one that the person
  * sent and may be their own save; 'other', only someone else changed it. A row that is the same on both sides is left out.
  * For a deleted item every value of the person's, as 'own'.
  */
@@ -92,7 +108,7 @@ export function compare(item, { base, mine, saved, sent = [] }) {
     const { names } = group;
     const differs = (one, other) => names.some(name => !sameValue(one[name], other[name]));
     if (!differs(mine, theirs)) return [];
-    if (!base) return [{ ...group, whose: 'unknown' }];
+    if (!base || names.some(name => !Object.hasOwn(base, name) && sides.some(values => values[name] !== undefined))) return [{ ...group, whose: 'unknown' }];
     // Changed by the person also where it was sent, may have been saved, and was set back since.
     const sentHere = sent.filter(values => names.some(name => Object.hasOwn(values, name) && !sameValue(values[name], base[name])));
     if (!differs(mine, base) && sentHere.length === 0) return [{ ...group, whose: 'other' }];

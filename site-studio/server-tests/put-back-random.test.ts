@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { NO_ANSWER } from "../src/admin/postJson.js";
 import { parseKept } from "../src/account/keptEdits.js";
 import { withAdded, withName } from "../src/projects/sharedProject.js";
+import { compare } from "../src/sync/conflict.js";
 import { ITEM_KINDS, withPlaced } from "../src/sync/itemKinds.js";
 import { sameValue } from "../src/sync/sameValue.js";
 import {
@@ -9,16 +10,17 @@ import {
   type Change, type Kept, type Page, type Request, type Values,
 } from "./put-back-helpers";
 
-// "Put back" at random (version 6 story 2.3, story 7; INV-2, INV-3): account A in up to two tabs, over every kind of
+// "Put back" at random (version 6 story 2.3, story 7, and story 2.5, story 4; INV-1 to INV-4): account A in up to two tabs, over every kind of
 // item, against a store that answers as the server does; account B, who signs in and takes a page over, and works on the
 // project meanwhile; replies that are lost or late, requests that arrive after all, readings that fail, a browser
-// storage that fails in every way, and "Put back" at any step. The same seed makes the same run.
+// storage that fails in every way, "Put back" at any step, and the comparisons of what is then in conflict, drawn and
+// ended by a press, also on what was drawn before. The same seed makes the same run.
 //
 // What is checked:
 // - INV-3: a change or a deletion that the store makes of A's is on a version since which nobody but A has written the
-//   item: none since the page that typed the value saw it.
-// - INV-2: each value that A typed is in the store's past, or kept in the browser, or on a page as an unsaved edit; and
-//   each addition and deletion likewise.
+//   item: none since the page that typed the value saw it, or showed it beside the value that the person then chose.
+// - INV-2: each value that A typed is in the store's past, or kept in the browser, or on a page as an unsaved edit, or was
+//   let go by a choice; and each addition and deletion likewise.
 // - Nothing is made twice: an addition of A's has an identifier that a press made, and no name is two items'.
 // - Every kept edit is one that the form of account/keptEdits.js takes.
 //
@@ -27,7 +29,8 @@ import {
 //
 // A larger run is this file copied, with other figures here: the Workers runtime passes no variables of the shell on.
 
-const RUNS = 250;
+const RUNS = 500;
+const KINDS_ENDED = ["building", "floor", "obstruction", "device", "route", "zone", "note", "analysis", "placement", "capacity"];
 const FROM = 1;
 const STEPS = 100;
 
@@ -38,6 +41,7 @@ const randomFrom = (seed: number) => () => {
   return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
 };
 
+interface Compared { saved: { version: number; values: Values | null } | null; mine: Values; isDeletedHere: boolean }
 interface At { item: string; id: string; floorId: string | null }
 interface Intent { page: number; key: string; kind: "value" | "exists" | "deleted"; name?: string; value?: unknown }
 
@@ -122,7 +126,9 @@ async function run(seed: number, tally: Record<string, number>) {
   /** A value of an item of the kind `item` that can be typed anew: its name and what it is. */
   function newValue(item: string): [string, unknown] {
     if (item === "obstruction") return random() < 0.6 ? ["height", 1 + next() / 1000] : ["name", `Wall ${next()}`];
-    if (item === "device") return pick<() => [string, unknown]>([() => ["height", 1 + next() / 1000], () => ["name", `Device ${next()}`], () => ["lat", 41 + next() / 1e5]])();
+    if (item === "device") return pick<() => [string, unknown]>([() => ["height", 1 + next() / 1000], () => ["name", `Device ${next()}`], () => ["lat", 41 + next() / 1e5],
+      // Of the values that belong together, each side may change another.
+      () => ["lens", 3 + next() / 1000], () => ["fov", 60 + next() / 1000]])();
     if (item === "note") return ["title", `Note ${next()}`];
     if (item === "analysis") return ["targetHeight", next() / 1000];
     if (item === "capacity") return ["retentionDays", next() % 3000 + 1];
@@ -248,9 +254,11 @@ async function run(seed: number, tally: Record<string, number>) {
   }
 
   /** B, or an agent, at work on the project. */
-  function colleague() {
+  function colleague(of?: string) {
     const { buildings, floors, items } = store;
-    const how = random();
+    // One that is being compared: changed, or deleted where that can be.
+    const compared = of ? [...items.values()].find((one) => `${one.item} ${one.id}` === of) : undefined;
+    const how = compared ? 0.3 + random() * 0.7 : random();
     if (how < 0.15) {
       const item = pick(["capacity", "analysis", "placement", "obstruction"]);
       const floorId = pick(floors).id;
@@ -270,9 +278,9 @@ async function run(seed: number, tally: Record<string, number>) {
     if (!all.length) return;
     // Mostly what A has lately edited.
     const edited = all.filter((one) => intents.some((intent) => intent.key === `${one.item} ${one.id}`));
-    const one = edited.length && random() < 0.7 ? pick(edited) : pick(all);
+    const one = compared ?? (edited.length && random() < 0.7 ? pick(edited) : pick(all));
     const { item, id, version, floorId } = one;
-    if (how < 0.4 && ["obstruction", "route", "zone"].includes(item)) {
+    if (how < 0.5 && ["obstruction", "route", "zone"].includes(item)) {
       take("B", `b-${next()}`, { action: "delete", item, id, version });
       log.push(`B deletes ${item} ${id}`);
       return;
@@ -326,6 +334,7 @@ async function run(seed: number, tally: Record<string, number>) {
     const answer = page.putBack(storage);
     counted("pressed");
     counted("put back", answer.put);
+    counted("compared", answer.compared);
     counted("saved after all", answer.saved.length);
     for (const outcome of answer.left.values()) counted(`left: ${outcome}`);
     log.push(`tab ${who} puts back ${answer.put} of ${before}, ${answer.saved.length} saved, left ${[...answer.left.values()]}`);
@@ -356,6 +365,54 @@ async function run(seed: number, tally: Record<string, number>) {
     // What this page now shows as its own unsaved edit is meant by it from now on.
     const shown = shownBy(page);
     intents = intents.map((intent) => (isShown(shown, page, intent) ? { ...intent, page: who } : intent));
+  }
+  /** What each tab drew last of an item in conflict, which a press may then name. */
+  const drawn = new Map<string, Compared>();
+  /** The person at the tab opens a comparison, or presses in one that they opened before. */
+  async function choose(tab: { page: Page; who: number }) {
+    const { page, who } = tab;
+    const conflicts = page.rows().filter((row) => row.state === "conflict");
+    if (!conflicts.length) return;
+    const { item, id } = pick(conflicts);
+    const key = `${item} ${id}`;
+    const earlier = drawn.get(`${who} ${key}`);
+    const now = page.queue.comparing({ item, id }) as Compared | null;
+    if (!now) return;
+    const shown = earlier && random() < 0.3 ? earlier : now;
+    drawn.set(`${who} ${key}`, shown);
+    // Drawn and not pressed yet: now and then the item is changed meanwhile, and the page hears of it.
+    if (random() < 0.35) {
+      if (random() < 0.7) { colleague(key); if (random() < 0.7) await hear(tab); }
+      return;
+    }
+    if (!shown.saved) { counted("chose before the saved one was known"); return; }
+    const isGone = shown.saved.values === null;
+    const addAs = isGone && random() < 0.5 && ["obstruction", "route", "zone"].includes(item) ? uuid() : undefined;
+    const rows = compare(item, shown as never) as { names: string[]; whose: string }[];
+    const keep = rows.filter((row) => row.whose !== "other" && random() < 0.6).flatMap((row) => row.names);
+    const use = isGone ? (addAs ? { addAs } : { isLetGo: true }) : shown.isDeletedHere && random() < 0.5 ? { isDelete: true } : { keep };
+    if (addAs) ids.add(addAs);
+    const answer = page.queue.choose({ item, id }, shown as never, use) as { refused?: string };
+    log.push(`tab ${who} presses ${JSON.stringify(use)} on ${key}: ${JSON.stringify(answer)}`);
+    if (answer.refused) { counted(`press refused: ${answer.refused}`); return; }
+    counted(`ended ${item}`);
+    const without = (is: (intent: Intent) => boolean) => { intents = intents.filter((one) => !(one.page === who && one.key === key && is(one))); };
+    const saw = (what: string, version: number) => basis.set(what, Math.max(version, basis.get(what) ?? 0));
+    if (isGone) {
+      // Let go, or meant from now on under the new identifier.
+      without(() => true);
+      if (!addAs) { counted("let go"); return; }
+      counted("added again");
+      meant(who, `${item} ${addAs}`, undefined, { kind: "exists" });
+      for (const [name, value] of Object.entries(shown.mine)) basis.set(valueKey(`${item} ${addAs}`, name, value), 0);
+    } else if ("isDelete" in use) {
+      counted("deleted by choice");
+      saw(deletedKey(key, who), shown.saved.version);
+    } else {
+      counted(shown.isDeletedHere ? "kept after a deletion" : keep.length ? "own values chosen" : "all shown as saved");
+      without((one) => one.kind === "deleted" || (one.kind === "value" && !keep.includes(one.name!)));
+      for (const name of keep) saw(valueKey(key, name, shown.mine[name]), shown.saved.version);
+    }
   }
   const shownBy = (page: Page) => new Map((everyItemIn(page.project() as never) as unknown as (At & { object: Values })[]).map((one) => [`${one.item} ${one.id}`, one]));
   /** Whether the page shows what the intent meant, as an edit that it lists as unsaved. */
@@ -420,7 +477,7 @@ async function run(seed: number, tally: Record<string, number>) {
 
   const acts = [
     ["edit", 26], ["serve", 16], ["deliver", 15], ["arrive", 3], ["read", 7], ["pass", 5], ["resume", 3], ["colleague", 9],
-    ["replace", 6], ["open", 6], ["putBack", 8], ["storage", 4], ["hear", 8],
+    ["replace", 6], ["open", 6], ["putBack", 8], ["storage", 4], ["hear", 8], ["choose", 10],
   ] as const;
   const total = acts.reduce((sum, [, weight]) => sum + weight, 0);
   for (let step = 0; step < STEPS; step += 1) {
@@ -440,6 +497,7 @@ async function run(seed: number, tally: Record<string, number>) {
     else if (act === "open") { if (pages.length < 2) open(); }
     else if (act === "putBack") putBack(tab);
     else if (act === "hear") await hear(tab);
+    else if (act === "choose") await choose(tab);
     else {
       storage.state.mode = pick(["ok", "ok", "ok", "ok", "ok", "throws", "full", "keeps nothing", "written, then unreadable", "unreadable"]);
       log.push(`storage ${storage.state.mode}`);
@@ -484,6 +542,11 @@ describe("Put back, in random orders", () => {
     const tally: Record<string, number> = {};
     for (let seed = FROM; seed < FROM + RUNS; seed += 1) await run(seed, tally);
     // The run reaches what it is for.
-    for (const what of ["taken over", "pressed", "put back", "saved after all", "checked", "news waiting", "left: changed", "left: later", "left: mine", "left: deleted", "not kept"]) expect(tally[what] ?? 0, what).toBeGreaterThan(RUNS / 50);
+    for (const what of ["taken over", "pressed", "put back", "saved after all", "checked", "news waiting", "left: changed", "left: later", "left: mine", "left: deleted", "not kept",
+      "compared", "own values chosen", "all shown as saved"]) expect(tally[what] ?? 0, what).toBeGreaterThan(RUNS / 50);
+    // The rarer ends of a comparison.
+    for (const what of ["let go", "added again", "deleted by choice", "kept after a deletion", "press refused: changed", "press refused: inUse"]) expect(tally[what] ?? 0, what).toBeGreaterThan(RUNS / 100);
+    // A conflict of each kind of item was ended.
+    for (const item of KINDS_ENDED) expect(tally[`ended ${item}`] ?? 0, item).toBeGreaterThan(0);
   });
 });

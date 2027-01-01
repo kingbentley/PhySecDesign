@@ -115,6 +115,12 @@
 // `by` of `theirs`; `onWaiting` hears of the news that waits for an edit begun; and what `onTakeIn` hears of a check has
 // its `by` and `at`. News that is not newer still says who and when of what a reading or a reply found first.
 //
+// An edit that was kept for the account and is put back, its item changed since, is put here as one in conflict
+// (`enterConflict`; story 4, E05-REQ-36, 37). Its `held` then has the version that the edit was made on, and for each value
+// that the person changed what that version had, or no such name where it is not known. Every other value is the saved
+// one, as the page is given it here: a later change of one of those is another's. `held.base`, there when the entry had
+// it, is all of that version as the store had it, for an entry that is written again.
+//
 // A person ends a conflict by choosing (version 6 story 2.5, story 3): `choose` below, by the table of conflict.js. A
 // choice is the one way a saved value of someone else's is written over, on the version whose values the person was shown.
 //
@@ -202,7 +208,7 @@ const isAsPageHas = ({ kept, wanted, theirs }, found) => !kept && Boolean(wanted
 const shownState = ({ held, object, last, wanted, isGone, stuck, theirs }) => ({ held, object, last, wanted, isGone, stuck, theirs });
 
 /** What the queue knows of an item before the page has shown it, `held` being what the store holds of it. */
-const newEntry = ({ item, id, floorId }, held) => ({ item, id, floorId, object: undefined, last: undefined, wanted: null, held, refused: undefined, stuck: null, asked: null, triesBefore: 0, wasUnreadable: false, unanswered: [], kept: null, comingBack: false, sending: null, wait: null, isRestarted: false, tried: new Set(), isMarked: false, isGone: false, theirs: undefined, isToldOf: false, unshown: undefined });
+const newEntry = ({ item, id, floorId }, held) => ({ item, id, floorId, object: undefined, last: undefined, wanted: null, held, refused: undefined, stuck: null, asked: null, triesBefore: 0, wasUnreadable: false, unanswered: [], kept: null, comingBack: false, sending: null, wait: null, isRestarted: false, tried: new Set(), isMarked: false, isGone: false, theirs: undefined, isToldOf: false, unshown: undefined, isPutBack: false });
 
 /**
  * The queue for a project opened with `items`. `requestFor(change)` resolves to the request that makes a change, and
@@ -282,6 +288,7 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
    * - `isMarked`, it was not saved when the person lost the right to edit;
    * - `isGone`, the store has deleted it: an identifier is never used again;
    * - `isToldOf`, a check has told of the item since the page last showed or saved it as the store had it;
+   * - `isPutBack`, it is in conflict as a kept edit was put back, until it is settled;
    * - `unshown`, what it is to be once the page is found to have what it failed to show (E05-REQ-06).
    *
    * They stay in the order of their floors' lists, to which the page adds at the end.
@@ -384,6 +391,8 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
     if (asked && entry.isMarked) return asked.unreadable >= UNREADABLE_MAX && asked.isUnread ? REASONS.mayBeReload : REASONS.unanswered;
     if (asked?.byLooking) return asked.unreadable >= UNREADABLE_MAX && asked.isUnread ? REASONS.mayBeReload : REASONS.unanswered;
     if (asked) return stuck === 'unanswered' ? REASONS.unansweredAgain : REASONS[stuck];
+    // Nobody is named of what a kept edit was put back over: it may have been the person.
+    if (stuck === 'changed' && entry.isPutBack && entry.theirs?.by === undefined) return REASONS.changedSinceEdit;
     if (stuck) return REASONS[stuck];
     // Before the deletion's: this is what the person has to correct.
     if (isRefused(entry)) return entry.refused.reason;
@@ -515,13 +524,15 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
     const isDelete = object === null || (Boolean(kept) && Object.keys(notStored(entry)).length === 0);
     const action = isDelete ? 'delete' : held === null ? 'add' : 'change';
     const values = isDelete ? undefined : { ...notStored(entry) };
-    // A device's latitude and longitude are one value by name, "the position": both are kept when either is.
-    if (values && entry.item === 'device' && ('lat' in values || 'lng' in values)) Object.assign(values, { lat: wanted.lat, lng: wanted.lng });
+    // What belongs together is kept whole where a part of it was changed (version 6 story 2.5, E05-REQ-38).
+    for (const { names } of values ? ITEM_KINDS[entry.item].together ?? [] : []) {
+      if (names.some(name => Object.hasOwn(values, name))) for (const name of names) if (wanted[name] !== undefined) values[name] = wanted[name];
+    }
     const floor = entry.item === 'building' && action === 'add' ? nameNow(entryOf('floor', entry.floorId)) : undefined;
     const sent = unansweredOf(entry);
     // What the store had at the version, beside a sending that may have been made over it: with that, story 7 can tell the
     // person's own change from a colleague's that sets the same value and more, by the whole item.
-    const base = action !== 'add' && version !== null && sent.some(Boolean) ? entry.held.values : undefined;
+    const base = action !== 'add' && version !== null && sent.some(Boolean) ? entry.held.base ?? entry.held.values : undefined;
     return {
       ...about, version: action === 'add' ? null : version, action,
       ...(values ? { values } : {}),
@@ -1037,7 +1048,7 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
     leave(entry, () => true);
     entry.tried.clear();
     waiting.delete(itemKey(entry));
-    Object.assign(entry, { held, isGone: held === null, refused: undefined, kept: null, isMarked: false, comingBack: false, theirs: undefined, isToldOf: false, unshown: undefined, triesBefore: 0, wasUnreadable: false });
+    Object.assign(entry, { held, isGone: held === null, refused: undefined, kept: null, isMarked: false, comingBack: false, theirs: undefined, isToldOf: false, unshown: undefined, triesBefore: 0, wasUnreadable: false, isPutBack: false });
   }
 
   /**
@@ -1496,6 +1507,40 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
       }
       // A value put back to what the store holds changes nothing on the page, where a sending of another may still arrive.
       if (entry.wanted && changesOf(entry).length) for (const set of [waiting, unsettled]) set.add(key);
+    },
+    /**
+     * A kept edit whose item was changed since is about to be put on the page (version 6 story 2.5, E05-REQ-36, 37; the
+     * table of conflict.js): it is an item in conflict from now on, and nothing of it is sent before the person chooses.
+     * `version` is the one the edit was made on, null for the addition of settings that another added too (`madeOn` of
+     * account/putBack.js), `values` what the person changed, and `base` all of that version, where the entry has it. What
+     * the page shows of the item now is what is saved. Its sendings without an answer are listed as ones that cannot
+     * arrive any more, so that a value that the person sent is not called another's. To be called before the page shows
+     * the edit, and only for an item that the page holds and that is not in the list of unsaved items.
+     */
+    enterConflict({ item, id }, { action: of, values = {}, sent, base, why }, version) {
+      const key = itemKey({ item, id });
+      const entry = entries.get(key);
+      const saved = entry.held;
+      const names = Object.keys(values);
+      let held = null;
+      if (version !== null) {
+        const was = { ...saved.values };
+        for (const name of names) {
+          if (base && Object.hasOwn(base, name)) was[name] = base[name];
+          else delete was[name];
+        }
+        held = { version, values: was, ...(base ? { base } : {}) };
+      }
+      const tried = sent.filter(Boolean).map(each => Object.fromEntries(Object.entries(each).filter(([name]) => names.includes(name))));
+      entry.unanswered.push(...tried.map(each => ({ request: {}, action: 'change', values: each, version, canArrive: false, isSought: false })));
+      Object.assign(entry, {
+        held, stuck: tried.length || why === 'changedSince' ? 'changedSince' : 'changed', theirs: { version: saved.version, values: saved.values },
+        // By name, so that each counts as the person's also where what it was made from is not known.
+        tried: new Set(names), kept: of === 'delete' ? { why: 'changed' } : null, refused: undefined, isPutBack: true,
+        // A reading takes nothing for an addition of the page's that has arrived (`meet`).
+        isToldOf: true,
+      });
+      unsettled.add(key);
     },
     /** Goes on after a refusal that stopped it. */
     resume() {
