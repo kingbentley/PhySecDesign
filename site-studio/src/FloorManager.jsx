@@ -1,6 +1,8 @@
 import React, { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { Buildings, CaretDown, CaretRight, FileImage, Plus, PencilSimple, Trash, Check, WarningCircle, Stack } from '@phosphor-icons/react';
 import SaveMark, { saveStateText } from './sync/SaveMark.jsx';
+import { isLoaded } from './floorLoaded.js';
+import { SHARED_PROJECT_MESSAGES } from './projects/sharedProject.js';
 import CompareButton from './sync/CompareButton.jsx';
 import { CONFLICT } from './sync/saveState.js';
 import './floors.css';
@@ -25,7 +27,8 @@ const plural = (count, singular) => `${count} ${singular}${count === 1 ? '' : 's
 // CONFLICT or undefined; `isHeld(floorId)` whether the store has the floor, which can be opened only then, and `canRename` whether
 // its name can be changed; `canRemove(item, id)` whether it may be removed from the page, and `remove` does so;
 // `saved(item, id)` what the store holds of it, and `mayHold` what it may come to hold; `formOpened()` hears of each
-// form opened. `reveal`, `{ buildingId, form }`, is the building to unfold, and with `form`, `{ item, id }`, the item
+// form opened. A floor that is not loaded (version 6 story 2.6, E06-REQ-16, 17) says "Not opened yet", with the number of
+// its devices while that is still true, and nothing of its drawing, walls or obstructions; `opening` is the one being read. `reveal`, `{ buildingId, form }`, is the building to unfold, and with `form`, `{ item, id }`, the item
 // whose form is opened with the focus in its field. `onTyped(typed)` hears of the name the open form holds that it did not
 // open with, or of null (version 6 story 2.3).
 export default function FloorManager({
@@ -41,6 +44,7 @@ export default function FloorManager({
   names = null,
   onTyped,
   missingLine,
+  opening = null,
   reveal = null,
   disabled = false,
   mayEdit = true,
@@ -240,22 +244,24 @@ export default function FloorManager({
           {!isCollapsed && <div className="floor-list">
             {buildingFloors.map((floor) => {
               const active = floor.id === project?.activeFloorId;
-              const deviceCount = floor.devices?.length ?? 0;
+              const loaded = isLoaded(floor);
+              const deviceCount = loaded ? floor.devices.length : floor.devicesTold;
               const routeCount = floor.routes?.length ?? 0;
               const barrierCount = floor.barriers?.length ?? 0;
-              const hasDrawing = Boolean(floor.plan?.url);
+              const hasDrawing = loaded && Boolean(floor.plan?.url);
               // In a shared project, a floor whose drawing is placed and not on this page names it (E01-REQ-38).
-              const missing = missingLine?.(floor.plan);
+              const missing = loaded ? missingLine?.(floor.plan) : null;
               const drawing = hasDrawing ? 'Drawing' : missing ? 'Drawing not saved' : 'No drawing';
+              const unread = opening === floor.id ? SHARED_PROJECT_MESSAGES.opening : SHARED_PROJECT_MESSAGES.notOpened;
               const state = names?.stateOf('floor', floor.id);
               // One that the store does not have yet cannot be opened.
               const isWaiting = names && !names.isHeld(floor.id);
               const waitingId = `${inputId}-waiting-${floor.id}`;
               return <div className="floor-item-wrap" key={floor.id}>
                 <div className={'floor-row' + (active ? ' is-active' : '')}>
-                  <button className="floor-select" aria-current={active ? 'page' : undefined} aria-label={`${floor.name}, ${hasDrawing ? 'drawing attached' : missing ? 'drawing not saved' : 'no drawing'}, ${plural(deviceCount, 'device')}, ${plural(barrierCount, 'barrier')}${state ? `, ${saveStateText({ state }).toLowerCase()}` : ''}`} title={floor.name} disabled={locked} aria-disabled={isWaiting || undefined} aria-describedby={isWaiting ? waitingId : undefined} onClick={() => { if (!isWaiting) onSelectFloor(floor.id); }}>
+                  <button className="floor-select" aria-current={active ? 'page' : undefined} aria-label={[floor.name, ...(loaded ? [hasDrawing ? 'drawing attached' : missing ? 'drawing not saved' : 'no drawing', plural(deviceCount, 'device'), plural(barrierCount, 'barrier')] : [unread.toLowerCase().replace('\u2026', ''), ...(deviceCount === undefined ? [] : [plural(deviceCount, 'device')])]), ...(state ? [saveStateText({ state }).toLowerCase()] : [])].join(', ')} title={floor.name} disabled={locked} aria-disabled={isWaiting || undefined} aria-describedby={isWaiting ? waitingId : undefined} onClick={() => { if (!isWaiting) onSelectFloor(floor.id); }}>
                     {hasDrawing ? <FileImage size={17} /> : <Stack size={17} />}
-                    <span className="floor-row-copy"><strong>{floor.name}</strong><small><span className={hasDrawing ? 'floor-drawing-present' : 'floor-drawing-missing'}>{drawing}</span><span className="floor-meta-dot">·</span>{plural(deviceCount, 'device')}</small>{state && <SaveMark state={state} />}</span>
+                    <span className="floor-row-copy"><strong>{floor.name}</strong>{loaded ? <small><span className={hasDrawing ? 'floor-drawing-present' : 'floor-drawing-missing'}>{drawing}</span><span className="floor-meta-dot">·</span>{plural(deviceCount, 'device')}</small> : <small className="floor-unread"><span>{unread}</span>{deviceCount !== undefined && opening !== floor.id && <><span className="floor-meta-dot">·</span>{plural(deviceCount, 'device')}</>}</small>}{state && <SaveMark state={state} />}</span>
                   </button>
                   {managing && <div className="floor-row-actions">{(!names || names.canRename(floor.id)) && <button className="floor-icon-button" aria-label={`Rename floor ${floor.name}`} title="Rename floor" data-focus={`rename ${floor.id}`} disabled={locked} onClick={event => startEditor('floor', floor.id, floor.name, building.id, event.currentTarget)}><PencilSimple size={13} /></button>}{removeButton('floor', floor)}{onRemoveFloor && <button className="floor-icon-button floor-remove-button" aria-label={`Remove floor ${floor.name}`} title={floors.length <= 1 ? 'Keep at least one floor in the project' : 'Remove floor'} disabled={locked || floors.length <= 1} onClick={() => { setRemoving(floor.id); closeEditor(); }}><Trash size={13} /></button>}</div>}
                 </div>

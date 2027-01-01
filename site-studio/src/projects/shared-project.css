@@ -46,3 +46,11 @@
 /* On a phone a coverage or zone card lies where the map's line of a missing drawing would: the list of floors and the properties say it. */
 @media(max-width:850px){.map-viewport:has(.coverage-map-card) .drawing-hint{display:none}}
 .app .drawing-line{margin:4px 0 0;font-size:var(--text-xs);line-height:1.4;color:var(--color-text-muted);white-space:normal;overflow:visible;overflow-wrap:anywhere}
+/* The floor being opened, or that can or cannot be (version 6 story 2.6): over the map, and taking no press. Where the side
+   panels lie over the map it is at its foot, clear of the list of floors' first rows. */
+.floor-line{position:absolute;top:66px;left:50%;transform:translateX(-50%);z-index:var(--layer-notice);width:max-content;max-width:90%;pointer-events:none}
+.floor-line p{margin:0;padding:6px 12px;font-size:var(--text-xs);line-height:1.4;overflow-wrap:anywhere}
+@media(max-width:850px){.floor-line{top:auto;bottom:112px}}
+.every-floor{margin:0;color:var(--color-text);font-size:var(--text-base);line-height:1.5}
+.every-floor p{margin:0 0 6px}
+.floor-row-copy .floor-unread{flex-wrap:wrap;white-space:normal}

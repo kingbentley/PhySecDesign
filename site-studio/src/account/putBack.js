@@ -13,6 +13,7 @@
 // | The kept edit                                                                          | Outcome |
 // | a half-typed text alone; a deletion that was refused and taken back (`deletionNotSaved`) | copy    |
 // | a change of no value                                                                    | copy    |
+// | its floor is in the project and not loaded (version 6 story 2.6, E06-REQ-27)            | notLoaded |
 // | the page has an unsaved edit of the item                                                | mine    |
 // | the store holds it as made, and nothing sent without an answer can still make it other  | saved   |
 // | a later kept edit of the item is put back, or was saved after all                       | later, or laterSaved |
@@ -44,6 +45,10 @@
 // edit is `stale`, never called saved or deleted, unless the entry itself says that it was found deleted. Of an addition
 // the store says it, by the identifier.
 //
+// An edit of a floor that is not loaded is not judged: the page does not know what is on it, and would take an item that
+// is there for one that was deleted or saved. "Put back" has those floors read first (KeptNotices.jsx), so the row says
+// that only of a floor that could not be loaded. The name of a building or a floor needs no floor.
+//
 // A change, an addition or a conflict that would be put back is left after all where what it belongs to is neither on the page nor
 // among the kept additions that are put back: `noPlace` (its floor, its building, a device that it names, or for a
 // change the item itself); and a new building or floor where the project holds as many as it can: `noRoom`.
@@ -61,6 +66,7 @@
 // saved where the edit says so (`leftBehind`).
 import { BUILDINGS_MAX, FLOORS_MAX } from '../../shared/projectLimits.ts';
 import { DEVICE_PREFIXES } from '../../shared/deviceRules.ts';
+import { isLoaded } from '../floorLoaded.js';
 import { withAdded, withName } from '../projects/sharedProject.js';
 import { ITEM_KINDS, everyItemIn, isOnlyOne, objectOf, withItem, withPlaced } from '../sync/itemKinds.js';
 import { sameValue } from '../sync/sameValue.js';
@@ -140,6 +146,7 @@ function placesOf(project) {
     buildings: new Set(project.buildings.map(({ id }) => id)),
     floors: new Set(project.floors.map(({ id }) => id)),
     devices: new Map(project.floors.flatMap(floor => (floor.devices ?? []).map(device => [device.id, floor.id]))),
+    unloaded: new Set(project.floors.filter(floor => !isLoaded(floor)).map(({ id }) => id)),
   };
 }
 
@@ -188,6 +195,7 @@ export function decidePutBack(rows, { project, known, busy, openedAt = Infinity,
     const { action, values, deletionNotSaved, why } = edit;
     const of = { item: edit.item, id: edit.id };
     if (action === 'typed' || (action === 'delete' && deletionNotSaved) || (action === 'change' && Object.keys(values).length === 0)) return { outcome: 'copy' };
+    if (!ITEM_KINDS[edit.item].isName && places.unloaded.has(edit.floorId)) return { outcome: 'notLoaded' };
     if (busy(of)) return { outcome: 'mine' };
     const now = known(of);
     const isUnsure = !now && (keptAt >= openedAt || mayArrive(of));
@@ -355,6 +363,7 @@ const NOT_PUT = {
   noRoom: `a project holds at most ${BUILDINGS_MAX} buildings and ${FLOORS_MAX} floors.`,
   noPlace: 'what it belongs to is not in the project.',
   stale: 'this page is older than this edit. Reload the page.',
+  notLoaded: 'its floor could not be loaded. Try again.',
   absent: 'it is not in the project, so there is nothing to delete.',
   unfit: 'its values do not fit what is saved now.',
   laterUnfit: 'a later edit of it does not fit what is saved now.',

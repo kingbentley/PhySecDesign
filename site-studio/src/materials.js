@@ -1,3 +1,4 @@
+import { isLoaded } from './floorLoaded.js';
 import { catalogItemForDevice } from './catalog.js';
 import { CABLE_TYPES, routeLengthMeters, routeBillableMeters } from './cables.js';
 
@@ -35,6 +36,8 @@ export function buildBOM(project = {}) {
   const rows = new Map();
   const costs = project?.costs || {};
   for (const floor of list(project?.floors)) {
+    // A total that lacks a floor looks like a total (version 6 story 2.6; INV-1).
+    if (floor && !isLoaded(floor)) throw new Error('Not every floor is loaded.');
     const devices = list(floor?.devices).filter(device => device && typeof device === 'object');
     for (const device of devices) {
       const item = catalogItemForDevice(device);

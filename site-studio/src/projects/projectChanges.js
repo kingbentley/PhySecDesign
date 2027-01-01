@@ -193,13 +193,14 @@ const WITHHELD = { accountId: null, name: 'someone else', tokenName: null };
  * by itself. When that reading could not be made, the queue waits for one as above, and tells the page of another account.
  * `onNoAnswer` hears of a save or a reading that got no answer.
  * `onStates` hears how the items not saved stand, `onWaiting` of the news that waits, `onPutBack` which are to be shown again, `onTakeIn` which as the store
- * has them and `onNumbered` the labels the store named, as `createSaveQueue` has it; so are `onFailed`, `isInUse` and
+ * has them, `onFloor` a floor that is taken in and `onDeviceNews` the floors not loaded that there was news of a device on,
+ * and `onNumbered` the labels the store named, as `createSaveQueue` has it; so are `onFailed`, `isInUse` and
  * `later`, its clock.
  */
-export function createItemQueue({ contents, accountId, onSignedOut, onRole, onStates, onWaiting, onPutBack, onTakeIn, onFailed, drawNow, onNumbered, isInUse, mayEdit, roleMark = () => 0, later = (run, ms) => setTimeout(run, ms), ask = sendChange, look = (floors, isWanted) => readFloors((floor) => readProjectFor(contents.id, accountId, { floor }), { floors, isWanted }), lookAtClock = () => readProject(contents.id), session = () => joinSessionRead(), clock = serverClock(contents.serverTime), onNoAnswer = noteNoAnswer, onSetupOwed = () => noteTwoStepSetupRequired({ error: { code: 'two_step_setup_required' } }) }) {
+export function createItemQueue({ contents, accountId, onSignedOut, onRole, onStates, onWaiting, onPutBack, onTakeIn, onFloor, onDeviceNews, onFailed, drawNow, onNumbered, isInUse, mayEdit, roleMark = () => 0, later = (run, ms) => setTimeout(run, ms), ask = sendChange, look = (floors, isWanted) => readFloors((floor) => readProjectFor(contents.id, accountId, { floor }), { floors, isWanted }), lookAtClock = () => readProject(contents.id, { floor: randomUuid() }), session = () => joinSessionRead(), clock = serverClock(contents.serverTime), onNoAnswer = noteNoAnswer, onSetupOwed = () => noteTwoStepSetupRequired({ error: { code: 'two_step_setup_required' } }) }) {
   async function serverTime() {
     if (clock.now() === null) {
-      // The time is the server's, whoever is signed in.
+      // The time is the server's, whoever is signed in. The floor asked for is in no project, so no content comes with it.
       const read = await lookAtClock();
       if (read.kind === 'found') clock.set(read.project.serverTime);
     }
@@ -257,6 +258,10 @@ export function createItemQueue({ contents, accountId, onSignedOut, onRole, onSt
 
   const queue = createSaveQueue({
     items: asItems(contents),
+    // The floors whose content the opening did not read; every floor is loaded where the reading does not say.
+    unloaded: contents.floorsRead ? contents.floors.filter((floor) => !contents.floorsRead.has(floor.id)).map((floor) => floor.id) : [],
+    onFloor,
+    onDeviceNews,
     itemsOf: everyItemIn,
     mayEdit,
     onStates,

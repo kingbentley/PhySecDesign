@@ -18,7 +18,7 @@ const NO_VERSION = () => 0;
 const TAKE_LOCK = 'site-survey-design:put-back';
 const NONE_LEFT = new Map();
 /** What "Put back" says of an edit for what it did itself: that stays so, whatever comes in. */
-const OF_THE_PRESS = ['copy', 'later', 'laterSaved', 'left', 'unfit', 'laterUnfit'];
+const OF_THE_PRESS = ['copy', 'later', 'laterSaved', 'left', 'unfit', 'laterUnfit', 'notLoaded'];
 /** What would go now, or waits only for another that would: its row has the reason it had. */
 const NO_LINE = ['put', 'saved', 'later', 'laterSaved'];
 
@@ -27,8 +27,10 @@ const NO_LINE = ['put', 'saved', 'later', 'laterSaved'];
  * open. `inert` as the notice of pending input has it, while an alignment is being made. `onPutBack(rows, take)`, where the
  * person may edit the open project, puts them back and answers as `putBackKept` does, or null, and `judge(rows)` answers as
  * `decidePutBack` does of the page as it is now. `onNewsTaken(listener)` has `listener` told of each check's news.
+ * `onLoadFloors(rows)`, for a project opened floor by floor (version 6 story 2.6), answers null where the floors of the
+ * rows are loaded, else `{ done, cancel }`: "Put back" waits for `done` before it asks for the browser's lock.
  */
-export default function KeptNotices({ where, inProject, inert, onPutBack, judge, onNewsTaken }) {
+export default function KeptNotices({ where, inProject, inert, onPutBack, onLoadFloors, judge, onNewsTaken }) {
   const kept = useContext(KeptOffers);
   useSyncExternalStore(kept?.watch.subscribe ?? NEVER_CHANGES, kept?.watch.version ?? NO_VERSION);
   const notices = kept?.isShown ? keptNotices({ groups: kept.watch.shown(kept.accountId), where }) : [];
@@ -79,11 +81,12 @@ export default function KeptNotices({ where, inProject, inert, onPutBack, judge,
   const id = useId();
   useEffect(() => {
     live.current = true;
-    return () => { live.current = false; };
+    return () => { live.current = false; press.current?.cancel?.(); };
   }, []);
 
   function takeBack(what) {
     if (press.current?.what !== what) return;
+    press.current.cancel?.();
     press.current = null;
     setPressed(null);
   }
@@ -113,6 +116,7 @@ export default function KeptNotices({ where, inProject, inert, onPutBack, judge,
     if (openOf === null || open) return;
     // Another tab took them: the one that came second says so (E03-REQ-35).
     if (!isOwnTaking.current && onPutBack && kept?.isShown) setSaid([NOTHING_LEFT]);
+    takeBack('load');
     takeBack('putBack');
     takeBack('discard');
     closed.current = openOf;
@@ -168,6 +172,18 @@ export default function KeptNotices({ where, inProject, inert, onPutBack, judge,
     setSaid([]);
     setLeft(NONE_LEFT);
     judged.current = new Set();
+    // The floors of these edits first: none of them is judged on a floor that the page has not loaded.
+    const loading = onLoadFloors?.(asked);
+    if (loading) {
+      const mine = { what: 'load', projectId, cancel: loading.cancel };
+      press.current = mine;
+      setPressed(mine);
+      await loading.done;
+      // Taken back meanwhile: the panel closed, Escape, or "Discard".
+      if (!live.current || press.current !== mine) return 'unwanted';
+      press.current = null;
+      setPressed(null);
+    }
     let isDone = false;
     const answer = await pressFor('putBack', projectId, {
       act: () => {
@@ -190,7 +206,7 @@ export default function KeptNotices({ where, inProject, inert, onPutBack, judge,
     });
     return isDone ? 'own' : answer;
   }
-  const takeAllBack = () => { takeBack('putBack'); takeBack('discard'); };
+  const takeAllBack = () => { takeBack('load'); takeBack('putBack'); takeBack('discard'); };
   function close() {
     takeAllBack();
     closed.current = openOf;

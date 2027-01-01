@@ -5,9 +5,11 @@ import { itemChanges } from "../shared/projectItems";
 import { OperationRefusal } from "../server/objects/ObjectBase";
 import type { ProjectRoom } from "../server/project-room/ProjectRoom";
 import { NO_ANSWER } from "../src/admin/postJson.js";
+import { createNewsChecks } from "../src/projects/newsChecks.js";
 import { createItemQueue } from "../src/projects/projectChanges.js";
 import { readFloors } from "../src/projects/projectsClient.js";
-import { nameRemoved, sharedProjectModel, withAdded, withName } from "../src/projects/sharedProject.js";
+import { nameRemoved, sharedProjectModel, withAdded, withLoaded, withName, withoutCounts } from "../src/projects/sharedProject.js";
+import { floorsNotLoaded, isLoaded } from "../src/floorLoaded.js";
 import { comparison, heldChoices } from "../src/sync/conflict.js";
 import { ITEM_KINDS, everyItemIn, objectOf, takeLabels, withItem, withNumbers, withPlaced, withPutBack, withTakenIn } from "../src/sync/itemKinds.js";
 import { CONFLICT, itemKey, SAVING } from "../src/sync/saveState.js";
@@ -41,6 +43,15 @@ import { refused, settled, SERVER_TIME, uuid } from "./save-queue-helpers";
 // another version than the one compared; a press that is taken was for the values shown, and the page then has the saved
 // ones with the chosen own ones over them, so that nothing that only the other changed is taken back; and at the end every
 // conflict has its saved version, can be ended, and is.
+//
+// With `floors` (version 6 story 2.6, part 2; project-floors-random.test.ts) the project has four floors with items of
+// most kinds, each page opens with the first floor alone, and its checks and readings of floors are the line that the page
+// has (projects/newsChecks.js): floors are chosen and given up, windows that need every floor are opened and closed, the
+// page is hidden, covered and back, and the agent adds, changes and deletes on the floors that a page has not loaded.
+// Checked besides: no item on a floor that the store does not have it on; a floor that is not loaded has no list; a floor
+// that is taken in has just what its reading held; no request of an item on a floor not loaded; each accepted change is
+// judged value by value: what it replaces was shown to that person or was their own; and at the end, with every floor
+// opened, both pages are as the store.
 
 const tally: Record<string, number> = {};
 const count = (what: string, by = 1) => { tally[what] = (tally[what] ?? 0) + by; };
@@ -60,6 +71,8 @@ vi.mock("../src/sync/intake.js", async (original) => {
 });
 
 const STEPS = 130;
+/** The longer runs of the floors: readings and presses take steps of their own. */
+const FLOOR_STEPS = 220;
 
 const randomFrom = (seed: number) => () => {
   seed = (seed + 0x6d2b79f5) | 0;
@@ -112,7 +125,7 @@ function seedIdentifiers(seed: number) {
   vi.spyOn(crypto, "randomUUID").mockImplementation(() => `${hex(8)}-${hex(4)}-4${hex(3)}-8${hex(3)}-${hex(12)}`);
 }
 
-async function run(seed: number, room: ProjectRoom, projectId: string, chooses = false) {
+async function run(seed: number, room: ProjectRoom, projectId: string, chooses = false, floors = false) {
   serial = 0;
   const random = randomFrom(seed);
   const pick = <T>(of: T[]) => of[Math.floor(random() * of.length)]!;
@@ -138,12 +151,40 @@ async function run(seed: number, room: ProjectRoom, projectId: string, chooses =
 
   /** Every version each item has had in the store, `values` null for its deletion, and who made it. */
   const history = new Map<string, { version: number; values: Obj | null; by: string }[]>();
+  /** The floor of each item that stands on one, and how often something on each floor was added, changed or deleted. */
+  const floorOf = new Map<string, string>();
+  const changesOn = new Map<string, number>();
+  const changed = (floor: string | undefined) => { if (floor) changesOn.set(floor, (changesOn.get(floor) ?? 0) + 1); };
   const nameValues = (item: string, one: Obj) => (item === "building" ? { name: one.name.value } : { name: one.name.value, buildingId: one.buildingId });
   const record = (made: { buildings: Obj[]; floors: Obj[]; items: Obj[]; deleted: Obj[] }, by: string) => {
     const add = (key: string, entry: { version: number; values: Obj | null; by: string }) => history.set(key, [...(history.get(key) ?? []), entry]);
     for (const item of ["building", "floor"]) for (const one of made[`${item}s` as "floors"]) add(`${item} ${one.id}`, { version: one.version!, values: nameValues(item, one), by });
-    for (const one of made.items) add(itemKey(one as never), { version: one.version, values: valuesOf(one.item, kindOf(one.item).shown(one)), by });
-    for (const one of made.deleted) add(itemKey(one as never), { version: history.get(itemKey(one as never))!.at(-1)!.version, values: null, by });
+    for (const one of made.items) {
+      add(itemKey(one as never), { version: one.version, values: valuesOf(one.item, kindOf(one.item).shown(one)), by });
+      if (one.floorId) floorOf.set(itemKey(one as never), one.floorId);
+      changed(one.floorId);
+    }
+    for (const one of made.deleted) {
+      add(itemKey(one as never), { version: history.get(itemKey(one as never))!.at(-1)!.version, values: null, by });
+      changed(floorOf.get(itemKey(one as never)));
+    }
+  };
+  /** What each page has shown of each value, so that a change is judged by what it replaces. */
+  const seen = new Map<string, Set<string>>();
+  /** Whether what `who` replaced in the store, value by value, was shown to them or was their own. */
+  const judge = (who: string, made: Obj) => {
+    for (const one of [...made.items, ...made.buildings.map((each: Obj) => ({ ...each, item: "building" })), ...made.floors.map((each: Obj) => ({ ...each, item: "floor" }))]) {
+      const key = itemKey(one as never);
+      const all = history.get(key)!;
+      const [before, now] = [all.at(-2), all.at(-1)!];
+      if (!before?.values || !now.values) continue;
+      for (const [name, value] of Object.entries(before.values)) {
+        if (text(now.values[name]) === text(value)) continue;
+        const own = all.slice(0, -1).some((each) => each.by === who && each.values !== null && text(each.values[name]) === text(value));
+        if (own || seen.get(who)!.has(`${key}|${name}|${text(value)}`)) count("value replaced that was seen or own");
+        else seen.get(who)!.add(`unseen ${key}|${name}|${text(value)} by ${before.by}`);
+      }
+    }
   };
   const operations = new Map<string, string>();
   /** What the room answers a request of `who`'s, as the route has it. */
@@ -158,6 +199,7 @@ async function run(seed: number, room: ProjectRoom, projectId: string, chooses =
       if (!operations.has(body.operationId)) {
         operations.set(body.operationId, who);
         record(made, who);
+        if (floors && seen.has(who)) judge(who, made);
       }
       return { status: 200, body: made };
     } catch (error) {
@@ -177,10 +219,28 @@ async function run(seed: number, room: ProjectRoom, projectId: string, chooses =
     expect(reply.status, said(`set-up ${item} ${JSON.stringify(reply.body)}`)).toBe(200);
   }
   record({ buildings: first.buildings, floors: first.floors, items: [], deleted: [] }, "init");
-  expect((contents().items as Obj[]).map((one) => one.id).sort(), said("the store holds what the set-up adds")).toEqual([cameraA, cameraB, wallA, wallB, route, zone, note].sort());
+  const ids = [cameraA, cameraB, wallA, wallB, route, zone, note];
+  /** Three more floors, each with two cameras, a wall, a route, a zone and a note. */
+  for (let n = 2; floors && n <= 4; n += 1) {
+    const id = uuid(), [one, two, wall_, route_, zone_, note_] = [uuid(), uuid(), uuid(), uuid(), uuid(), uuid()];
+    const added = await agent([{ action: "add", item: "floor", id, buildingId: first.buildings[0].id, name: `Level ${n}` }]);
+    expect(added.status, said(`set-up floor ${JSON.stringify(added.body)}`)).toBe(200);
+    const of = make(pick, [one, two]) as Record<string, () => Obj>;
+    for (const [item, itemId] of [["device", one], ["device", two], ["obstruction", wall_], ["route", route_], ["zone", zone_], ["note", note_]] as const) {
+      const reply = await agent([{ action: "add", item, id: itemId, floorId: id, values: valuesOf(item, objectOf(item, itemId, of[item]!() as never, undefined as never) as Obj) }]);
+      expect(reply.status, said(`set-up ${item} ${JSON.stringify(reply.body)}`)).toBe(200);
+      ids.push(itemId);
+    }
+  }
+  expect((contents().items as Obj[]).map((one) => one.id).sort(), said("the store holds what the set-up adds")).toEqual(ids.sort());
+  /** The floors that a page may have yet to read: any other comes to it by news, whole, and is loaded from the start. */
+  const setUp = new Set((contents().floors as Obj[]).map((floor) => floor.id));
 
   function page(who: string) {
-    const opened = contents();
+    // With floors, as the page opens: the first floor's content alone, with the number of devices on each.
+    const whole_ = contents();
+    const one_ = readRoom();
+    const opened = floors ? { ...one_, items: [...one_.projectItems, ...one_.floor.items], floorsRead: new Set([one_.floor.floorId]) } : whole_;
     const shared = { ...opened, id: projectId, name: "Made up", serverTime: SERVER_TIME, accountId: who };
     let project = sharedProjectModel(shared) as unknown as Obj;
     let role = "editor", mayEdit = true, since = opened.sequence as number, isHidden = false;
@@ -204,6 +264,8 @@ async function run(seed: number, room: ProjectRoom, projectId: string, chooses =
     const taken = new Map();
     /** Every state of an item that the page has drawn; the items the person edited; and the edits not yet in the store. */
     const shown = new Set<string>();
+    const shownValues = new Set<string>();
+    seen.set(who, shownValues);
     const touched = new Set<string>();
     const removed = new Set<string>();
     const unanswered = new Set<string>();
@@ -249,6 +311,8 @@ async function run(seed: number, room: ProjectRoom, projectId: string, chooses =
       // As the page does (flushSync): with what was set before it, in order.
       onTakeIn: (items: unknown) => { checkRule(); renders.push((now) => withTakenIn(now as never, items as never) as never); render(); },
       onPutBack: (items: unknown) => void renders.push((now) => withPutBack(now as never, items as never) as never),
+      onFloor: ({ floorId, items }: { floorId: string; items: Obj[] }) => { checkRule(); renders.push((now) => withLoaded(now as never, floorId as never, items as never) as never); render(); },
+      onDeviceNews: (ids_: string[]) => void renders.push((now) => withoutCounts(now as never, ids_ as never) as never),
       onNumbered: (devices: any) => {
         takeLabels(taken, devices);
         const all = [...taken.values()];
@@ -274,6 +338,7 @@ async function run(seed: number, room: ProjectRoom, projectId: string, chooses =
         const [change] = body.changes;
         const key = itemKey(change);
         if (!touched.has(key)) wrong.push(`${key} was sent and nobody edited it here`);
+        if (change.item !== "building" && change.item !== "floor" && floorOf.has(key) && unloaded(floorOf.get(key)!)) wrong.push(`${key} is sent, of a floor that is not loaded`);
         if (change.action === "add" && told.get(key)?.values === null) wrong.push(`${key} is added again, though known to be deleted`);
         if (change.action === "delete" && !removed.has(key)) wrong.push(`${key} is deleted, which nobody did here`);
         // A rename's name is its one value.
@@ -297,9 +362,101 @@ async function run(seed: number, room: ProjectRoom, projectId: string, chooses =
     queue.open();
 
     const find = (key: string, now = project) => (everyItemIn(now as never) as unknown as (Ref & { object: Obj })[]).find((one) => itemKey(one) === key);
+    const unloaded = (floor: string) => (project.floors as Obj[]).some((each) => each.id === floor && !isLoaded(each as never));
+    /** The floors that the page has every list of. */
+    const loadedFloors = () => (project.floors as Obj[]).filter((each) => isLoaded(each as never));
     const see = () => {
-      for (const one of everyItemIn(project as never) as unknown as (Ref & { object: Obj })[]) shown.add(`${itemKey(one)} ${text(valuesOf(one.item, one.object))}`);
+      for (const one of everyItemIn(project as never) as unknown as (Ref & { object: Obj })[]) {
+        const key = itemKey(one), values = valuesOf(one.item, one.object);
+        shown.add(`${key} ${text(values)}`);
+        if (floors) for (const [name, value] of Object.entries(values)) shownValues.add(`${key}|${name}|${text(value)}`);
+      }
     };
+
+    // The line of checks and readings of floors, as ProjectPage.jsx has it.
+    /** The check that the line has sent and that has no answer, and what the room has answered to it. */
+    let lineCheck: { since: number; signal: AbortSignal; resolve: (value: unknown) => void } | null = null;
+    /** The reading of a floor that the line has sent, with what the room held when it was sent, now and then. */
+    let floorReading: { floor: string; signal: AbortSignal; resolve: (value: unknown) => void; early: Obj | null; changes: number; done?: boolean } | null = null;
+    /** The reading whose answer is being given to the line. */
+    let answering: { changes: number } | null = null;
+    let lineWaits: (() => void)[] = [];
+    let isBarred = false, hasParts = false;
+    /** The changes of each floor that the page had when it opened, and the floors that it has read since. */
+    const openedWith = new Map(changesOn);
+    const readSince = new Set<string>();
+    /** The windows that wait for every floor. */
+    const windows: (() => void)[] = [];
+    const lineNow = () => {
+      if (lineCheck?.signal.aborted) lineCheck = null;
+      if (floorReading && (floorReading.signal.aborted || floorReading.done)) floorReading = null;
+    };
+    const takeRole = (now: string) => {
+      const may = now === "editor";
+      if (may === mayEdit) return;
+      mayEdit = may;
+      log.push(`${who} may ${may}`);
+      if (may) queue.resume();
+      else {
+        inUse.clear();
+        queue.mayEditChanged();
+        queue.judgeNews();
+      }
+    };
+    const line = floors ? createNewsChecks({
+      accountId: who,
+      since,
+      ask: (from: number, signal: AbortSignal) => new Promise((resolve) => { lineCheck = { since: from, signal, resolve }; }),
+      take(outcome: Obj) {
+        if (outcome.kind !== "news") return true;
+        takeRole(outcome.role);
+        const operations_ = outcome.operations as Obj[] | undefined;
+        if (!operations_) return true;
+        let isWhole = true;
+        for (const { changed: made, deleted } of operations_) for (const one of [...made.items, ...deleted]) {
+          const floor = one.floorId ?? floorOf.get(itemKey(one as never));
+          if (floor && unloaded(floor)) { isWhole = false; count(`news dropped ${one.item}`); }
+          else if (floor && readSince.has(floor)) count("changed after its floor was read");
+        }
+        if (!queue.takeNews(operations_)) return false;
+        for (const { changed: made, deleted } of operations_) hearAll({ ...made, deleted });
+        for (const { changed: made, deleted } of operations_) for (const one of [...made.items, ...deleted]) count(`news of ${one.item}`);
+        if (chance(0.1)) { count("taken twice"); queue.takeNews(operations_); }
+        if (past.length && chance(0.15)) { count("taken again late"); queue.takeNews(pick(past)); }
+        // Nothing is kept of news that was dropped, so such an answer given again after a floor was read would bring back
+        // what has been deleted since. The line never does that: one request is out, an abandoned answer counts for
+        // nothing, and the number to ask from only goes on. So only news of which all was taken is given again.
+        if (isWhole) past.push(operations_);
+        return true;
+      },
+      readSession: () => Promise.resolve(),
+      askFloor: (floor: string, signal: AbortSignal) => new Promise((resolve) => {
+        const reading_ = { floor, signal, resolve, early: chance(0.5) ? structuredClone(readRoom(floor)) : null, changes: changesOn.get(floor) ?? 0 };
+        floorReading = reading_;
+        signal.addEventListener("abort", () => { if (!(reading_ as { done?: boolean }).done) count("reading given up"); }, { once: true });
+      }),
+      takeFloor(floor: string, found: Obj[], now: string) {
+        takeRole(now);
+        const mine = answering!;
+        if (!queue.load(floor, found)) return false;
+        readSince.add(floor);
+        const here = (everyItemIn(project as never) as unknown as (Ref & { object: Obj })[]).filter((one) => one.floorId === floor && one.item !== "floor" && one.item !== "building");
+        // What the floor has is what its reading held, and no more: one floor's content is never on another.
+        const held = found.map((one) => `${itemKey(one as never)} ${text(valuesOf(one.item, kindOf(one.item).shown(one)))}`).sort();
+        const onPage = here.map((one) => `${itemKey(one)} ${text(valuesOf(one.item, one.object))}`).sort();
+        if (text(held) !== text(onPage)) wrong.push(`floor ${floor.slice(0, 4)} is taken in as ${text(onPage)}, where its reading held ${text(held)}`);
+        for (const one of found) hear(itemKey(one as never), one.version, valuesOf(one.item, kindOf(one.item).shown(one)));
+        count("floor read");
+        count((mine.changes > (openedWith.get(floor) ?? 0)) ? "floor read after changes of it" : "floor read before any change of it");
+        if ((changesOn.get(floor) ?? 0) > mine.changes) count("floor changed while it was read");
+        if (hasParts) count("floor read between two parts");
+        log.push(`${who} takes in floor ${floor.slice(0, 4)}: ${found.map((one) => `${one.id.slice(0, 4)}@${one.version}`).join(" ")}`);
+        return true;
+      },
+      later: (run: () => void) => void lineWaits.push(run),
+    } as never) : null;
+    const runLineWaits = () => { const now = lineWaits; lineWaits = []; for (const waited of now) waited(); };
+    line?.start();
     const render = () => {
       const now = renders;
       renders = [];
@@ -438,7 +595,38 @@ async function run(seed: number, room: ProjectRoom, projectId: string, chooses =
       render,
       /** Draws what waits, and answers whether anything did. */
       take: () => { if (!renders.length) return false; render(); return true; },
-      isQuiet: () => !renders.length && !sent.some((one) => one.reply !== "gone") && !late.length && !readings.length && !clocks.length && !putOff.length && !check && !parts.length,
+      isQuiet: () => { lineNow(); return !renders.length && !sent.some((one) => one.reply !== "gone") && !late.length && !readings.length && !clocks.length && !putOff.length && !check && !parts.length && !floorReading; },
+      /** A floor that is not loaded is chosen in the list, or the floor shown, which ends that choice. */
+      async chooseFloor() {
+        const unread = floorsNotLoaded(project as never) as string[];
+        if (!unread.length) return;
+        const floor = pick(unread);
+        log.push(`${who} chooses floor ${floor.slice(0, 4)}`);
+        count("floor chosen");
+        line!.choose(floor as never, (() => count("floor cannot be loaded")) as never);
+        await settled();
+      },
+      async giveUpFloor() { line!.choose(null); await settled(); },
+      async openWindow() {
+        const unread = floorsNotLoaded(project as never) as string[];
+        if (!unread.length) return;
+        count("window opened");
+        windows.push(line!.need(unread as never, ((_: string, isRead: boolean) => { if (!isRead) count("window not shown"); }) as never) as () => void);
+        await settled();
+      },
+      async closeWindow() { windows.shift()?.(); await settled(); },
+      async bar() { isBarred = !isBarred; if (isBarred) count("covered"); line!.silence({ hidden: isHidden, barred: isBarred }); await settled(); },
+      async back() { line!.back({ isOnline: chance(0.5) }); await settled(); },
+      /** Every floor is opened, as by a window, and the page is neither hidden nor covered. */
+      async openAll() {
+        isHidden = false;
+        isBarred = false;
+        line!.silence({ hidden: false, barred: false });
+        const unread = floorsNotLoaded(project as never) as string[];
+        if (unread.length) line!.need(unread as never, (() => {}) as never);
+        await settled();
+      },
+      unreadFloors: () => floorsNotLoaded(project as never) as string[],
       /** A value of an item is changed, as a field or a handle does it: over what the page has as it draws it. */
       open() {
         const conflicts = rows.filter((row) => row.state === CONFLICT);
@@ -500,10 +688,10 @@ async function run(seed: number, room: ProjectRoom, projectId: string, chooses =
       add() {
         if (!mayEdit) return;
         const item = pick(["obstruction", "device", "route", "zone", "note", "analysis", "placement", "capacity", "floor", "building"]);
-        const floors = project.floors as Obj[];
-        const floor = pick(floors);
+        // A person is on a floor that is loaded.
+        const floor = pick(loadedFloors());
         if (item === "floor" || item === "building") {
-          if (floors.length > 4) return;
+          if ((project.floors as Obj[]).length > (floors ? 6 : 4)) return;
           const id = uuid(), first = item === "building" ? uuid() : id, name = `${item} ${seed} ${log.length} ${who}`;
           const made = { item, id, buildingId: item === "floor" ? floor.buildingId : undefined, floorId: first, name };
           for (const [kind, one] of item === "building" ? [["building", id], ["floor", first]] : [["floor", id]]) {
@@ -534,7 +722,7 @@ async function run(seed: number, room: ProjectRoom, projectId: string, chooses =
       /** Settings that the page does not show are set, over what it has drawn. */
       settings() {
         if (!mayEdit) return;
-        const floor = pick(project.floors as Obj[]);
+        const floor = pick(loadedFloors());
         const item = pick(["analysis", "capacity", "placement"]);
         const ref = { item, id: item === "capacity" ? projectId : floor.id, floorId: item === "capacity" ? null : floor.id };
         const key = itemKey(ref as never);
@@ -552,10 +740,10 @@ async function run(seed: number, room: ProjectRoom, projectId: string, chooses =
         if (names.length && chance(0.3)) {
           const { item, id } = pick(names) as unknown as Ref;
           if (!queue.isUnsent({ item, id })) return;
-          const floors = (project.floors as Obj[]).filter((floor) => floor.id === id || floor.buildingId === id);
+          const gone = (project.floors as Obj[]).filter((floor) => floor.id === id || floor.buildingId === id);
           // What is on a removed floor goes with it, as the person chose.
-          for (const floor of floors) { edits.delete(`floor ${floor.id}`); removed.add(`floor ${floor.id}`); }
-          for (const each of items()) if (floors.some((floor) => floor.id === each.floorId)) { edits.delete(itemKey(each)); inUse.delete(itemKey(each)); removed.add(itemKey(each)); }
+          for (const floor of gone) { edits.delete(`floor ${floor.id}`); removed.add(`floor ${floor.id}`); }
+          for (const each of items()) if (gone.some((floor) => floor.id === each.floorId)) { edits.delete(itemKey(each)); inUse.delete(itemKey(each)); removed.add(itemKey(each)); }
           log.push(`${who} removes ${item} ${id.slice(0, 4)}`);
           count(`remove unsent ${item}`);
           edits.delete(`${item} ${id}`);
@@ -590,7 +778,7 @@ async function run(seed: number, room: ProjectRoom, projectId: string, chooses =
       begin() {
         if (!mayEdit) return;
         if (renders.length) render();
-        const floor = pick(project.floors as Obj[]);
+        const floor = pick(loadedFloors());
         const settings: Ref[] = [{ item: "analysis", id: floor.id, floorId: floor.id }, { item: "capacity", id: projectId, floorId: null }];
         const missing = settings.filter((ref) => !find(itemKey(ref as never)) && !edits.has(itemKey(ref as never)));
         // A deletion that was taken back, begun with again, more often than any other.
@@ -612,7 +800,7 @@ async function run(seed: number, room: ProjectRoom, projectId: string, chooses =
         const one = find(key);
         inUse.delete(key);
         const [item, id] = key.split(" ") as [string, string];
-        if (!one && !edits.has(key) && mayEdit && chance(0.7) && (item === "capacity" || (item === "analysis" && (project.floors as Obj[]).some((floor) => floor.id === id)))) {
+        if (!one && !edits.has(key) && mayEdit && chance(0.7) && (item === "capacity" || (item === "analysis" && loadedFloors().some((floor) => floor.id === id)))) {
           const ref = { item, id, floorId: item === "capacity" ? null : id };
           const object = objectOf(item as never, id, (make(pick, []) as Record<string, () => Obj>)[item]!() as never, undefined as never) as Obj;
           log.push(`${who} finishes the first ${item} ${id.slice(0, 4)}`);
@@ -678,6 +866,21 @@ async function run(seed: number, room: ProjectRoom, projectId: string, chooses =
         await serve(who, one.body, role);
       },
       async read(calm = false) {
+        lineNow();
+        const floor_ = floorReading;
+        if (floor_ && (calm || !readings.length || chance(0.6))) {
+          floor_.done = true;
+          floorReading = null;
+          answering = floor_;
+          if (!calm && chance(0.12)) { count("floor without an answer"); floor_.resolve({ kind: "failed", noAnswer: true }); }
+          else if (!calm && chance(0.1)) { count("floor answer unusable"); floor_.resolve({ kind: "failed" }); }
+          else {
+            const found = (!calm && floor_.early) || readRoom(floor_.floor);
+            floor_.resolve({ kind: "found", project: { ...found, id: projectId, name: "Made up", serverTime: SERVER_TIME, accountId: who, role } });
+          }
+          await settled();
+          return;
+        }
         const reading = readings.shift();
         if (!reading) return;
         if (!calm && chance(0.2)) reading.resolve({ kind: "failed", noAnswer: true });
@@ -697,7 +900,14 @@ async function run(seed: number, room: ProjectRoom, projectId: string, chooses =
       },
       /** A check is sent: the answer is what the room has now, the whole or a first part of it. */
       send(calm = false) {
-        if (check || isHidden) return;
+        if (line) {
+          lineNow();
+          if (!lineCheck) runLineWaits();
+          lineNow();
+          const asked_ = lineCheck as { since: number } | null;
+          if (check || !asked_) return;
+          since = asked_.since;
+        } else if (check || isHidden) return;
         const answer = op("readNews", { admission: admission(who, role), since });
         let { operations: all, sequence, isMore } = answer;
         if (!calm && all.length > 1 && chance(0.3)) {
@@ -709,6 +919,23 @@ async function run(seed: number, room: ProjectRoom, projectId: string, chooses =
         check = { operations: all, sequence, role, isMore };
       },
       async answer(calm = false) {
+        if (line) {
+          lineNow();
+          if (!check) return;
+          const answered = check, asked_ = lineCheck as { since: number; resolve: (value: unknown) => void } | null;
+          check = null;
+          // Given up meanwhile, by a floor that was chosen or a page that was covered.
+          if (!asked_ || asked_.since !== since) { count("check given up"); return; }
+          lineCheck = null;
+          if (!calm && chance(0.12)) { count("check lost"); asked_.resolve({ kind: "noAnswer" }); }
+          else {
+            if (answered.isMore) count("answer in parts");
+            hasParts = answered.isMore;
+            asked_.resolve({ kind: "news", accountId: who, role: answered.role, sequence: answered.sequence, isMore: answered.isMore, operations: answered.operations });
+          }
+          await settled();
+          return;
+        }
         if (!check) return;
         const mine = check;
         check = null;
@@ -752,9 +979,9 @@ async function run(seed: number, room: ProjectRoom, projectId: string, chooses =
         await changeRole();
         await settled();
       },
-      hide() { isHidden = !isHidden; if (isHidden) count("hidden"); },
+      hide() { isHidden = !isHidden; if (isHidden) count("hidden"); line?.silence({ hidden: isHidden, barred: isBarred }); },
       show() { isHidden = false; },
-      pass() { const now = putOff; putOff = []; for (const waited of now) waited(); },
+      pass() { const now = putOff; putOff = []; for (const waited of now) waited(); runLineWaits(); },
       takeRole() { role = role === "editor" ? "viewer" : "editor"; count(`role ${role}`); },
       giveRole() { role = "editor"; },
       sendAgain() {
@@ -792,6 +1019,17 @@ async function run(seed: number, room: ProjectRoom, projectId: string, chooses =
         const onPage = items();
         const keys = onPage.map(itemKey);
         expect(new Set(keys).size, said(`${who} has an item twice`)).toBe(keys.length);
+        if (floors) {
+          // Each on the floor that the store has it on, and nothing on a floor that is not loaded.
+          for (const one of onPage) {
+            const at = floorOf.get(itemKey(one));
+            if (at && one.item !== "floor" && one.item !== "building") expect(one.floorId, said(`${who}: ${itemKey(one)} is on another floor`)).toBe(at);
+          }
+          for (const floor of project.floors as Obj[]) if (!isLoaded(floor as never)) expect(setUp.has(floor.id), said(`${who}: a floor that came by news is not loaded`)).toBe(true);
+          for (const floor of project.floors as Obj[]) if (!isLoaded(floor as never)) expect(Object.keys(floor).filter((name) => !["id", "buildingId", "name", "notLoaded", "devicesTold"].includes(name)), said(`${who}: a floor not loaded has lists`)).toEqual([]);
+          expect([...shownValues].filter((one) => one.startsWith("unseen ")), said(`${who} replaced a value that was neither shown nor own`)).toEqual([]);
+          for (const floor of readSince) expect(unloaded(floor), said(`${who}: a floor that was read is not loaded`)).toBe(false);
+        }
         if (renders.length) return;
         const out = new Set([...sent.filter((one) => one.reply !== "gone"), ...late].map((one) => itemKey(one.body.changes[0])));
         for (const [key, { version, values }] of told) {
@@ -800,6 +1038,8 @@ async function run(seed: number, room: ProjectRoom, projectId: string, chooses =
           const known = queue.known({ item, id });
           if (queue.theirs({ item, id }) && !listed_ && known) expect.fail(said(`${who}: theirs stands beside ${key}, which is not listed`));
           if (listed_ || inUse.has(key) || out.has(key) || clocks.length || removed.has(key)) continue;
+          // Nothing is said of what stands on a floor that the page has not loaded.
+          if (item !== "building" && item !== "floor" && floorOf.has(key) && unloaded(floorOf.get(key)!)) continue;
           if (known) expect(known.version, said(`${who}: known of ${key} is older than was told`)).toBeGreaterThanOrEqual(version);
           const now = onPage.find((one) => itemKey(one) === key);
           const page_ = now ? text(valuesOf(now.item, now.object)) : null;
@@ -826,6 +1066,7 @@ async function run(seed: number, room: ProjectRoom, projectId: string, chooses =
         }
       },
       end_() {
+        if (floors) expect(floorsNotLoaded(project as never), said(`${who}: a floor is not loaded with everything answered`)).toEqual([]);
         const store = contents();
         const held = new Map<string, Obj>();
         for (const item of ["building", "floor"]) for (const one of store[`${item}s`]) held.set(`${item} ${one.id}`, nameValues(item, one));
@@ -873,6 +1114,7 @@ async function run(seed: number, room: ProjectRoom, projectId: string, chooses =
     ["change", 16], ["add", 8], ["remove", 5], ["rename", 3], ["begin", 7], ["end", 5], ["process", 14], ["deliver", 13], ["arrive", 3], ["read", 4],
     ["send", 12], ["answer", 11], ["tell", 5], ["settings", 12], ["hide", 1], ["pass", 6], ["takeRole", 1], ["giveRole", 1], ["sendAgain", 1], ["resume", 2], ["take", 6],
     ...(chooses ? [["open", 14], ["lookAt", 14], ["choose", 24]] as const : []),
+    ...(floors ? [["chooseFloor", 2], ["giveUpFloor", 1], ["openWindow", 1], ["closeWindow", 1], ["bar", 1], ["back", 2], ["read", 10]] as const : []),
   ] as const;
   const total = acts.reduce((sum, [, weight]) => sum + weight, 0);
   // Only a page that something happened to is looked at: a check is most of what a run costs.
@@ -883,11 +1125,37 @@ async function run(seed: number, room: ProjectRoom, projectId: string, chooses =
     for (const one of pages) expect(one.wrong, said("noted")).toEqual([]);
     if (chooses) for (const one of pages) one.tallyStates();
   };
-  for (let turn = 0; turn < STEPS; turn += 1) {
+  /** The agent adds something on any floor, a page's unloaded ones among them, and now and then deletes it at once. */
+  const agentOnAFloor = async () => {
+    const store = contents();
+    const unread = pages.flatMap((page) => page.unreadFloors());
+    const floor = unread.length && chance(0.7) ? pick(unread) : (pick(store.floors as Obj[]).id as string);
+    const cameras = (store.items as Obj[]).filter((each) => each.item === "device" && each.floorId === floor).map((each) => each.id);
+    const item = pick(["obstruction", "device", "route", "zone", "note", "analysis", "placement"]);
+    const values = (make(pick, cameras) as Record<string, () => Obj | null>)[item]!();
+    if (!values) return;
+    // The settings of a floor are one each, under its identifier: added once.
+    const id = item === "analysis" || item === "placement" ? floor : uuid();
+    const reply = await agent([{ action: "add", item, id, floorId: floor, values: valuesOf(item, objectOf(item as never, id, values as never, undefined as never) as Obj) }]);
+    if (reply.status !== 200) return;
+    count(`agent adds ${item}`);
+    log.push(`agent adds ${item} ${id.slice(0, 4)} on ${floor.slice(0, 4)}`);
+    if (DELETABLE.includes(item) && chance(0.35)) {
+      await agent([{ action: "delete", item, id, version: 1 }]);
+      count("agent adds and deletes");
+      log.push(`agent deletes ${id.slice(0, 4)} again`);
+    }
+  };
+  for (let turn = 0; turn < (floors ? FLOOR_STEPS : STEPS); turn += 1) {
     let acted: (typeof pages)[number] | undefined;
     // Now and then the agent changes or deletes what a page added and has not heard of.
     const unheard = new Set(pages.flatMap((page) => page.unheard()));
     const fresh = unheard.size && chance(0.2) ? (contents().items as Obj[]).filter((each) => unheard.has(itemKey(each as never))) : [];
+    if (floors && chance(0.07)) {
+      await agentOnAFloor();
+      await step();
+      continue;
+    }
     const under = chooses && chance(0.3) ? (contents().items as Obj[]).filter((each) => pages.some((page) => [...page.onItsWay(), ...page.comparing()].includes(itemKey(each as never)))) : [];
     if (under.length) {
       // Changed once more, after the press and before the store has the chosen values (E05-REQ-28).
@@ -970,6 +1238,7 @@ async function run(seed: number, room: ProjectRoom, projectId: string, chooses =
     }
     expect(pages.map((one) => one.isQuiet()), said("not quiet")).toEqual([true, true]);
   };
+  if (floors) for (const one of pages) await one.openAll();
   await answerAll();
   for (const one of pages) one.sendAgain();
   await step();
@@ -1055,6 +1324,35 @@ export function newsRuns(from: number, to: number, found: number[] = []) {
       }
       console.log(JSON.stringify(Object.fromEntries(Object.entries(tally).sort())));
       expectCounts();
+    }, 900_000);
+  });
+}
+
+// Of the runs with floors: floors read before, during and after changes of them, readings given up and between two parts,
+// news dropped of each kind, and each outcome of a reading.
+function expectFloors() {
+  const at = (least: number, ...what: string[]) => { for (const one of what) expect(tally[one] ?? 0, one).toBeGreaterThanOrEqual(least); };
+  at(1000, "floor read", "floor read after changes of it", "changed after its floor was read");
+  at(500, "floor chosen", "value replaced that was seen or own", "agent adds and deletes");
+  at(100, "window opened", "reading given up", "floor changed while it was read", "floor read between two parts", "check given up", "covered");
+  // A page reads each floor once, so few are read before anyone has changed them.
+  at(30, "floor read before any change of it", "floor without an answer", "floor answer unusable");
+  for (const kind of ["obstruction", "device", "route", "zone", "note"]) at(50, `news dropped ${kind}`, `news of ${kind}`, `saved ${kind}`);
+  for (const kind of ["analysis", "placement"]) at(20, `news dropped ${kind}`, `saved ${kind}`);
+  at(100, "saved capacity", "saved building", "saved floor", "role viewer", "look", "reply lost", "request late", "equal at the end", "listed at the end");
+}
+
+/** The runs of the seeds `from` to `to`, on a project opened floor by floor. */
+export function floorRuns(from: number, to: number) {
+  describe("two people who open a project floor by floor, and an agent, on the project's room (version 6 story 2.6; INV-1 to INV-3; E06-REQ-15, 20 to 23, 27)", () => {
+    it(`runs ${from} to ${to}, of ${FLOOR_STEPS} steps`, async () => {
+      for (let seed = from; seed <= to; seed += 1) {
+        seedIdentifiers(seed);
+        const id = uuid();
+        await runInDurableObject(env.PROJECT_ROOM.get(env.PROJECT_ROOM.idFromName(id)), (room) => run(seed, room as ProjectRoom, id, false, true));
+      }
+      console.log(JSON.stringify(Object.fromEntries(Object.entries(tally).sort())));
+      expectFloors();
     }, 900_000);
   });
 }

@@ -154,13 +154,11 @@ describe("several floors read as one (version 6 story 2.6, E06-REQ-06, 07)", () 
     return { read, asked, most: () => most };
   }
 
-  test("one at a time, counted; the lists and the number are the first answer's, the role and the time the last's", async () => {
+  test("one at a time; the lists and the number are the first answer's, the role and the time the last's", async () => {
     const made = server();
-    const counts = [];
-    const outcome = await readFloors(made.read, { onRead: (read, floors) => counts.push([read, floors]) });
+    const outcome = await readFloors(made.read);
     assert.deepEqual(made.asked, [undefined, "f2", "f3"]);
     assert.equal(made.most(), 1);
-    assert.deepEqual(counts, [[1, 3], [2, 3], [3, 3]]);
     const { items, floorsRead, sequence, name, role, serverTime, projectItems, floor } = outcome.project;
     assert.deepEqual(items.map(({ id }) => id), ["capacity", "on f1", "on f2", "on f3"]);
     assert.deepEqual([...floorsRead], ids);
@@ -272,7 +270,6 @@ describe("canonicalProjectPath", () => {
 
 test("the project page's wording is wording.md's", () => {
   assert.equal(PROJECT_MESSAGES.opening, "Opening the project…");
-  assert.equal(PROJECT_MESSAGES.openingFloors(2, 3), "Opening the project… 2 of 3 floors");
   assert.equal(PROJECT_MESSAGES.title("Head office"), "Head office · Site Survey Design");
   assert.equal(PROJECT_MESSAGES.notFoundHeading, "Project not found");
   assert.equal(PROJECT_MESSAGES.notFound, "This project is not on this installation, or you do not have access to it.");

@@ -4,6 +4,7 @@ import { AccountMenu, PendingNotice } from '../AccountMenu.jsx';
 import { App } from '../App.jsx';
 import { PROJECT_ID_PATTERN } from '../../shared/projects.ts';
 import { PROJECT_MESSAGES as TEXT, isAnothers, readFloors, readNews, readProject, readProjectFor } from './projectsClient.js';
+import { randomUuid } from '../projectModel.js';
 import { createNewsChecks } from './newsChecks.js';
 import { noteCheckAnswered, noteNoAnswer, watchUnanswered } from '../sync/connection.js';
 import { REFUSALS } from '../../shared/refusal.ts';
@@ -53,8 +54,8 @@ export default function ProjectPage({
   // Replaced by the canonical address: `Signed` then shows the page again for it (keyed by the
   // address), which reads the record; this one reads nothing.
   const replacing = canonical !== null && canonical !== path;
-  // { state: 'loading', read?, floors? } | { state: 'found', project, role } | { state: 'notFound', message } | { state: 'failed', message }
-  // `read` of `floors` floors are there so far. `project` is the reading that opened it, all its floors in one, and is never replaced: a later reading and each check say the role alone.
+  // { state: 'loading' } | { state: 'found', project, role } | { state: 'notFound', message } | { state: 'failed', message }
+  // `project` is the reading that opened it, with the content of the first floor (`floorsRead`), and is never replaced: a later reading and each check say the role alone.
   const [record, setRecord] = useState(() => (id === null ? { state: 'notFound', message: TEXT.notFound } : { state: 'loading' }));
   const recordNow = useRef(record);
   recordNow.current = record;
@@ -69,6 +70,17 @@ export default function ProjectPage({
     newsTaker.current = take;
     return () => { newsTaker.current = null; };
   }, []);
+  /** What takes a floor that was read into the workspace, or null while it is not there (App.jsx). */
+  const floorTaker = useRef(null);
+  /** What the workspace asks of the floors it has not loaded: the checks read them, in their one line (newsChecks.js). */
+  const [floorLine] = useState(() => ({
+    choose: (floorId, onFailed) => checks.current?.choose(floorId, onFailed),
+    need: (floorIds, listener) => checks.current?.need(floorIds, listener) ?? (() => {}),
+    onFloor(take) {
+      floorTaker.current = take;
+      return () => { floorTaker.current = null; };
+    },
+  }));
   /** Those who are to hear that a check was answered. */
   const checkedListeners = useRef(new Set());
   const onChecked = useCallback((listener) => {
@@ -120,8 +132,9 @@ export default function ProjectPage({
   }, [replacing, canonical]);
 
   /**
-   * Reads the record: while the project is not open, every floor of it, one at a time (version 6 story 2.6), so that
-   * the workspace never has a part of it; on an open project one reading, of which the role is taken and nothing else.
+   * Reads the record: while the project is not open, with the content of its first floor, which the workspace shows
+   * (version 6 story 2.6, E06-REQ-10); on an open project one reading, of which the role is taken and nothing else, and
+   * which asks for a floor that no project has, so that no floor's content comes with it.
    * With `keepFound`, a reply that is not the record leaves a record already read
    * as it is, so an open project is never taken away by a later read. "Not found" says that the person has no role in
    * it any more, so the open project can then only be viewed (story 2.1, story 4). A reading counts only when it names this
@@ -139,13 +152,10 @@ export default function ProjectPage({
       const answer = await readProject(id, { floor });
       return isAnothers(answer, account.accountId) ? { kind: 'failed', otherAccount: true } : answer;
     };
-    // Also a reading for the role alone, when it is the first to be answered: what it opens has to be whole.
-    const outcome = recordNow.current.state === 'found' ? await one() : await readFloors(one, {
-      isWanted: () => live.current,
-      onRead: (done, floors) => {
-        if (live.current && floors > 1) setRecord((kept) => (kept.state === 'loading' ? { state: 'loading', read: done, floors } : kept));
-      },
-    });
+    // Also a reading for the role alone, when it is the first to be answered: what it opens has to hold a floor.
+    let outcome = recordNow.current.state === 'found' ? await one(randomUuid()) : await readFloors(one, { floors: [] });
+    // The floor that the workspace shows is loaded, or the project is not opened.
+    if (outcome.kind === 'found' && outcome.project.floorsRead?.size === 0) outcome = { kind: 'failed' };
     if (!live.current) return undefined;
     if (keepFound && recordNow.current.state === 'found') {
       // What was said again while it was out, it no longer says.
@@ -222,6 +232,11 @@ export default function ProjectPage({
       accountId: account.accountId,
       since: recordNow.current.project.sequence,
       ask: (since, signal, onReply) => readNews(id, since, account.accountId, { signal, onReply }),
+      askFloor: (floor, signal) => readProjectFor(id, account.accountId, { floor, signal }),
+      takeFloor(floorId, items, role) {
+        heard(role);
+        return floorTaker.current?.(floorId, items) ?? false;
+      },
       take(outcome) {
         // An ended session says nothing of the role. A deactivation takes it; why the session ended is the dialog's to ask.
         if (outcome.kind === 'signedOut') return;
@@ -287,7 +302,7 @@ export default function ProjectPage({
       <App
         shared={record.project} role={record.role} onRole={roleRefused} roleMark={roleMark} saving={ITEM_SAVING} account={account}
         ended={ended} confined={confined} onReadRole={readRole}
-        backTimes={backTimes} upkeep={upkeep} onChecked={onChecked} onNews={onNews} onSigning={signing}
+        backTimes={backTimes} upkeep={upkeep} onChecked={onChecked} onNews={onNews} onSigning={signing} floorLine={floorLine}
         onSignedOut={onSignedOut} onAccountChanged={onAccountChanged} onSessionChanging={onSessionChanging}
         onSessionLost={onSessionLost} onDeliberateOpening={onDeliberateOpening} onSessionRotated={onSessionRotated} runSetupConfirm={runSetupConfirm} onWork={onWork} onKeeper={onKeeper}
         pendingInput={pendingInput} pendingOffer={pendingOffer} myAccountRequest={myAccountRequest} pendingSignOut={pendingSignOut}
@@ -330,7 +345,7 @@ export default function ProjectPage({
       </div>
     );
   } else {
-    body = <p className="project-page-quiet" role="status">{record.floors ? TEXT.openingFloors(record.read, record.floors) : TEXT.opening}</p>;
+    body = <p className="project-page-quiet" role="status">{TEXT.opening}</p>;
   }
 
   return (

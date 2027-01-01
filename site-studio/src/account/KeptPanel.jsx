@@ -25,6 +25,7 @@ const TEXT = {
   checking: 'Checking the sign-in…',
   putBack: 'Put back',
   notPutBack: 'Not put back: the sign-in could not be checked. Try again.',
+  loading: 'Loading the floors of these edits…',
 };
 
 /**
@@ -45,6 +46,8 @@ export default function KeptPanel({ notice, inProject, onClose, onDiscard, onPut
   const [isPutBackUnchecked, setPutBackUnchecked] = useState(false);
   const isChecking = pressed === 'discard';
   const isPutting = pressed === 'putBack';
+  /** "Put back" waits for the floors of the edits (version 6 story 2.6, E06-REQ-27). */
+  const isLoading = pressed === 'load';
   const cancel = useRef(null);
   const discard = useRef(null);
   const wasAsked = useRef(false);
@@ -109,8 +112,8 @@ export default function KeptPanel({ notice, inProject, onClose, onDiscard, onPut
     {/* Both on the page from the start, so that a screen reader is told of the lines. */}
     <div className="kept-said" aria-live="polite">{said.map((line, at) => <p key={at}>{line}</p>)}</div>
     {onPutBack && !asked && <div className="kept-put">
-      <button type="button" className="ui-button ui-button-primary ui-button-compact ui-button-busy-dim kept-put-back" aria-disabled={isPutting || undefined} onClick={putBack}>{TEXT.putBack}</button>
-      <p className="kept-checking" aria-live="polite">{isPutting && TEXT.checking}</p>
+      <button type="button" className="ui-button ui-button-primary ui-button-compact ui-button-busy-dim kept-put-back" aria-disabled={isPutting || isLoading || undefined} onClick={putBack}>{TEXT.putBack}</button>
+      <p className="kept-checking" aria-live="polite">{isLoading ? TEXT.loading : isPutting && TEXT.checking}</p>
       <p className="kept-unchecked" role="alert">{isPutBackUnchecked && TEXT.notPutBack}</p>
     </div>}
     {asked ? <div className="kept-ask" role="group" aria-labelledby={`${id}-ask`}>

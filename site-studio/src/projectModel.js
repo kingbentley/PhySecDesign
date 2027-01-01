@@ -1,3 +1,4 @@
+import { wholeProject } from './floorLoaded.js';
 import { bareLabel, unfinishedNumber } from './deviceLabel.js';
 import { CAMERA_LIMITS, DEVICE_LIMITS, DEVICE_TEXT_MAX } from '../shared/deviceRules.ts';
 import { imageWidth } from './dori.js';
@@ -473,6 +474,8 @@ export async function exportPortableProject(project) {
   // Said before two devices of one label would be, and before the rebuilding drops the mark.
   const unfinished = unfinishedNumber(project);
   if (unfinished) throw new Error(unfinished);
+  // The rules below would give a floor that is not loaded empty lists, and the file would say that it has nothing.
+  if (!wholeProject(project)) throw new Error('Not every floor is loaded.');
   const clean = normalizeProject(project, { allowLocalAssets: true });
   const assets = new Map();
   const floors = [...clean.floors, ...clean.revisions.flatMap(revision => revision.design.floors)];

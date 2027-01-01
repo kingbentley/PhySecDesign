@@ -2,32 +2,38 @@ import React, { useMemo, useState } from 'react';
 import { VideoCamera, CreditCard, Lightbulb, Door, Broadcast, PhoneCall, Network, HardDrives, MagnifyingGlass, Plus, MapPin } from '@phosphor-icons/react';
 import { DEVICE_TYPES, EQUIPMENT_CATALOG, catalogItemForDevice } from './catalog.js';
 import { deviceLabel } from './deviceLabel.js';
+import { wholeProject } from './floorLoaded.js';
 import './project-panels.css';
 
 const ICONS = { camera: VideoCamera, reader: CreditCard, light: Lightbulb, door: Door, sensor: Broadcast, intercom: PhoneCall, switch: Network, cabinet: HardDrives };
 const safeList = value => Array.isArray(value) ? value : [];
 
-export function EquipmentPanel({ project, saved = true, mayEdit = true, onPlace, onLocate, onClose }) {
+// The project schedule is of every floor: while one is not loaded it shows `waiting` in place of its list, and no number
+// (version 6 story 2.6, E06-REQ-18; INV-1). The catalog needs no floor.
+export function EquipmentPanel({ project, waiting = null, saved = true, mayEdit = true, onPlace, onLocate, onClose }) {
   const [chosenTab, setTab] = useState('catalog');
   // The catalog is there to place equipment from, so a person who may not edit sees the schedule alone (story 2.1).
   const tab = mayEdit ? chosenTab : 'schedule';
   const [query, setQuery] = useState('');
   const [type, setType] = useState('all');
-  const schedule = useMemo(() => safeList(project?.floors).flatMap(floor => {
-    const building = safeList(project?.buildings).find(entry => entry.id === floor.buildingId);
+  const whole = wholeProject(project);
+  const schedule = useMemo(() => safeList(whole?.floors).flatMap(floor => {
+    const building = safeList(whole.buildings).find(entry => entry.id === floor.buildingId);
     return safeList(floor.devices).map(device => ({ ...device, floorId: floor.id, floorName: floor.name || 'Floor', buildingName: building?.name || 'Building' }));
-  }), [project]);
+  }), [whole]);
   const normalized = query.trim().toLowerCase();
   const matches = item => (type === 'all' || item.type === type) && [item.name, item.model, deviceLabel(item), item.floorName, item.buildingName, DEVICE_TYPES[item.type]?.label].join(' ').toLowerCase().includes(normalized);
   const entries = (tab === 'catalog' ? EQUIPMENT_CATALOG : schedule).filter(matches);
   const proposed = schedule.filter(item => item.status !== 'existing').length;
   const existing = schedule.length - proposed;
 
+  const isWaiting = tab === 'schedule' && !whole;
   return <div className="poc-panel">
     {mayEdit && <div className="poc-tabs" role="tablist" aria-label="Equipment views">
       <button type="button" role="tab" aria-selected={tab === 'catalog'} onClick={() => setTab('catalog')}>Equipment catalog <span>{EQUIPMENT_CATALOG.length}</span></button>
-      <button type="button" role="tab" aria-selected={tab === 'schedule'} onClick={() => setTab('schedule')}>Project schedule <span>{schedule.length}</span></button>
+      <button type="button" role="tab" aria-selected={tab === 'schedule'} onClick={() => setTab('schedule')}>Project schedule{whole && <> <span>{schedule.length}</span></>}</button>
     </div>}
+    {isWaiting ? waiting : <>
     <div className="poc-filter-row">
       <label className="poc-search"><MagnifyingGlass size={18}/><input aria-label="Search equipment" value={query} onChange={event => setQuery(event.target.value)} placeholder={tab === 'catalog' ? 'Find equipment or a device type' : 'Find a device, building or floor'}/></label>
       <select aria-label="Filter equipment type" value={type} onChange={event => setType(event.target.value)}><option value="all">All equipment</option>{Object.entries(DEVICE_TYPES).map(([key, item]) => <option key={key} value={key}>{item.label}</option>)}</select>
@@ -47,6 +53,7 @@ export function EquipmentPanel({ project, saved = true, mayEdit = true, onPlace,
         </div>;
       })}
     </div>
+    </>}
     <div className="poc-panel-footer"><span>{tab === 'catalog' ? 'Generic planning equipment · Choose final manufacturer models during design.' : saved ? 'Device positions and schedules are saved with their floor.' : ''}</span><button type="button" className="poc-secondary" onClick={onClose}>Close</button></div>
   </div>;
 }

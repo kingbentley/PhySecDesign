@@ -133,6 +133,12 @@
 // A deletion is sent only for what the person deleted. What a reading, a reply or news took off the page is not, nor is
 // one that may be in the store and went from the page with its floor.
 //
+// A floor that is not loaded (version 6 story 2.6, part 2; `unloaded`) has no entry here and nothing on the page, and the
+// queue takes the store to have nothing said of it: news of an item there is dropped (E06-REQ-20). `load` takes a floor in
+// from its reading: the entries first, then the page, in one step, so that `take` meets each item as one that was there
+// when the project was opened, and never sees an addition or a deletion (E06-REQ-22). A floor that the page does not know,
+// as one that a check adds, is loaded. The set only gets smaller.
+//
 // It tells the page which items are not saved, how each stands and why (`onStates`). It keeps nothing in the browser and
 // shows nothing.
 import { whatBecame } from './arrived.js';
@@ -276,7 +282,7 @@ const newEntry = ({ item, id, floorId }, held) => ({ item, id, floorId, object: 
  *
  * `later(run, ms)` is the clock.
  */
-export function createSaveQueue({ items, requestFor, send, look = async () => ({}), isTooOld = () => false, isInUse = () => false, mayEdit = () => true, onStopped, onFailed, onStates, onWaiting, onPutBack, onTakeIn, later = (run, ms) => setTimeout(run, ms), onNumbered, itemsOf = itemsIn, drawNow = () => {} }) {
+export function createSaveQueue({ items, unloaded = [], onFloor, onDeviceNews, requestFor, send, look = async () => ({}), isTooOld = () => false, isInUse = () => false, mayEdit = () => true, onStopped, onFailed, onStates, onWaiting, onPutBack, onTakeIn, later = (run, ms) => setTimeout(run, ms), onNumbered, itemsOf = itemsIn, drawNow = () => {} }) {
   /**
    * Each item by its key:
    * - `object` as the page last had it (null once it is gone, undefined before it was seen), and `last`, the one before it
@@ -319,6 +325,8 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
   /** The keys of the items whose open request is to be sent again now, and of those that are to be looked for now. */
   const due = new Set();
   const lookFor = new Set();
+  /** The floors that are not loaded. */
+  const notLoaded = new Set(unloaded);
   /** What the page is to show as the store holds it (`onTakeIn`), until it is told; and, of each, the entry and what it was before. */
   let takenIn = [];
   let shownFrom = [];
@@ -1438,13 +1446,56 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
       if (isBroken) throw new Error('The page cannot show what others change.');
       const news = latestOf(operations);
       const items = news.flatMap(({ saved }) => saved ?? []);
-      const ready = news.map(one => ({ ...one, items, held: one.saved && heldOf(one.saved), object: one.saved && ITEM_KINDS[one.item].shown(one.saved) }));
+      /** The floors not loaded whose number of devices this news makes untrue (E06-REQ-17). */
+      const counted = new Set();
+      const ofPage = news.filter(({ item, id, floorId, saved }) => {
+        if (!ITEM_KINDS[item].isName && floorId && notLoaded.has(floorId)) {
+          if (item === 'device') counted.add(floorId);
+          return false;
+        }
+        // A deletion says no floor: a device that the page does not have may have been on any of those not loaded.
+        if (item === 'device' && saved === null && floorId === undefined && !entries.has(itemKey({ item, id }))) for (const floor of notLoaded) counted.add(floor);
+        return true;
+      });
+      const ready = ofPage.map(one => ({ ...one, items, held: one.saved && heldOf(one.saved), object: one.saved && ITEM_KINDS[one.item].shown(one.saved) }));
       for (const one of ready) {
         // News that still waits is not replaced by older (E04-REQ-18).
         const kept = newsKept.get(itemKey(one));
         if (!kept || one.version > kept.version || (one.version === kept.version && kept.saved !== null)) newsKept.set(itemKey(one), one);
       }
+      if (counted.size) onDeviceNews?.([...counted]);
       judgeSoon();
+      return true;
+    },
+    /**
+     * Takes in a floor that was not loaded, `floorItems` being everything that its reading found on it, and has the page
+     * show it (`onFloor`, which draws at once), all in one step. Answers whether the floor is loaded then: not once closed.
+     * It throws once the page has failed to show something, and what can fail on what the answer holds is done before
+     * anything is changed. Not to be called inside work of the page's own, as `drawNow` is not.
+     */
+    load(floorId, floorItems) {
+      if (!isOpen) return false;
+      if (isBroken) throw new Error('The page cannot show a floor.');
+      if (!notLoaded.has(floorId)) return true;
+      // What is set and not yet drawn is an edit before the floor is there.
+      drawNow();
+      const ready = floorItems.map(saved => ({ saved, held: heldOf(saved) }));
+      const added = [];
+      for (const { saved, held } of ready) {
+        const key = itemKey(saved);
+        if (!entries.has(key)) { entries.set(key, newEntry(saved, held)); added.push(key); }
+      }
+      notLoaded.delete(floorId);
+      if (!hand(onFloor, { floorId, items: floorItems })) {
+        // The page may not have the floor: as if it had not been read. Nothing more is sent from it.
+        notLoaded.add(floorId);
+        for (const key of added) entries.delete(key);
+        tell();
+        throw new Error('The page cannot show a floor.');
+      }
+      // The labels of the floor's devices: a guess on the page gives way to them.
+      ready.forEach(({ saved }) => number(saved));
+      tell();
       return true;
     },
     /** An edit that was begun may have ended: what waited for it is judged (E04-REQ-25). */

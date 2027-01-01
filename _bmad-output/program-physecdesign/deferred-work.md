@@ -1997,6 +1997,7 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   owner: version 6 story 2.6 (loading one floor at a time).
   Status: open, deferred (2026-12-24; Claude, accepted on the product owner's instruction).
   update (2027-01-01, story 2.6 refined; Claude, accepted on the product owner's instruction): taken by story 2.6, stories 1 and 2 (E06-REQ-01 to 11): each floor is read by itself, and a floor holds at most 10 MB.
+  update (2027-01-01, story 2.6, its second part, built): the page reads one floor at a time, so a project is no longer too large to open.
 
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-save-edits-to-the-shared-project/tickets/story-devices-are-saved-and-the-server-numbers-them-result.md`
   summary: The user manual (`docs/user-manual/`, edition of 2026-12-21) describes a design kept in the browser. Story 6 added one note on devices to chapter 7; the chapter's other statements about where a design is kept, and the PDF, are not brought up to date for a shared project.
@@ -2137,6 +2138,7 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   owner: version 6 story 2.6.
   Status: open, deferred (2026-12-27; Claude, on the product owner's instruction).
   update (2027-01-01, story 2.6 refined; Claude, accepted on the product owner's instruction): taken by story 2.6: a floor that is not loaded by its story 2 (E06-REQ-27), a deleted one by its story 5 (E06-REQ-66).
+  update (2027-01-01, story 2.6, its second part, built): a floor that is not loaded is read before "Put back" judges its edits. A deleted one stays open.
 
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-keep-unsaved-edits-through/epic-keep-unsaved-edits-through.md`
   summary: Each later reason why an edit is not saved (no active scope, scope closed, project archived, project was restored) has its line in the list and is "not retried". Copy, the leave-page warning and keeping for another account work for any reason; each story has to say whether "Save again" may ever send such an edit.
@@ -2441,6 +2443,7 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   Status: open, deferred (2026-12-29; Claude, accepted on the product owner's instruction).
   update (2026-12-30, story 2.4, story 2, the fixes of its separate reviews): the queue sends no deletion for anything that went from the page with its floor (`saveQueue.js`, `take`). What the person has not saved on a floor that another deletes, an addition not yet sent among it, is still dropped from the page and is for this story to rule.
   update (2027-01-01, story 2.6 refined; Claude, accepted on the product owner's instruction): taken by story 2.6: news for a floor that is not loaded by its story 2 (E06-REQ-19 to 23), a deletion that meets a floor in use or with unsaved work by its story 3 (E06-REQ-42 to 48). Nothing is dropped.
+  update (2027-01-01, story 2.6, its second part, built): news for a floor that is not loaded is done. The deletion stays with story 3.
 
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-see-other-people-s-changes/epic-see-other-people-s-changes.md`
   summary: Nobody can delete a saved device yet. When its deletion arrives, a route or a note on the other page that names it, an unsaved one included, needs a rule. Notes: the same with story 2.16.
@@ -2614,6 +2617,7 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   owner: the next story that changes how `saveQueue.js` keeps data.
   Status: open, deferred (2027-01-01; Claude, accepted on the product owner's instruction).
   update (2027-01-01, story 2.6 refined; Claude, accepted on the product owner's instruction): the random runs judge value by value from story 2.6, story 2. The rest was weighed and stays: story 2.6 adds a way in and changes neither `decide` nor the rollback.
+  update (2027-01-01, story 2.6, its second part, built): the floor runs (`server-tests/project-floors-random.test.ts`) judge each accepted change value by value.
 
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-resolve-a-conflict-without/epic-resolve-a-conflict-without.md`
   summary: Older than story 2.5: a deletion that is taken back can give the item as it was before the person's own earlier change. A height of 3 is changed to 4, with no answer; the wall is deleted; the first change arrives late, and a reading finds it while the deletion waits; the role goes and the deletion is taken back. The page shows 3 over a saved 4, and "Save again" sends 3. Only the person's own saved value is concerned, never a colleague's. A first fix in `decide` of `saveQueue.js` (d398dd1: `last` set to what was found) was taken out: it threw where `held` is null (an addition that arrived late), and the queue then sent nothing more; it lost a value that the person had set back before deleting; and it could mix a group of values that belong together into one that cannot be read. A right one has to get all three right.
@@ -2745,8 +2749,26 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   summary: What the page that loads a floor when it is needed takes over. `ProjectPage.jsx` reads every floor before it opens (`readFloors` without `floors`), and the queue's look reads the floors of the items in its list and says which it read (`floorsRead`): it takes no item of another floor for missing, and floors that are loaded later must not change that. A reading for the person's role, for the server's time and for the project's name on the members page still carries the content of the first floor, which nobody uses; each may be up to 10 MB. Every reading counts the devices of all floors (about as many rows as the project has devices), so an opening floor by floor reads that many for each floor.
   owner: version 6 story 2.6, its second part (the page); story 2.11 (the measurement).
   Status: open, deferred (2027-01-01; Claude, accepted on the product owner's instruction).
+  update (2027-01-01, story 2.6, its second part, built): the page opens with one floor, the queue's look is unchanged, and a reading for the role or the time asks for a floor that no project has, so it carries none. Left: the members page's reading of the project's name, and the count of devices at every reading, with story 2.11.
 
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-buildings-and-floors/tickets/story-every-floor-is-read-by-itself-result.md`
   summary: The workspace draws every item of the floor shown. Two floors of 10 MB each opened in Chromium in 4 s with about 25,000 shapes on the map; how such a floor feels to work on, and on a phone, was not looked at. A fault that it brought out (the bounds of many points) is fixed; other places that pass a whole list as arguments were searched for in `src/` and none found that takes a floor's items.
   owner: version 6 story 2.11 (the measurement).
+  Status: open, deferred (2027-01-01; Claude, accepted on the product owner's instruction).
+
+## Deferred from: story 2.6, its second part (2027-01-01)
+
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-buildings-and-floors/tickets/story-the-page-loads-a-floor-when-it-is-first-needed-result.md`
+  summary: What the deletion of a floor or a building (story 3) takes over from the page that loads floors. A floor not loaded is `{ id, buildingId, name, notLoaded: true, devicesTold }` with no list at all: news of a deletion takes it from the list. A reading that does not find the floor counts as one of the four answers that cannot be used (`endFloor` of `newsChecks.js`), after a check at once; story 3 has to end the wish for a floor that the check says was deleted (`endWish`), say so (E06-REQ-48), and take its identifier from the queue's set of floors not loaded. A look for a lost save that reads a floor that is gone counts it as read.
+  owner: version 6 story 2.6, its third part.
+  Status: open, deferred (2027-01-01; Claude, accepted on the product owner's instruction).
+
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-buildings-and-floors/tickets/story-the-page-loads-a-floor-when-it-is-first-needed-result.md`
+  summary: A survey note of a shared project holds no photo yet, so `saveSurvey` of `App.jsx` counts the photos of the floor shown alone against the project's limit. Once a shared project's notes hold photos, the limit is the server's to judge, or the floors not loaded have to be counted.
+  owner: version 6 story 2.16.
+  Status: open, deferred (2027-01-01; Claude, accepted on the product owner's instruction).
+
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-buildings-and-floors/tickets/story-the-page-loads-a-floor-when-it-is-first-needed-result.md`
+  summary: In a shared project nothing copies, duplicates, restores or compares a floor, and there is no undo. Each such action that a later story adds reads the floors that it touches first (`floorLine.need`, `readEveryFloor`) and takes the project from `wholeProject` where it says anything of the whole.
+  owner: version 6 stories 2.18 (undo) and 4.1, 4.2 (revisions).
   Status: open, deferred (2027-01-01; Claude, accepted on the product owner's instruction).

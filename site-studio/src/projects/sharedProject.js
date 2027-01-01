@@ -2,6 +2,7 @@
 // what the server answers when the project is opened, and the words the page shows for what is not
 // available or not saved yet. Nothing here reads or writes the browser's stored project data.
 import { sameDesignValue } from '../projectHistory.js';
+import { isLoaded } from '../floorLoaded.js';
 import { createBlankPlan, normalizeBarrier, normalizeProject } from '../projectModel.js';
 import { withItems } from '../sync/itemKinds.js';
 import { PROJECTS_MESSAGES } from './projectsClient.js';
@@ -31,6 +32,17 @@ export const SHARED_PROJECT_MESSAGES = {
   // Items the person deleted that the page shows again; the list of unsaved items says why.
   putBack: names => (names.length === 1 ? `${names[0]} is back: its deletion is not saved.` : `${names.length} items are back: their deletions are not saved.`),
   scopeLabel: 'Work scope',
+  // A floor that the page has not loaded (version 6 story 2.6, part 2; E06-REQ-11 to 18, 26).
+  notOpened: 'Not opened yet',
+  opening: 'Opening\u2026',
+  openingFloor: name => `Opening ${name}\u2026`,
+  canBeOpened: name => `${name} can be opened now.`,
+  floorFailed: name => `${name} cannot be loaded at the moment. Reload the page to try again.`,
+  loadingFloors: (read, floors) => `Loading every floor: ${read} of ${floors}.`,
+  loadingOffline: 'Not connected. This is shown once every floor is loaded.',
+  notEveryFloor: 'Not every floor can be loaded at the moment, so this is not shown.',
+  notExported: 'Nothing was exported: not every floor can be loaded at the moment.',
+  countedOnce: 'Devices and cable routes are counted once every floor has been opened.',
   // A drawing (story 2.2, E01-REQ-37, 38): its placement is saved and its image is not.
   placementSaved: 'Position saved. The drawing itself is not saved yet.',
   drawingNotSaved: 'The drawing itself is not saved yet.',
@@ -52,24 +64,58 @@ export function keptUpToDateLine({ isFailed, isDown, holdsEntries, upkeep }) {
   return SHARED_PROJECT_MESSAGES[upkeep.cannotLoad === 'briefly' ? 'cannotLoadBriefly' : 'cannotLoad'];
 }
 
+/** The page's model of a project with these buildings and floors, each floor with no drawing and nothing on it. */
+const blankModel = ({ id, name, buildings, floors }) => normalizeProject({
+  format: 'physec-studio',
+  version: 2,
+  id,
+  name,
+  activeFloorId: floors[0]?.id,
+  buildings,
+  floors: floors.map(floor => ({ id: floor.id, buildingId: floor.buildingId, name: floor.name, plan: createBlankPlan(), devices: [], routes: [] })),
+  costs: {},
+});
+
 /**
- * The workspace's model of `contents` (the project read's reply): the server's name, buildings and floors
- * under the server's identifiers, each floor with no drawing, and on it the items the server holds (story 2.2),
- * exactly as saved: `normalizeProject` cuts and rewrites texts, so they are put in after it. The first floor is the
- * one shown.
+ * The workspace's model of `contents` (the project read's reply, its items in one list): the server's name, buildings and
+ * floors under the server's identifiers, each floor with no drawing, and on it the items the server holds (story 2.2),
+ * exactly as saved: `normalizeProject` cuts and rewrites texts, so they are put in after it. The first floor is the one
+ * shown. `floorsRead`, where given, names the floors whose content is among the items: any other is not loaded
+ * (floorLoaded.js), and has the number of its devices as the server told it. Without it every floor is loaded.
  */
 export function sharedProjectModel(contents) {
-  const model = normalizeProject({
-    format: 'physec-studio',
-    version: 2,
+  const model = blankModel({
     id: contents.id,
     name: contents.name,
-    activeFloorId: contents.floors[0]?.id,
     buildings: contents.buildings.map(({ id, name }) => ({ id, name: name.value })),
-    floors: contents.floors.map(({ id, buildingId, name }) => ({ id, buildingId, name: name.value, plan: createBlankPlan(), devices: [], routes: [] })),
-    costs: {},
+    floors: contents.floors.map(({ id, buildingId, name }) => ({ id, buildingId, name: name.value })),
   });
-  return withItems(model, contents.items);
+  const { floorsRead } = contents;
+  const held = floorsRead ? {
+    ...model,
+    floors: model.floors.map((floor, at) => (floorsRead.has(floor.id) ? floor
+      : { id: floor.id, buildingId: floor.buildingId, name: floor.name, notLoaded: true, devicesTold: contents.floors[at].devices })),
+  } : model;
+  return withItems(held, contents.items);
+}
+
+/**
+ * `project` with the floor `floorId` loaded, `items` being everything the store holds on it. It keeps the name and the
+ * building that the page has: the checks say those. One that is loaded, or not there, stays as it is.
+ */
+export function withLoaded(project, floorId, items) {
+  const page = project.floors.find(floor => floor.id === floorId);
+  if (!page || isLoaded(page)) return project;
+  const blank = blankModel({ id: project.id, name: project.name, buildings: [{ id: page.buildingId, name: 'Building' }], floors: [{ id: floorId, buildingId: page.buildingId, name: 'Floor' }] });
+  const [content] = withItems(blank, items.filter(item => item.floorId === floorId)).floors;
+  return { ...project, floors: project.floors.map(floor => (floor === page ? { ...content, buildingId: page.buildingId, name: page.name } : floor)) };
+}
+
+/** `project` without the number of devices of the floors `floorIds`, as news of a device there has come (E06-REQ-17). */
+export function withoutCounts(project, floorIds) {
+  const isTold = floor => floorIds.includes(floor.id) && floor.devicesTold !== undefined;
+  if (!project.floors.some(isTold)) return project;
+  return { ...project, floors: project.floors.map(floor => { if (!isTold(floor)) return floor; const { devicesTold, ...rest } = floor; return rest; }) };
 }
 
 /**

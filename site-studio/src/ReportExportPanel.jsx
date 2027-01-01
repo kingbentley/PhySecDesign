@@ -2,10 +2,16 @@ import React, { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, DownloadSimple, FileCode, FilePdf } from '@phosphor-icons/react';
 import { REPORT_PAPERS } from './reportPaper.js';
 import { unfinishedNumber } from './deviceLabel.js';
+import { wholeProject } from './floorLoaded.js';
+import { LoadingFloors } from './EveryFloor.jsx';
+import { SHARED_PROJECT_MESSAGES } from './projects/sharedProject.js';
 import './report-export.css';
 
 // With `photos` false, as for a shared project, whose notes hold none yet, nothing is asked about survey photos.
-export default function ReportExportPanel({ project, floor, dori, photos = true, onDownload, onBackup }) {
+// A report of all floors and a project file are made from the whole project alone (version 6 story 2.6, E06-REQ-18):
+// `readEveryFloor(signal)` resolves to it, or to null where a floor cannot be loaded. The report of the floor shown needs
+// that floor only.
+export default function ReportExportPanel({ project, floor, dori, photos = true, isDown = false, readEveryFloor, onDownload, onBackup }) {
   const [scope, setScope] = useState('floor');
   const [paper, setPaper] = useState('letter');
   const [coverage, setCoverage] = useState(dori ? 'dori' : 'visibility');
@@ -16,12 +22,39 @@ export default function ReportExportPanel({ project, floor, dori, photos = true,
   const [error, setError] = useState('');
   const [progress, setProgress] = useState(null);
   const job = useRef(null);
+  /** Which file waits for the floors, 'report' or 'backup', or null. */
+  const [reading, setReading] = useState(null);
   const page = report?.pages[pageIndex];
   const busy = progress !== null;
   // No file while a number in it is not final: said here, and gone once it is saved or removed (E01-REQ-60).
   const unfinished = unfinishedNumber(project);
 
   useEffect(() => () => job.current?.abort(), []);
+
+  /** The whole project for the file `wanted`, or null where nothing is to be made: the wait was ended, or failed. */
+  async function everyFloor(wanted, signal) {
+    const now = wholeProject(project);
+    if (now) return now;
+    setReading(wanted);
+    const whole = await readEveryFloor(signal);
+    if (signal.aborted) return null;
+    setReading(null);
+    if (!whole) setError(SHARED_PROJECT_MESSAGES.notExported);
+    return whole;
+  }
+
+  async function backup() {
+    if (job.current) return;
+    const controller = new AbortController();
+    job.current = controller;
+    setError('');
+    try {
+      const whole = await everyFloor('backup', controller.signal);
+      if (whole) await onBackup(whole);
+    } finally {
+      if (job.current === controller) job.current = null;
+    }
+  }
   useEffect(() => {
     if (!page) return;
     const url = URL.createObjectURL(new Blob([page.jpeg], { type: 'image/jpeg' }));
@@ -30,6 +63,8 @@ export default function ReportExportPanel({ project, floor, dori, photos = true,
   }, [page]);
 
   function update(setter, value) {
+    // The file that waits for the floors is not the one that is asked for now.
+    if (reading) cancel();
     setter(value);
     setReport(null);
     setPreviewUrl('');
@@ -48,9 +83,11 @@ export default function ReportExportPanel({ project, floor, dori, photos = true,
     setError('');
     setProgress(0);
     try {
+      const source = scope === 'floor' ? project : await everyFloor('report', controller.signal);
+      if (!source) return;
       const { buildDesignReport } = await import('./designReport.js');
-      const floorIds = scope === 'floor' ? [floor.id] : project.floors.map(item => item.id);
-      const result = await buildDesignReport(project, { floorIds, paper, coverage, includePhotos: photos && includePhotos }, {
+      const floorIds = scope === 'floor' ? [floor.id] : source.floors.map(item => item.id);
+      const result = await buildDesignReport(source, { floorIds, paper, coverage, includePhotos: photos && includePhotos }, {
         signal: controller.signal,
         onProgress: count => { if (!controller.signal.aborted) setProgress(count); },
       });
@@ -67,6 +104,7 @@ export default function ReportExportPanel({ project, floor, dori, photos = true,
     job.current?.abort();
     job.current = null;
     setProgress(null);
+    setReading(null);
   }
 
   function download() {
@@ -102,14 +140,15 @@ export default function ReportExportPanel({ project, floor, dori, photos = true,
       </fieldset>
       <div className="report-export-actions">
         {report ? <button type="button" className="button primary" onClick={download}><DownloadSimple size={17}/>Download PDF</button>
-          : <button type="submit" className="button primary" disabled={busy || Boolean(unfinished)}><FilePdf size={17}/>{busy ? 'Preparing PDF…' : 'Preview PDF'}</button>}
-        {busy && <button type="button" className="button secondary" onClick={cancel}>Cancel</button>}
+          : <button type="submit" className="button primary" disabled={busy || Boolean(reading) || Boolean(unfinished)}><FilePdf size={17}/>{busy ? 'Preparing PDF…' : 'Preview PDF'}</button>}
+        {(busy || reading) && <button type="button" className="button secondary" onClick={cancel}>Cancel</button>}
       </div>
       {unfinished && <p className="report-error" role="status">{unfinished}</p>}
-      {busy && <p className="report-status" role="status">{progress ? progress + ' page(s) prepared' : 'Rendering floor plans…'}</p>}
+      {reading && <LoadingFloors project={project} isDown={isDown}/>}
+      {busy && !reading && <p className="report-status" role="status">{progress ? progress + ' page(s) prepared' : 'Rendering floor plans…'}</p>}
       {error && <p className="report-error" role="alert">{error}</p>}
       {!!report?.warnings.length && <p className="report-error" role="status">{report.warnings.length} image(s) unavailable. The report marks missing images.</p>}
-      {onBackup && <button type="button" className="text-button report-backup" onClick={onBackup} disabled={busy || Boolean(unfinished)}><FileCode size={16}/>Download editable project (JSON)</button>}
+      {onBackup && <button type="button" className="text-button report-backup" onClick={backup} disabled={busy || Boolean(reading) || Boolean(unfinished)}><FileCode size={16}/>Download editable project (JSON)</button>}
     </form>
     <section className="report-preview" aria-label="PDF report preview">
       {report && page ? <>

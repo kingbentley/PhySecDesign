@@ -244,8 +244,6 @@ export const PROJECT_URL = '/api/v1/project';
 /** The project page's wording (`wording.md`, Project page). */
 export const PROJECT_MESSAGES = {
   opening: 'Opening the project…',
-  // Version 6 story 2.6 (E06-REQ-06): a project of more floors than one, as they are read.
-  openingFloors: (read, floors) => `Opening the project… ${read} of ${floors} floors`,
   title: (name) => `${name} · Site Survey Design`,
   notFoundHeading: 'Project not found',
   notFound: REFUSALS.project_not_found.message,
@@ -308,7 +306,7 @@ export function recordOutcome(status, body, schema, id, floor) {
  * arrive, as a check's has (newsChecks.js): a floor may be 10 MB. The request is abandoned at the deadline, as it is once
  * the read has ended.
  */
-export async function readProject(id, { floor, fetcher = fetch, timeoutMs = LIST_TIMEOUT_MS, bodyTimeoutMs = FLOOR_BODY_LIMIT_MS, loadRules = loadProjectRules } = {}) {
+export async function readProject(id, { floor, signal, fetcher = fetch, timeoutMs = LIST_TIMEOUT_MS, bodyTimeoutMs = FLOOR_BODY_LIMIT_MS, loadRules = loadProjectRules } = {}) {
   const controller = new AbortController();
   let timer;
   let end;
@@ -321,6 +319,8 @@ export async function readProject(id, { floor, fetcher = fetch, timeoutMs = LIST
     }, ms);
   };
   limit(timeoutMs);
+  // The caller gives the reading up: a floor chosen in its place, say.
+  signal?.addEventListener('abort', () => { controller.abort(); end(NO_ANSWER); }, { once: true });
   let answered = false;
   const attempt = (async () => {
     const [rules, response] = await Promise.all([
@@ -353,19 +353,19 @@ export async function readProject(id, { floor, fetcher = fetch, timeoutMs = LIST
  * `floorsRead` the floors whose content, or absence, is among them. An item of any other floor says nothing by not being
  * there. Anything but `found` from one of the readings is the outcome of all, and nothing of the others is handed on.
  *
- * `read(floor)` reads one floor, or the first for undefined. `floors` are the ones wanted; without it every floor of the
- * first answer, each of which has then to be there: one that is gone meanwhile makes the whole `failed`, and is not in
- * the lists of the next try. `onRead(read, floors)` hears of each floor read. `isWanted()` is asked before each further
- * reading; false ends it as `failed`.
+ * `read(floor)` reads one floor, or the first for undefined. `floors` are the ones wanted, none for the lists and the
+ * first floor, as a project is opened; without it every floor of the first answer, each of which has then to be there:
+ * one that is gone meanwhile makes the whole `failed`, and is not in the lists of the next try. `isWanted()` is asked
+ * before each further reading; false ends it as `failed`.
  *
  * The lists and the number are the first answer's because the checks ask from that number: what was added, renamed or
  * deleted since is told again by them, and what a later floor already holds of it is ignored by its version.
  *
  * @param {(floor?: string) => Promise<any>} read
- * @param {{ floors?: string[], onRead?: (read: number, floors: number) => void, isWanted?: () => boolean }} [options]
+ * @param {{ floors?: string[], isWanted?: () => boolean }} [options]
  * @returns {Promise<any>}
  */
-export async function readFloors(read, { floors, onRead, isWanted = () => true } = {}) {
+export async function readFloors(read, { floors, isWanted = () => true } = {}) {
   const isEvery = floors === undefined;
   const first = await read(floors?.[0]);
   if (first.kind !== 'found') return first;
@@ -383,8 +383,7 @@ export async function readFloors(read, { floors, onRead, isWanted = () => true }
   };
   take(floors?.[0], content);
   if (isEvery && !content) return { kind: 'failed' };
-  let [last, done] = [first.project, 1];
-  onRead?.(done, wanted.length);
+  let last = first.project;
   for (const floor of wanted) {
     if (floorsRead.has(floor)) continue;
     if (!isWanted()) return { kind: 'failed' };
@@ -393,7 +392,6 @@ export async function readFloors(read, { floors, onRead, isWanted = () => true }
     if (isEvery && !next.project.floor) return { kind: 'failed' };
     take(floor, next.project.floor);
     last = next.project;
-    onRead?.(++done, wanted.length);
   }
   return { kind: 'found', project: { ...project, role: last.role, serverTime: last.serverTime, items, floorsRead } };
 }
@@ -404,8 +402,8 @@ export async function readFloors(read, { floors, onRead, isWanted = () => true }
  * with `otherAccount: true`. So does "not found"; one that names nobody has the session read after it, and unless that
  * is the same account's the reading counts as none too, or is `signedOut`.
  */
-export async function readProjectFor(id, accountId, { floor, read = readProject, session = readSession } = {}) {
-  const outcome = await (floor === undefined ? read(id) : read(id, { floor }));
+export async function readProjectFor(id, accountId, { floor, signal, read = readProject, session = readSession } = {}) {
+  const outcome = await (floor === undefined ? read(id) : read(id, signal ? { floor, signal } : { floor }));
   if (isAnothers(outcome, accountId)) return { kind: 'failed', otherAccount: true };
   if (outcome.kind !== 'notFound' || outcome.accountId !== undefined) return outcome;
   const whose = await whoseAnswer(accountId, session);

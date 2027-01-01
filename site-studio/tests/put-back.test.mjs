@@ -289,6 +289,44 @@ test("At random: one edit of an item at most, none of a busy item, none but on t
   for (const outcome of ["put", "saved", "changed", "deleted", "mine", "later", "stale", "absent"]) assert.ok(seen[outcome] > 100, `${outcome} ${seen[outcome]}`);
 });
 
+test("At random, with a floor that is not loaded (version 6 story 2.6, E06-REQ-27): nothing of it is judged by what the page lacks, and the other floor's edits are judged as before", () => {
+  const seen = {};
+  for (let seed = 1; seed <= 20_000; seed += 1) {
+    const random = randomFrom(seed);
+    const pick = (of) => of[Math.floor(random() * of.length)];
+    const value = () => ({ ...WALL, height: 3 + Math.floor(random() * 4), name: pick(["North", "South"]) });
+    // "wall-1" and "new-wall" are on the floor that is loaded, "far" and "farther" on the one that is not.
+    const ids = ["wall-1", "new-wall", "far", "farther"];
+    const floorOf = (id) => (id.startsWith("far") ? "floor-2" : "floor-1");
+    const store = Object.fromEntries(ids.filter(() => random() < 0.7).map((id) => [id, { version: 1 + Math.floor(random() * 4), values: value() }]));
+    const edits = Array.from({ length: 1 + Math.floor(random() * 5) }, () => {
+      const id = pick(ids);
+      const action = pick(["add", "change", "change", "delete"]);
+      return {
+        item: "obstruction", id, floorId: floorOf(id), kind: "Wall", name: id, place: "", action,
+        version: action === "add" ? null : 1 + Math.floor(random() * 4),
+        ...(action === "add" ? { values: value() } : action === "change" ? { values: { height: value().height } } : {}),
+        sent: [],
+        ...(random() < 0.15 ? { why: pick(["access", "refused", "changed", "used", "deletedSince"]) } : {}),
+      };
+    });
+    // The page has nothing of the floor that is not loaded, and knows nothing of its items.
+    const known = Object.fromEntries(Object.entries(store).filter(([id]) => floorOf(id) === "floor-1"));
+    const page = pageOf({ store: known, walls: ["wall-1", ...(known["new-wall"] ? ["new-wall"] : [])], floors: 2 });
+    page.project.floors[1] = { id: "floor-2", buildingId: "building-1", name: "F1", notLoaded: true };
+    const decided = decidePutBack(rowsOf(...edits), page);
+    const near = decidePutBack(rowsOf(...edits).filter((row) => row.edit.floorId === "floor-1"), page);
+    for (const { row: { edit: one }, outcome } of decided) {
+      if (one.floorId !== "floor-2") continue;
+      assert.equal(outcome, "notLoaded", `seed ${seed}: ${JSON.stringify(one)}`);
+      seen.notLoaded = (seen.notLoaded ?? 0) + 1;
+    }
+    assert.deepEqual(decided.filter((each) => each.row.edit.floorId === "floor-1").map((each) => each.outcome), near.map((each) => each.outcome), `seed ${seed}`);
+    for (const { outcome } of near) seen[outcome] = (seen[outcome] ?? 0) + 1;
+  }
+  for (const outcome of ["notLoaded", "put", "saved", "changed", "deleted"]) assert.ok(seen[outcome] > 100, `${outcome} ${seen[outcome]}`);
+});
+
 test("The page that is judged by has when its project was read, and that an addition it sent may still arrive (E03-REQ-34, INV-5)", () => {
   const queueOf = (isUnsent, isHeld = false) => ({ known: () => null, isUnsent: () => isUnsent, isHeld: () => isHeld });
   const judgedBy = (queue, openedAt) => decidePutBack(rowsOf(deletion()), putBackPage({ project: projectOf(), queue, busy: () => false, openedAt }))[0].outcome;
