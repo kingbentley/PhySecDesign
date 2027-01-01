@@ -122,6 +122,12 @@ Added after the separate review of part 2 (2026-12-31; Claude, accepted on the p
 5. **An address that is no path** (not beginning with `/`, as `x:@other.example/`) is answered 400 over plain HTTP: put into the redirect it named another host.
 6. **`CONNECT` is refused** with 405: the web server is no tunnel.
 7. **While the application gives no answer** (stopped, killed, or silent for longer than item D-8, 5), `GET` and `HEAD` are answered 503 with one sentence and `Retry-After: 10`. Every other method is answered the application's own `may_have_been_saved` of `shared/refusal.ts` (500, the same JSON, no `Retry-After`), as the application may have taken the change, and a program sends a 503 again by itself. A change that never reached it is answered the same: the web server cannot tell.
+8. **A change left unanswered (chosen by Claude on the product owner's instruction, 2027-01-01).** The rule: when the outcome of a change is not known, say that it may have been saved, show or read again what the server holds, and never send it again by itself. Only a reading gets 503 with `Retry-After`. Weighed:
+    - (a) 503 "try again" for everything: simple, but a program or a person makes the change twice (measured: 11 changes saved in one trial of 56 such answers).
+    - (b) The rule above: true in every case, nothing to store, it costs the person one look, and it is sometimes said of a change that never arrived.
+    - (c) Operation identifiers on every change, so that sending again is safe: the strongest, and already so for a project's changes and for drafts (story 1.19, D-13 and D-14). For the administration forms it means a new field in each route, stored replies and a migration, for changes made rarely and by one person who can look.
+
+    Chosen: (b) everywhere, (c) where it already is. Look at (c) again if an administration change is found made twice.
 
 ## D-7 The images
 

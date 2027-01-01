@@ -2565,7 +2565,7 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   Status: open, deferred (2026-12-31; Claude, accepted on the product owner's instruction).
 
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-run-site-survey-design-on-your/decisions.md`
-  summary: My account's name change and "Sign out everywhere else" (`src/account/accountClient.js`) say "The server could not be reached" for a change that may have been saved (`may_have_been_saved`, or a 5xx with no known code), which the bundled web server now answers a change with while the application gives none. Story 2.21 did not change them: `src/account` was being changed by story 2.5.
+  summary: My account's name change and "Sign out everywhere else" (`src/account/accountClient.js`) say "The server could not be reached" for a change that may have been saved only when the reply is a 5xx with no known code (such as an error page of Cloudflare or of an operator's own proxy, which story 2.22 makes possible) or a 2xx whose body cannot be read. `may_have_been_saved`, which the bundled web server answers a change with while the application gives none, is handled rightly (`changeRefusal` maps it to `noAnswer`). Story 2.21 did not change them: `src/account` was being changed by story 2.5.
   owner: Epic 12 (fixes).
   Status: open, deferred (2026-12-31; Claude, accepted on the product owner's instruction).
 
