@@ -210,6 +210,8 @@ export const ITEM_KINDS = {
     isRemovable: true,
     together: [
       { names: ['lat', 'lng'], called: 'the position', isPosition: true },
+      // A switch has no more PoE ports than copper ports: the page cannot read one that has (capacity.js).
+      { names: ['copperPorts', 'poePorts'], called: 'the copper ports and PoE ports' },
       // The server refuses them if they do not fit.
       { names: ['lens', 'sensorWidth', 'fov'], called: 'the lens, sensor width and field of view' },
     ],

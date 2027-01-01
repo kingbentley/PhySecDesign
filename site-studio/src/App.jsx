@@ -1213,10 +1213,10 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, roleMark, bac
   function compareOf(of=shownItem){
     return of&&unsavedItems.get(itemKey(of))?.state===CONFLICT?from=>openCompare(of,from):null;
   }
-  // To where it was opened from, or else to the save status.
+  // To where it was opened from, or else to the save status; in an open window, which makes the header inert, to its own.
   function focusBack(){
     const from=compareFrom.current;
-    (from?.isConnected?from:document.querySelector('.save-status')??viewOnlyMark.current)?.focus();
+    (from?.isConnected?from:document.querySelector('dialog.modal[open] button')??document.querySelector('.save-status')??viewOnlyMark.current)?.focus();
   }
   function closeCompare(){flushSync(()=>setComparing(null));focusBack()}
   // The conflict is over: the panel is gone, and says why where the item is saved.

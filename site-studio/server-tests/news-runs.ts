@@ -261,7 +261,8 @@ async function run(seed: number, room: ProjectRoom, projectId: string, chooses =
         if (!touched.has(key)) wrong.push(`${key} was sent and nobody edited it here`);
         if (change.action === "add" && told.get(key)?.values === null) wrong.push(`${key} is added again, though known to be deleted`);
         if (change.action === "delete" && !removed.has(key)) wrong.push(`${key} is deleted, which nobody did here`);
-        if (chooses && change.action === "change") for (const name of Object.keys(change.values)) if (!own.get(key)?.has(name)) wrong.push(`${key}: ${name} is sent, which was neither edited nor chosen`);
+        // A rename's name is its one value.
+        if (chooses && (change.action === "change" || change.action === "rename")) for (const name of Object.keys(change.values ?? { name: change.name })) if (!own.get(key)?.has(name)) wrong.push(`${key}: ${name} is sent, which was neither edited nor chosen`);
         if (change.action !== "add" && mustBe.has(key)) {
           if (change.version !== mustBe.get(key)) wrong.push(`${key}: chosen on version ${mustBe.get(key)}, and sent on ${change.version}`);
           mustBe.delete(key);
@@ -323,6 +324,12 @@ async function run(seed: number, room: ProjectRoom, projectId: string, chooses =
       if (!data) return null;
       const view = comparison(ref.item, data);
       const chosen = heldChoices(memo as never, data, view, mayEdit) as Obj;
+      // A choice that stays is between the two values that are shown now (E05-REQ-27).
+      for (const row of view.own as unknown as Obj[]) {
+        if (!chosen[row.key]?.side) continue;
+        const was = (memo[row.key]?.side ? memo[row.key] : chosen[row.key]) as Obj;
+        for (const name of row.names as string[]) expect(text([was.saved[name], was.mine[name]]), said(`${who}: a choice of ${row.key} is kept over a changed value`)).toBe(text([(data.saved!.values as Obj)[name] ?? null, (data.mine as Obj)[name] ?? null]));
+      }
       // What the person has seen: a change may go on this version from now on.
       if (data.saved?.values) shown.add(`${itemKey(ref as never)} ${text(data.saved.values)}`);
       return { ref, data: data as Obj, memo: chosen, view: view as Obj };
@@ -430,7 +437,8 @@ async function run(seed: number, room: ProjectRoom, projectId: string, chooses =
         if (panel) panel = draw(panel.ref, panel.memo);
       },
       choose() {
-        if (!panel) self.open();
+        // Often it is read for a while first, and what comes meanwhile is not drawn: the press is on what was drawn.
+        if (!panel) { self.open(); if (chance(0.75)) return; }
         if (panel) press();
         if (panel && chance(0.5)) self.lookAt();
       },
@@ -447,6 +455,8 @@ async function run(seed: number, room: ProjectRoom, projectId: string, chooses =
       },
       /** The keys of the items chosen and not sent yet, for the agent to change or delete under the choice. */
       onItsWay: () => [...mustBe.keys()],
+      /** The key of the item whose comparison is open, for the agent to change behind what was drawn. */
+      comparing: () => (panel ? [itemKey(panel.ref as never)] : []),
       conflicts: () => rows.filter((row) => row.state === CONFLICT).length,
       /** What became of each conflict, and of each choice, since the last step: a cell of the table of conflict.js each. */
       tallyStates() {
@@ -632,7 +642,12 @@ async function run(seed: number, room: ProjectRoom, projectId: string, chooses =
         request.reply = "gone";
         const key = itemKey(request.body.changes[0]);
         if (reply === (NO_ANSWER as unknown)) unanswered.add(key);
-        else if (reply.status === 200) { count(`saved ${request.body.changes[0].item}`); hearAll(reply.body); }
+        else if (reply.status === 200) {
+          count(`saved ${request.body.changes[0].item}`);
+          // Of what a choice left to send (saving: the items chosen and not saved or in conflict again).
+          if (saving.has(key)) count(`saved by choice ${request.body.changes[0].item}`);
+          hearAll(reply.body);
+        }
         const now = request.body.changes[0].action === "add" && request.body.changes[0].values && reply !== (NO_ANSWER as unknown) && reply.status === 200 ? find(key) : undefined;
         if (now && !renders.length && has(valuesOf(now.item, now.object), request.body.changes[0].values)) settled_.add(key);
         log.push(`${who} reply ${key.slice(0, key.indexOf(" ") + 5)} ${reply === (NO_ANSWER as unknown) ? "none" : reply.body.error?.code ?? "saved"}`);
@@ -842,7 +857,7 @@ async function run(seed: number, room: ProjectRoom, projectId: string, chooses =
   const acts = [
     ["change", 16], ["add", 8], ["remove", 5], ["rename", 3], ["begin", 7], ["end", 5], ["process", 14], ["deliver", 13], ["arrive", 3], ["read", 4],
     ["send", 12], ["answer", 11], ["tell", 5], ["settings", 12], ["hide", 1], ["pass", 6], ["takeRole", 1], ["giveRole", 1], ["sendAgain", 1], ["resume", 2], ["take", 6],
-    ...(chooses ? [["open", 14], ["lookAt", 6], ["choose", 24]] as const : []),
+    ...(chooses ? [["open", 14], ["lookAt", 14], ["choose", 24]] as const : []),
   ] as const;
   const total = acts.reduce((sum, [, weight]) => sum + weight, 0);
   // Only a page that something happened to is looked at: a check is most of what a run costs.
@@ -858,14 +873,14 @@ async function run(seed: number, room: ProjectRoom, projectId: string, chooses =
     // Now and then the agent changes or deletes what a page added and has not heard of.
     const unheard = new Set(pages.flatMap((page) => page.unheard()));
     const fresh = unheard.size && chance(0.2) ? (contents().items as Obj[]).filter((each) => unheard.has(itemKey(each as never))) : [];
-    const under = chooses && chance(0.3) ? (contents().items as Obj[]).filter((each) => pages.some((page) => page.onItsWay().includes(itemKey(each as never)))) : [];
+    const under = chooses && chance(0.3) ? (contents().items as Obj[]).filter((each) => pages.some((page) => [...page.onItsWay(), ...page.comparing()].includes(itemKey(each as never)))) : [];
     if (under.length) {
       // Changed once more, after the press and before the store has the chosen values (E05-REQ-28).
       const one = pick(under);
       if (DELETABLE.includes(one.item) && chance(0.3)) await agent([{ action: "delete", item: one.item, id: one.id, version: one.version }]);
       else await agent([{ action: "change", item: one.item, id: one.id, version: one.version, values: pick(CHANGES[one.item]!)(pick) }]);
       count("changed under a choice");
-      log.push(`agent acts on ${one.item} ${one.id.slice(0, 4)}, just chosen`);
+      log.push(`agent acts on ${one.item} ${one.id.slice(0, 4)}, just chosen or being compared`);
     } else if (fresh.length) {
       const one = pick(fresh);
       if (DELETABLE.includes(one.item) && chance(0.6)) await agent([{ action: "delete", item: one.item, id: one.id, version: one.version }]);
@@ -981,12 +996,10 @@ function expectChoices() {
   // A press on what was drawn before, and one of a deleted item's own values, are rarer.
   at(5, "press deleted here: own values", "press refused changed");
   at(1, "press refused over");
-  for (const kind of SAVED) at(20, `chosen ${kind}`);
-  at(5, "chosen building", "chosen floor");
+  for (const kind of SAVED) at(20, `chosen ${kind}`, `saved by choice ${kind}`);
+  at(5, "chosen building", "chosen floor", "saved by choice building", "saved by choice floor");
   at(20, "went waiting -> both known", "went both known -> over", "went gone -> over", "went deleted here -> over", "went being saved -> over", "went both known -> being saved",
     "own edit on both known", "changed under a choice", "went being saved -> both known");
-  // Refused as changed with no news of it yet: a check mostly comes first, and the comparison then has it at once.
-  at(1, "went being saved -> waiting");
   at(5, "went both known -> gone", "own edit on gone", "own edit on waiting", "own edit on deleted here", "role lost on both known");
   at(1, "role lost on gone", "role lost on waiting");
 }

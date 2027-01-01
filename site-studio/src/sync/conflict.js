@@ -277,21 +277,26 @@ export function isAsShown(shown, now) {
 
 /**
  * What is chosen in the comparison (E05-REQ-21, 22, 27), after what is chosen now, `before`, and what is shown now, `view`
- * of `data`: for each value that the person changed, by its row's key, `{ saved, mine, side, again }`, the two values the
- * choice is between, `side` 'saved', 'mine' or null, and `again` when it was taken back as one of them changed. The
- * person's own is chosen beforehand where the saved one is as it was. With `mayChoose` false, and for a deleted item,
- * there is no choice, and nothing of the earlier ones is kept.
+ * of `data`: for each value that the person changed, by its row's key, `{ names, saved, mine, side, again }`, the two
+ * values the choice is between, `side` 'saved', 'mine' or null, and `again` when it was taken back as one of them changed,
+ * also while its row was not shown, as both sides were the same. The person's own is chosen beforehand where the saved one
+ * is as it was. With `mayChoose` false, and for a deleted item, there is no choice, and nothing of the earlier ones is
+ * kept.
  */
 export function heldChoices(before, data, view, mayChoose) {
   if (!mayChoose || view.state === 'gone') return {};
   // While the saved version is not known, what was chosen waits for it.
   if (view.state === 'waiting') return before;
-  const held = { ...before };
+  const between = names => [data.saved.values, data.mine].map(values => Object.fromEntries(names.map(name => [name, values[name] ?? null])));
+  // Also of a row that is not shown now: a value that came to be the same on both sides, and may come to differ again.
+  const held = Object.fromEntries(Object.entries(before).map(([key, was]) => {
+    const [saved, mine] = between(was.names);
+    return [key, sameValue(was.saved, saved) && sameValue(was.mine, mine) ? was : { names: was.names, saved, mine, side: null, again: true }];
+  }));
   for (const { key, names, whose } of view.own) {
-    const [saved, mine] = [data.saved.values, data.mine].map(values => Object.fromEntries(names.map(name => [name, values[name] ?? null])));
-    const was = before[key];
-    if (!was) held[key] = { saved, mine, side: whose === 'own' ? 'mine' : null, again: false };
-    else if (!sameValue(was.saved, saved) || !sameValue(was.mine, mine)) held[key] = { saved, mine, side: null, again: true };
+    if (held[key]) continue;
+    const [saved, mine] = between(names);
+    held[key] = { names, saved, mine, side: whose === 'own' ? 'mine' : null, again: false };
   }
   return held;
 }

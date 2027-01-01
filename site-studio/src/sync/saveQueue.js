@@ -595,7 +595,8 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
     }
     if (!isAsShown(shown, now)) return { refused: 'changed' };
     const isGone = now.saved.values === null;
-    const was = { held: entry.held };
+    // Listed until the page has the result: a page that fails to show it keeps the item in the list (E05-REQ-06).
+    const was = { held: entry.held, isListed: true };
     if (isGone) {
       if (!use.isLetGo && !(use.addAs && ITEM_KINDS[entry.item].isDeletable)) return { refused: 'changed' };
       // The new item on the page first and the old one let go second, so that a failure in between leaves two and never
@@ -684,7 +685,11 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
       console.error(error);
       // Each once, back to what it was before the first of them.
       const first = new Map(from.toReversed().map(({ entry, was }) => [entry, was]));
-      for (const [entry, was] of first) unshow(entry, was);
+      for (const [entry, was] of first) {
+        unshow(entry, was);
+        // A choice had taken it out of the list of unsaved items, which keeps every edit.
+        if (was.isListed) unsettled.add(itemKey(entry));
+      }
       if (!isBroken) {
         isBroken = true;
         try { onFailed?.(); } catch { /* The page is failing: its own words for that may fail too. */ }
@@ -699,7 +704,8 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
     const { held, object } = was;
     Object.assign(entry, {
       unshown: state, held, object, last: object ?? state.last, wanted: object ? ITEM_KINDS[entry.item].values(object) : null,
-      isGone: false, stuck: state.object ? 'changed' : 'deleted', theirs: undefined,
+      // The store holds the item where it was to be shown, or was to be deleted by the person; else another deleted it.
+      isGone: false, stuck: state.object || state.held ? 'changed' : 'deleted', theirs: undefined,
     });
     const { told } = entry;
     heard(entry, { ...(state.held ?? { values: null }), ...(told && told.of === state.held ? { by: told.by, at: told.at } : {}) });
@@ -897,7 +903,7 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
    */
   function show(entry, object, said, held, was = entry) {
     const before = entry.object;
-    const from = { held: was.held, object: before };
+    const from = { held: was.held, object: before, isListed: was.isListed };
     holdAs(entry, held);
     // Who and when, of this very version, should the page fail to show it (`unshow`).
     entry.told = said?.by === undefined ? null : { of: held, by: said.by, at: said.at };

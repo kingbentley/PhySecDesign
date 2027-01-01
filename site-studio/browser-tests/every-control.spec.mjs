@@ -26,7 +26,9 @@ import {
 // and shown text of the list's rows, which save nothing, as copying changes nothing (copying.spec.mjs). The list's "Save
 // again", there only after the right to edit was lost and given back, which saves what was held (access-lost.spec.mjs). The
 // notice of kept edits with its "Show them", and the panel's Copy, "Copy all" and Discard, which save nothing
-// (kept-offer.spec.mjs).
+// (kept-offer.spec.mjs). "Compare" of an item in conflict, on the item, in the list of the save status, in the list of
+// floors and in the Capacity window, which saves nothing, as it opens the comparison; and what is pressed in the
+// comparison, which saves the chosen values alone (conflict.spec.mjs).
 
 test.describe.configure({ timeout: 900_000 });
 test.use({ actionTimeout: 20_000 });

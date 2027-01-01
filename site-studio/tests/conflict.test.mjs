@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { keptReasons, stillTrue } from "../src/account/keptText.js";
 import { compare, comparison, newsOf, whoLine } from "../src/sync/conflict.js";
-import { ITEM_KINDS } from "../src/sync/itemKinds.js";
+import { normalizeCapacity, normalizeDeviceCapacity } from "../src/capacity.js";
+import { normalizeArea, normalizeBarrier, normalizeSecurityZone, normalizeSurveyNote } from "../src/projectModel.js";
+import { ITEM_KINDS, objectOf } from "../src/sync/itemKinds.js";
 import { CONFLICT, SAVING, UNSAVED, notSaved, projectState } from "../src/sync/saveState.js";
 import { REASONS } from "../src/sync/unsavedReasons.js";
 
@@ -227,4 +229,66 @@ test("no reason of an item in conflict asks for a reload, or says \"not saved\" 
       if (sent.length || !["changed", "deleted"].includes(why)) assert.doesNotMatch(lines, /not saved/, `${why}: ${lines}`);
     }
   }
+});
+
+// A choice takes each row from one side or the other (story 3), so what is only right together on the page must be one
+// row. For each kind, two whole items, each of them right, that differ in every value and far enough that a part of one
+// beside a part of the other can be wrong: every pair of rows is taken from different sides, and the page reads the
+// result as it was chosen. What only the server refuses, a camera's target height above the camera, is not asked here:
+// it stays on the page with that reason (E05-REQ-29).
+const CAMERA = { type: "camera", name: "Gate", ...at(1), bearing: 10, height: 3, fov: 2 * Math.atan(5 / (2 * 2.8)) * 180 / Math.PI, range: 10, lens: 2.8, catalogId: "", model: "A", mounting: "Wall", requirement: "One", notes: "One", status: "proposed", sensorWidth: 5, aspectRatio: 4 / 3, tilt: 5, targetHeight: 0, imageWidth: 1280, poeWatts: 5, bitrateMbps: 2, recordingPercent: 10 };
+const FAR = { name: "Door", ...at(9), bearing: 300, height: 12, range: 90, model: "B", mounting: "Pole", requirement: "Two", notes: "Two", status: "existing" };
+const deviceOf = (type, extra) => { const { sensorWidth, aspectRatio, tilt, targetHeight, imageWidth, poeWatts, bitrateMbps, recordingPercent, ...common } = CAMERA; return { ...common, type, ...extra }; };
+const SWITCH = deviceOf("switch", { copperPorts: 4, poePorts: 4, poeBudgetWatts: 30, poePerPortWatts: 15 });
+const READER = deviceOf("reader", { networked: false, poeWatts: 0 });
+const WHOLE = {
+  device: [
+    ["camera", CAMERA, { ...CAMERA, ...FAR, fov: 2 * Math.atan(8 / 24) * 180 / Math.PI, lens: 12, sensorWidth: 8, catalogId: "camera-bullet-8mp", aspectRatio: 16 / 9, tilt: 45, targetHeight: 8, imageWidth: 3840, poeWatts: 30, bitrateMbps: 16, recordingPercent: 100 }],
+    ["switch", SWITCH, { ...SWITCH, ...FAR, lens: 12, copperPorts: 48, poePorts: 48, poeBudgetWatts: 900, poePerPortWatts: 90 }],
+    ["reader", READER, { ...READER, ...FAR, lens: 12, networked: true, poeWatts: 60 }],
+  ],
+  obstruction: [["wall", { type: "wall", name: "A", points: [at(1), at(2)], height: 3, blocksViews: true }, { type: "wall", name: "B", points: [at(3), at(4), at(5)], height: 40, blocksViews: false }]],
+  route: [["route", { name: "A", fromDeviceId: ONE, toDeviceId: TWO, via: [], cableType: "cat6", slackPercent: 10 }, { name: "B", fromDeviceId: TWO, toDeviceId: THREE, via: [at(1)], cableType: "fiber", slackPercent: 50 }]],
+  zone: [["zone", { name: "A", type: "restricted", targetLevel: null, targetPercent: 10, points: square(1) }, { name: "B", type: "other", targetLevel: "recognize", targetPercent: 100, points: square(5) }]],
+  note: [["note", { title: "A", notes: "", anchor: { kind: "device", deviceId: ONE }, measurements: [] }, { title: "B", notes: "Text", anchor: { kind: "point", ...at(2) }, measurements: [{ label: "Width", value: 2, unit: "m" }] }]],
+  analysis: [["analysis", { area: null, targetHeight: 0 }, { area: { points: square(1) }, targetHeight: 10 }]],
+  placement: [["placement", { ...at(1), width: 10, height: 8, rotation: 0, opacity: 0.2, visible: true, locked: false, name: "A", filename: "a.png", sourcePdf: null }, { ...at(9), width: 900, height: 700, rotation: 90, opacity: 1, visible: false, locked: true, name: "B", filename: "b.pdf", sourcePdf: { ...pdf(2), pageLabel: "Sheet 2" } }]],
+  capacity: [["capacity", { retentionDays: 1 }, { retentionDays: 3650 }]],
+};
+/** What the page does with an object of the kind as it is edited and drawn, which throws on one that is not right. */
+function readsOnPage(item, object) {
+  if (item === "obstruction") normalizeBarrier(object);
+  if (item === "zone") normalizeSecurityZone(object);
+  if (item === "note") normalizeSurveyNote(object, new Set([ONE, TWO, THREE]));
+  if (item === "analysis" && object.area) normalizeArea(object.area);
+  if (item === "capacity") normalizeCapacity(object);
+  if (item === "device") normalizeDeviceCapacity(object);
+}
+
+test("every pair of values of every kind, one from each side, is an item the page reads as chosen (E05-REQ-24)", () => {
+  let mixes = 0;
+  const kinds = Object.keys(ITEM_KINDS).filter(kind => !ITEM_KINDS[kind].isName);
+  assert.deepEqual(Object.keys(WHOLE).sort(), [...kinds].sort());
+  for (const item of kinds) {
+    for (const [label, one, two] of WHOLE[item]) {
+      for (const [saved, mine] of [[one, two], [two, one]]) {
+        const rows = comparison(item, { base: null, mine, saved: { version: 2, values: saved } }, page).own;
+        for (const first of rows) {
+          for (const second of rows) {
+            if (first === second) continue;
+            // One's own for the first, saved for all the rest, the second among them; and the other way round.
+            for (const names of [first.names, rows.filter(row => row !== second).flatMap(row => row.names)]) {
+              const values = { ...saved, ...Object.fromEntries(names.filter(name => mine[name] !== undefined).map(name => [name, mine[name]])) };
+              const object = objectOf(item, "00000000-0000-4000-8000-000000000001", values, item === "device" ? { label: "X-01" } : undefined);
+              const what = `${label}: ${first.key} beside ${second.key}`;
+              assert.deepEqual(ITEM_KINDS[item].values(object), values, `${what}: nothing is changed by being read`);
+              readsOnPage(item, object);
+              mixes += 1;
+            }
+          }
+        }
+      }
+    }
+  }
+  assert.ok(mixes > 1000, `${mixes} mixes`);
 });

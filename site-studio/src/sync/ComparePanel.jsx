@@ -55,7 +55,7 @@ function Side({ name, lines, className, choice }) {
   const values = `${id}-values`;
   return <div className={`compare-side ${className}`} role="group" aria-labelledby={id}>
     <p id={id} className="compare-side-name">{choice ? <label className="compare-choice">
-      <input type="radio" name={choice.name} checked={choice.isChosen} onChange={choice.choose} aria-describedby={values}/>{name}
+      <input type="radio" className="ui-choice ui-focus-ring" name={choice.name} checked={choice.isChosen} onChange={choice.choose} aria-describedby={values}/>{name}
     </label> : name}</p>
     <div id={values} className="compare-values">
       {lines.map(({ label, text }, at) => <p key={label ?? at} className="compare-value">{label && <span className="compare-value-label">{label}: </span>}{text}</p>)}
@@ -107,7 +107,7 @@ export default function ComparePanel({ item, about, data, me, timeText, device, 
   const chosen = useRef({});
   chosen.current = heldChoices(chosen.current, data, view, mayChoose);
   const [, redraw] = useState(0);
-  const takenBack = Object.entries(chosen.current).filter(([, each]) => each.again && !each.side).map(([key]) => key);
+  const takenBack = own.map(({ key }) => key).filter(key => chosen.current[key]?.again && !chosen.current[key].side);
   // Each change that comes while the panel is open is told once: the line is on the page from the start.
   const before = useRef({ data, takenBack });
   const [news, setNews] = useState({ text: '', number: 0 });
@@ -122,7 +122,7 @@ export default function ComparePanel({ item, about, data, me, timeText, device, 
   const rows = useRef(null);
   function choose(key, side) {
     chosen.current = { ...chosen.current, [key]: { ...chosen.current[key], side, again: false } };
-    setRefused(was => (was === 'missing' ? null : was));
+    setRefused(was => (was?.why === 'missing' ? null : was));
     redraw(n => n + 1);
   }
   function press(use) {
