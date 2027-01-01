@@ -41,7 +41,7 @@ One TypeScript Worker build serves the app and the API on both hosts: Cloudflare
 | `shared/` | TypeScript shared by browser and server: the release and data-format version, reason codes and their wording, the entered-text type, and the route declarations with their input and reply schemas. |
 | `server/` | The Worker: `index.ts` (entry), `api/` (routing through the declarations), `objects/` (the shared object base: data-format version, conversion runner, version rule, alarm schedule, object-call helper), `project-room/` and `installation/` (the two Durable Object classes), `email/` (the messages, and the only requests to an outside service), `files/` and `update/` (the file-store and update interfaces, the only place for host-specific code). |
 | `deploy/cloudflare/` | `wrangler.jsonc` for Cloudflare. |
-| `deploy/selfhost/` | `config.capnp` for `workerd` and the self-hosted smoke test. |
+| `deploy/selfhost/` | `config.capnp` for `workerd`, the self-hosted smoke test, and the Docker set-up: `Dockerfile`, start scripts, Compose files and the web server's settings. |
 | `server-tests/` | Server tests run inside the Workers runtime with Vitest and `@cloudflare/vitest-plugin`. |
 | `worker/`, `scripts/prepare-sites-build.mjs`, `.openai/` | The separate static Sites package, unchanged. |
 
@@ -58,6 +58,8 @@ Commands:
     npm run smoke:selfhost-email    # after a build: email under workerd, through stand-in services and a private mail server on this machine
     npm run smoke:selfhost-address    # after a build: the client's address under workerd, directly and through a proxy on this machine
     npm run smoke:selfhost-jobs    # background jobs under workerd: a job that always fails, tried again after 1 and 2 minutes, and one due just after it (over 3 minutes; not in CI)
+    npm run smoke:selfhost-image    # builds the self-hosted Docker images and checks them (needs Docker on Linux and `openssl`; CI runs it on x64 and arm64)
+    npm run smoke:selfhost-certificates    # certificates by themselves, from a private authority in Docker; no public one is asked (needs the same; about 6 minutes; CI runs it on x64, as a job of its own)
     npm run test:browser      # builds, then Playwright in desktop Chromium and WebKit with an iPhone profile, with axe
     npm run test:browser:built    # the same on the build already in dist/, for example: npm run test:browser:built -- view-only
 
@@ -71,19 +73,23 @@ Deploy to Cloudflare (Workers Paid plan; sign in once with `npx wrangler login`)
 
 An installation made before story 1.17 must be created again, since deploying over it keeps its stored data: its `password_resets` table has no `source` column, so opening a person's details in Users and issuing a reset link fail. And for one made before story 2.1 saved buildings and floors: its `sessions` table has no `ref` column, so every signed-in page fails. Everything in it is lost: accounts, projects, settings and Activity. The stored data is the Worker's two Durable Object classes, `Installation` and `ProjectRoom`, and goes with the Worker: check the name, delete the Worker (`npx wrangler delete --name <worker>`, run from `site-studio/`; this cannot be undone), then run the deploy command again and complete set-up. The deployment key goes with the Worker too, so the deploy is a first deploy again: it makes and prints a new key unless you supply one. This follows Cloudflare's documentation and has not been tried on an installation. One made before story 1.16 cannot be signed in to at all (see **Run locally**); the remedy is the same.
 
-Run self-hosted after a build (Linux in production, inside the Docker image of a later story):
+Run self-hosted after a build (in production on Linux, in the Docker image described below):
 
     npx workerd serve deploy/selfhost/config.capnp --directory-path do-storage=/var/lib/site-studio/do --directory-path assets=dist/client --socket-addr http=127.0.0.1:8787
 
-An installation made before story 1.17, or before story 2.1 saved buildings and floors, must be created again here too, for the same reasons and with the same loss. Stop `workerd`, delete everything inside the `do-storage` folder (`/var/lib/site-studio/do` above) but keep the folder, start it again and complete set-up. The deployment key can stay the same.
+Run by hand like this, set-up needs a code of your own in the `SETUP_CODE` environment variable (at least 20 letters and digits). A restart makes no new code there: where the set-up page says to start the server again for one, set a new `SETUP_CODE` before the restart.
+
+**The Docker images** (x64 and arm64) do this by themselves, and add HTTPS: see **Your own server with Docker** below.
+
+An installation made before story 1.17, or before story 2.1 saved buildings and floors, must be created again here too, for the same reasons and with the same loss. Stop `workerd`, delete everything inside the `do-storage` folder (`/var/lib/site-studio/do` above) but keep the folder, start it again and complete set-up. The deployment key can stay the same. With the Docker image do not empty the volume, as a start then refuses it (set-up was completed, records lost): give the installation a new volume.
 
 Set the `DEPLOYMENT_KEY` environment variable before `workerd` starts: 32 random bytes as 43 base64url characters, made with the Node command under **Run locally**. Never write it into `config.capnp` or another committed file. Without it, two-step verification and email cannot be turned on. Keep a copy, and give the installation the same key every time it starts: if the key changes, authenticator codes stop working (recovery codes still sign in) and no email can be sent, "Forgot password" included, until the original key is restored. Meanwhile an administrator cannot reset the two-step verification of a person who is required to use it, since that person could not set it up again: remove the requirement first (on their page in **Users**, and in **Settings** if it is required for everyone), then reset. Story 2.23 replaces the variable with a key file kept by the self-hosted server.
 
-**Proxies in front of the server (`TRUSTED_PROXIES`).** The server counts failed sign-ins, access tokens that are not accepted and requests about password reset links and invitations by the client's network address, and shows that address in sessions and in Activity. It takes the address from the connection itself. Only when the connection comes from a proxy named in `TRUSTED_PROXIES`, a line in the `bindings` list of `deploy/selfhost/config.capnp`, does it take the address from the `X-Forwarded-For` header, to which the proxy must add the address it sees, at the end and without a port. As delivered the line names no proxy:
+**Proxies in front of the server (`TRUSTED_PROXIES`).** The server counts failed sign-ins, access tokens that are not accepted and requests about password reset links and invitations by the client's network address, and shows that address in sessions and in Activity. It takes the address from the connection itself. Only when the connection comes from a proxy named in `TRUSTED_PROXIES`, a line in the `bindings` list of `deploy/selfhost/config.capnp`, does it take the address from the `X-Forwarded-For` header, to which the proxy must add the address it sees, at the end and without a port. As delivered the line names `unix` alone, a connection over a Unix socket, as the web server of the Compose file makes, and no proxy on the network:
 
-    (name = "TRUSTED_PROXIES", text = ""),
+    (name = "TRUSTED_PROXIES", text = "unix"),
 
-- **Naming a proxy.** Write addresses or ranges, separated by commas: `10.1.2.3/32` names the one proxy at 10.1.2.3, and an IPv6 address takes `/128`. Then restart `workerd`. Behind a proxy that is not named, everyone is seen at the proxy's address and shares its sign-in limit.
+- **Naming a proxy.** Write addresses or ranges after `unix`, separated by commas: `unix,10.1.2.3/32` adds the one proxy at 10.1.2.3, and an IPv6 address takes `/128`. Then restart `workerd`. Behind a proxy that is not named, everyone is seen at the proxy's address and shares its sign-in limit.
 - **Name proxies only, never a whole network.** Every machine inside a range named here can choose the address it is seen under, and so get around the limits counted by address.
 - **Keep the line, also when there is no proxy.** Without it the server believes a `CF-Connecting-IP` header, which anyone can send.
 - **`{"event":"trusted_proxies_missing"}` in the log of `workerd`** means that the server runs from a configuration without that line. Add the line above to the `bindings` list of `config.capnp`, with your proxies in it if you have any, and restart `workerd`.
@@ -92,6 +98,114 @@ Set the `DEPLOYMENT_KEY` environment variable before `workerd` starts: 32 random
 Both lines come once after a start, with the first request whose address the server looks up, such as a sign-in or a request with an access token, and not at the start itself.
 
 Both host configurations declare only the two SQLite Durable Object classes, `ProjectRoom` and `Installation`, and no D1, Workflows, Queues, cron triggers or KV; a server test checks this. Dependency versions are pinned exactly; continuous integration (`.github/workflows/test.yml`) installs from the lock file and runs every command above.
+
+## Your own server with Docker
+
+Two images, built from the source files on your own server (none is published): `app`, the application, and `web`, a web server (Caddy) that provides HTTPS. The Compose file in `deploy/selfhost/` runs both. The user manual, chapters 2 and 3, leads through an installation step by step; this section is the reference. A server of your own is not yet a supported way to run the product.
+
+You need a Linux server (x64 or arm64) with Docker Engine and its Compose plugin (tried with Docker 29.10 and Compose 5.8), and:
+
+- **A host name of its own for each installation**, in DNS, such as `survey.example.com`. Two installations on one host name share cookies, whatever their ports (a browser keeps cookies by host name). Names that differ only in where their dots stand (`ab.example.com`, `a.bexample.com`) make one Compose project: the second replaces the first one's containers, refuses its records and leaves them as they are. Give the second a `COMPOSE_PROJECT_NAME` of its own in its `.env`, such as `site-survey-second`, or another host name.
+- **Ports** 80 and 443 open to the people who use it (other ports: `HTTP_PORT`, `HTTPS_PORT`). With an automatic certificate from Let's Encrypt, 80 and 443 must be reachable from the internet. The server itself needs no inbound port besides these; for email it connects out to your mail service, and for certificates to the authority.
+- **Not rootless Docker**, which can hide the clients' addresses. Podman, Docker Desktop, Windows and macOS as the host are not checked, and neither is a server with SELinux enforcing (the folders `certificates/` and `authorities/` are mounted without a label).
+
+First start, in `deploy/selfhost/`: `cp .env.example .env`, `chmod 600 .env`, `chmod 755 authorities certificates` (the containers' user must be able to open both folders, which a copy of the source files made with a strict `umask` does not allow), set `SITE_HOST` (and, before set-up, `DEPLOYMENT_KEY`), then `docker compose up -d`. `docker compose ps` shows both services, `docker compose logs app` and `docker compose logs web` what they said.
+
+**The set-up code** is printed in `docker compose logs app` while no administrator exists, and again at each start, with a new code; only the last one printed works. Once an administrator exists, no start makes one.
+
+**A second installation on the same server** needs a copy of the source files of its own, a host name of its own, and other ports or a `LISTEN_ADDRESS` of its own (in both installations); on other ports Let's Encrypt cannot be used. Remove `COMPOSE_PROJECT_NAME` and `SITE_HOST_BEFORE` from a copied `.env`: with the first line the second folder takes the first one's containers over. **To remove an installation,** copy what you need and then `docker compose down -v`. The user manual, chapter 2, has the steps for both.
+
+### Settings
+
+All in `.env` beside the Compose file, which Git ignores. Only `SITE_HOST` is required. After a change run `docker compose up -d`. A wrong `HTTP_PORT`, `HTTPS_PORT` or `LISTEN_ADDRESS` is refused by Docker Compose itself, in its own words (`invalid hostPort`, `invalid IP address`).
+
+| Setting | As delivered | Meaning |
+| --- | --- | --- |
+| `SITE_HOST` | required | The DNS name people use: no `https://`, no port, no dot at the end, not an IP address. Capital letters are made small. |
+| `SITE_HOST_BEFORE` | empty | For a real change of host name: the earlier name, or `unknown` for records that hold no name. Remove it after the start. On a volume without records a start with it is refused. |
+| `DEPLOYMENT_KEY` | empty | 43 letters, digits, `-` or `_`. Without it two-step verification and email are not available. |
+| `HTTP_PORT`, `HTTPS_PORT` | 80, 443 | The published ports. The public address holds `HTTPS_PORT` when it is not 443. |
+| `LISTEN_ADDRESS` | 0.0.0.0 | The IPv4 address the ports are published on. |
+| `LISTEN_ADDRESS_IPV6` | `[::]` | With `docker-compose.ipv6.yml` only. |
+| `CERTIFICATES` | `automatic` | `automatic` or `files`. Never a silent change from one to the other. |
+| `ACME_DIRECTORY` | empty (Let's Encrypt) | The `https://` address of another authority's ACME directory. |
+| `ACME_EMAIL` | empty | An address the authority may write to. It is kept with the account at the authority, and stays there after the setting is removed. The web server leaves it out of its log, but for a line about a stale lock after a crash while the account was registered. |
+| `PRIVATE_MAIL_SERVER` | empty | One private mail server, by its IP address. See below. |
+| `RENEW_INTERVAL` | empty | For tests only. |
+| `COMPOSE_FILE`, `COMPOSE_PROJECT_NAME` | empty | Docker Compose's own: the IPv6 file, and the project's name after a change of host name. |
+
+**The deployment key** encrypts the authenticator secrets and the saved email password. Make it before set-up (`openssl rand -base64 32 | tr '+/' '-_' | tr -d '='`), keep a copy off the server (a password manager), give the same one at every start and never change it. Keep `.env` readable by you alone (`chmod 600 .env`). Whoever may use Docker on the server can read the key with `docker inspect` or `docker compose config`.
+
+**A private mail server.** As delivered the server connects to public addresses only. `PRIVATE_MAIL_SERVER=10.1.2.3` (the number your mail server's name leads to from this server, or an IPv6 address) lets it connect to that one address as well, on any port, for every outgoing connection. Refused: a range, a name, two addresses, brackets, an IPv4 address written as IPv6, and this container's own, link-local, multicast and unspecified addresses. With a certificate from your organisation's own authority, put the authority's certificate (PEM) in `authorities/mail-authority.pem` (`chmod 644`); the usual authorities stay trusted. Then set up the mail server on the Settings page, by the name its certificate holds. An IPv6 mail server needs `docker-compose.ipv6.yml` too (not tried: no machine with IPv6). The setting is read at each start and written into a configuration in memory, so a new image keeps it. Do not edit `config.capnp` for the images.
+
+**Certificates.** `automatic`: from Let's Encrypt, which needs a public DNS name that points to the server and ports 80 and 443 reachable from the internet; using it accepts Let's Encrypt's terms, and the host name becomes public in the certificate logs. Tried once with Let's Encrypt on a public server (got, trusted and kept); its renewal was tried only with a private authority. `ACME_DIRECTORY` names another authority; put a private one's root certificate in `authorities/acme-authority.pem`. A new root at the same `ACME_DIRECTORY` does not replace the certificate in use until its renewal; to ask for a new one at once, run `docker compose run --rm --no-deps --entrypoint mv web /certificates-kept/certificates /certificates-kept/certificates-before-$(date +%Y-%m-%d-%H%M%S)` and then `docker compose restart web` (the earlier ones stay in the volume). A kept certificate that is damaged is moved to `set-aside/` in the volume at the next start, and a new one is asked for; while there is none for 7 days, or once a volume that could not be written can be again, the web server asks anew by itself. `files`: `certificates/certificate.pem` (the server's own certificate first, then its chain) and `certificates/private-key.pem` (RSA or ECDSA P-256, P-384 or P-521, without a passphrase), both readable by user 65532 (`sudo chown 65532 certificates/private-key.pem && sudo chmod 400 certificates/private-key.pem`; `chmod 644 certificates/certificate.pem`; `chmod 755 certificates`). A replaced pair is taken within two minutes without a restart; a pair that does not fit is left out, with a line. Replace the folder's files, not the folder.
+
+**IPv6** is off: as delivered no IPv6 port is published. To turn it on, set `COMPOSE_FILE=docker-compose.yml:docker-compose.ipv6.yml` in `.env` and run `docker compose up -d` on a server whose Docker can make IPv6 networks (not tried on a real one). Give the host name an AAAA record only when it is on: otherwise browsers that prefer IPv6 reach nothing, or an automatic certificate fails.
+
+**Proxies of your own** in front of the server are not supported with these files yet. A web server in front of the application must wait at least 60 seconds for a reply.
+
+### Files and volumes
+
+| File in `deploy/selfhost/` | What it is |
+| --- | --- |
+| `docker-compose.yml`, `docker-compose.ipv6.yml` | The services. |
+| `.env` (from `.env.example`) | Your settings and the key. |
+| `certificates/certificate.pem`, `certificates/private-key.pem` | Yours, with `CERTIFICATES=files`. |
+| `authorities/acme-authority.pem` | The root of a private certificate authority. |
+| `authorities/mail-authority.pem` | The authority of your mail server's certificate. |
+
+Docker names the volumes after the Compose project, `site-survey-` and the host name without its dots (`docker volume ls`):
+
+| Volume | What it holds |
+| --- | --- |
+| `…_records` | All records: accounts, projects, settings, Activity (`do/`), and `installation.json`, which holds the installation's host name and whether set-up was completed. |
+| `…_certificates-kept` | Certificates from an authority, their private keys and the account there. |
+| `…_socket` | The socket between the two containers. Nothing to keep. |
+
+`docker compose down` keeps every volume. **`docker compose down -v`, and `docker volume prune -a` while the installation is down, delete the records, the files and the certificates for good.**
+
+**Backup.** There is no backup feature yet, and a copy of the volumes is not a tested way to keep data through a failure. To copy them, stop the server (`docker compose down`) and copy every file of `…_records` and `…_certificates-kept`, the `-wal` files too, and `.env`, `certificates/` and `authorities/`. Check each archive with `tar -tzf`: that of the records lists `./installation.json` and files under `./do/`. The copy holds private keys: keep it as safe as the server. The user manual, chapter 2, gives the commands.
+
+**Update from source.** Copy what you need to keep, get the newer source into the same folder (keep `.env`, `certificates/` and `authorities/`), then `docker compose up -d --build` in `deploy/selfhost/`. Records, certificates and settings stay. Going back to an older version is not supported.
+
+**A change of host name**, keeping every record: see the manual, chapter 2. In short: `docker compose down`; in `.env` set `COMPOSE_PROJECT_NAME` to the present project's name, `SITE_HOST` to the new name and `SITE_HOST_BEFORE` to the old one; give the new name its DNS entry and certificate; `docker compose up -d`; change the **Public address** in Settings; remove `SITE_HOST_BEFORE`.
+
+### When a start refuses
+
+The line stands in `docker compose logs app` or `logs web`; Docker then tries again, so mend the cause and it starts by itself, or run `docker compose up -d`. A refused start of the application changes no record and prints no code. No line holds a key or a setting's secret value.
+
+| Line (begins or holds) | What to do |
+| --- | --- |
+| Compose: `SITE_HOST is not set. Set it in the file .env …` | Set `SITE_HOST`. |
+| `The server did not start.` / `The web server did not start.` then `SITE_HOST:`, `SITE_HOST_BEFORE:`, `HTTPS_PORT:`, `CERTIFICATES:`, `ACME_DIRECTORY:`, `ACME_EMAIL:`, `RENEW_INTERVAL:` or `PRIVATE_MAIL_SERVER:` | The setting named has a wrong form; the line says what is wrong. `SITE_HOST: no public certificate authority can certify …`: use `CERTIFICATES=files` or `ACME_DIRECTORY`. |
+| `DEPLOYMENT_KEY is not a deployment key.` | Give the original key. |
+| `No DEPLOYMENT_KEY is set, …` (a warning; the server starts) | Make a key and set it. |
+| `DEPLOYMENT_KEY is not the key that these records were saved with.` (a warning; the server starts) | Set the original key. |
+| `authorities/mail-authority.pem …` (is not a file, is a link out of the folder, cannot be read or looked for, is too large, holds a private key, holds no certificate, holds one that cannot be read) | Mend the file or the folder as the line says. |
+| `authorities/mail-authority.pem is there and PRIVATE_MAIL_SERVER is not set.` | Set the address or remove the file. |
+| `certificates/certificate.pem …` or `certificates/private-key.pem …` (missing, unreadable by user 65532, the folder closed to it, a link out of the folder, too large, no certificate or key, wrong order, passphrase, unsupported kind, another key, not for the host name) | Mend the file named. The web server serves nothing until then. |
+| `The files in certificates/ could not be read in 10 seconds.` (at a start) | Check the folder's disk or network mount. |
+| `authorities/acme-authority.pem …` and `authorities/acme-authority.pem is there and ACME_DIRECTORY is not set` | Put the authority's root there without any key, open the folder (`chmod 755 authorities`), or set or remove as it says. |
+| `The volume certificates-kept cannot be written` | Check the volume and the disk. The start is refused only when the volume holds no certificate that can still be served; otherwise it serves that one and says until when it is valid. |
+| `In the volume certificates-kept, … cannot be read by user 65532` | Run the command that the line gives. |
+| `The certificate kept for … was damaged` | Nothing: it was moved to `set-aside/` in the volume, and a new one is asked for. |
+| `The certificate kept for … is damaged and could not be moved aside (…)` | Move that name's folder under `certificates/` in the volume away, or give the volume's files to user 65532. |
+| `Its program did not take the settings of the authority.` | Check `ACME_DIRECTORY`, `ACME_EMAIL` and the root file. |
+| `These records belong to …` | The volume is another host name's. For a real change of name set `SITE_HOST_BEFORE`. In a second installation's folder: remove a `COMPOSE_PROJECT_NAME` copied from the first one's `.env`; or, where the two host names differ only in where their dots stand, give it a `COMPOSE_PROJECT_NAME` of its own, or another host name. Then run `docker compose up -d` in the first one's folder, and then in the second's. |
+| `No records … are here; nothing was changed.` | `SITE_HOST_BEFORE` is set and the volume is empty. Run `docker compose down`. For a change of host name set `COMPOSE_PROJECT_NAME` to the earlier project's name; for a new installation remove `SITE_HOST_BEFORE`. |
+| `holds data but no installation.json` | If they are this installation's, set `SITE_HOST_BEFORE=unknown`; data beside `do/` must be moved into it first. |
+| `installation.json on the records volume cannot be read` | Restore the file, or write `{"host":"your host name"}` in it, with `"setUp":true` when set-up was completed here: `{"host":"your host name","setUp":true}`. |
+| `Set-up was completed on this installation, and now the records say that there is no administrator` | Records are missing. Copy the volume as it is, then restore all its files or begin a new volume. |
+| `Another container is using these records.` / `… the socket folder.` | Stop the other one. |
+| `No volume is mounted at …`, `… is mounted by itself`, `/tmp cannot be written`, `The file lock on the … is not a plain file`, `The … cannot be used (…)` | Use the Compose file; check the volume, its owner (user 65532) and that the disk has room. |
+| `The Worker bundle in the image …`, `The configuration in the image …` | Build the images again. |
+| `The server did not say within 60 seconds …`, `The server ended before it said …` | Read the lines above it. |
+
+A web server with `automatic` and no certificate yet says `No certificate for … yet` with what to check (DNS, ports, the authority, its root, the disk), and keeps trying, at times hours or days apart; `docker compose restart web` tries at once. It refuses nothing else. A browser that asks for another host name gets an empty page (421). While the application is not running the web server answers 503 with one sentence.
+
+Docker starts again only a container that ends. One whose runtime hangs without ending stays as it is: if `docker compose ps` says `(unhealthy)` for more than a few minutes, run `docker compose restart app`, or `docker compose restart web`.
+
+The containers hold their licences in `/app/licenses/` (see `THIRD_PARTY_NOTICES.md` at the repository's root).
 
 ## Email through your own mail server
 
@@ -104,7 +218,7 @@ In both forms the mail server's certificate must name the server exactly as you 
 
 **Setting it up on the Settings page.** An administrator sets the mail server up in **Settings**, in the **Email** group. The installation needs an https public address and a deployment key first. Choose **SMTP server** as the **Email service**, fill in **Mail server**, **Encryption**, **Port**, **User name**, **Password** and **Sender address**, and press **Save**. The password is stored encrypted and never shown again. When you change the server, the port or the user name later, enter the password again. If the port is the usual one for the encryption you change from (465 or 587), changing the encryption changes the port too, so the password is needed then as well. To change only the sender address, or the encryption on the same port, leave the password empty to keep the saved one. Then press **Send a test message**: email is not in use until the mail server has accepted one, and after each change it needs a new one.
 
-**A server on a private network, or a certificate from your own authority (self-hosted only).** As delivered, a self-hosted installation connects only to public addresses and trusts only the usual certificate authorities. `deploy/selfhost/config.capnp` holds a setting that changes this, as comments in two parts, each between a line with `>>>` and a line with `<<<`:
+**A server on a private network, or a certificate from your own authority (self-hosted only).** As delivered, a self-hosted installation connects only to public addresses and trusts only the usual certificate authorities. With the Docker images, set `PRIVATE_MAIL_SERVER` (see **Your own server with Docker**) and leave `config.capnp` alone. For a server started by hand, `deploy/selfhost/config.capnp` holds a setting that changes this, as comments in two parts, each between a line with `>>>` and a line with `<<<`:
 
 1. Remove the `# ` in front of every line between the markers, in both parts.
 2. Put the number your mail server's name leads to on this machine in place of `10.1.2.3`. Keep the `/32` after it for an IPv4 address, and write `/128` for an IPv6 one: either allows that one address and no other.
@@ -124,7 +238,7 @@ The setting holds for every connection the installation makes, not only for emai
 | `UnknownIssuer` | The certificate comes from an authority this server does not trust. If it is your organisation's own, put its certificate file in the setting above. |
 | `InvalidContentType` | The server did not answer with encryption. This happens when **Encryption** is **From the start** and the server expects **STARTTLS**: choose **STARTTLS** and the port the server uses for it, usually 587. |
 
-If the page says that the mail server could not be reached, look in the same log for `not allowed`. It means that the installation may not connect to that address until the setting above is turned on. The log says it once after each start.
+If the page says that the mail server could not be reached, look in the same log (with Docker: `docker compose logs app`) for `not allowed`. It means that the installation may not connect to that address until the setting above is turned on (with Docker: `PRIVATE_MAIL_SERVER`). The log says it once after each start.
 
 **On Cloudflare** an installation cannot use a mail server on a private network, one at Cloudflare's own addresses, or port 25, and the setting above does not exist. The reason for a failed secure connection is not shown there, not even in the log. A server whose certificate names another host shows as a connection that closed while the secure connection was being set up.
 

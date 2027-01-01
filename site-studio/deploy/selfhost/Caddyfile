@@ -1,0 +1,149 @@
+# The bundled web server of Site Survey Design (story 2.21, D-2, D-3, D-6, D-9). start-web.mjs gives it the
+# settings in its environment and writes the file that {$TLS_FILE} names: where to ask for the operator's
+# certificate (web/pair-server.mjs), or the one authority to ask for one (web/automatic.mjs). With the operator's certificate it asks no authority for anything.
+{
+	admin off
+	persist_config off
+	# `off` with the operator's certificate. Otherwise `disable_redirects`: the redirect is ours, below.
+	auto_https {$AUTO_HTTPS}
+	ocsp_stapling off
+	# The certificates, their keys and the authority's account (D-2, 8). In memory with the operator's certificate.
+	storage file_system {$STORAGE}
+	# How often a certificate is looked at. It is renewed when a third of its lifetime is left.
+	renew_interval {$RENEW_INTERVAL}
+	http_port 8080
+	https_port 8443
+	# A greeting that names another host, or none, still gets the certificate, so that the request is refused
+	# with an answer (421) below.
+	default_sni {$SITE_HOST}
+	fallback_sni {$SITE_HOST}
+	servers {
+		protocols h1 h2
+	}
+	# Every line, access and error alike: no query string or what follows #, no user in an address, no header, and
+	# not ACME_EMAIL, which Caddy's lines about the authority's account hold, one of them in a file's path (D-9).
+	log default {
+		output stdout
+		format filter {
+			wrap json
+			request>uri regexp "^([a-zA-Z][a-zA-Z0-9+.-]*://)?[^/?#]*@|[?#].*" "$1"
+			request>headers delete
+			resp_headers delete
+			email delete
+			contact delete
+			account_contact delete
+			account delete
+			key_location delete
+			# An error about the account's files names them by the address and by its part before the @.
+			error regexp "users/[^/]+/[^/: ]+|[^/ ]+@[^/ ]+" "-"
+		}
+	}
+}
+
+# Another host name, or a bare address: nothing is passed on and nothing redirected.
+(refuse) {
+	log
+	respond 421
+}
+
+# The installation over HTTPS.
+https://{$SITE_HOST} {
+	import {$TLS_FILE}
+	log
+	header Strict-Transport-Security "max-age=31536000"
+
+	# The greeting names another host than the request does.
+	@other not vars_regexp {http.request.tls.server_name} (?i)^({$SITE_HOST_PATTERN})?$
+	handle @other {
+		header -Strict-Transport-Security
+		respond 421
+	}
+	# No tunnel through the web server.
+	@connect method CONNECT
+	handle @connect {
+		respond 405
+	}
+	handle {
+		reverse_proxy unix/{$UPSTREAM_SOCKET} {
+			header_up Host {$PUBLIC_AUTHORITY}
+			header_up X-Forwarded-For {remote_host}
+			header_up X-Forwarded-Proto https
+			header_up -X-Forwarded-Host
+			header_up -CF-Connecting-IP
+			header_up -Forwarded
+			# The application is asked first, and a body is sent only when it reads it. It refuses a request without
+			# reading it, a body over its limit among them; sent all the same, the write can fail, and its refusal is
+			# then replaced by the answer below. So it is asked for every body, however small: of 9,999 bytes too the
+			# write failed at times. Its "100 Continue" is passed on to a client that did not ask for it.
+			header_up Expect 100-continue
+			transport http {
+				expect_continue_timeout 30s
+				# Above the 60 seconds that an email may take (D-8, 5). It counts from when the request has been sent:
+				# a body that the application does not ask for is sent after 30 seconds, so up to 150 in all.
+				response_header_timeout 120s
+				# The answers are passed on as the application gives them.
+				compression off
+			}
+		}
+	}
+	# The application gave no answer. A reading is told to try again. A change may have been taken before the
+	# application stopped, so it gets the application's own refusal for that (shared/refusal.ts), with no wait: a
+	# program that sends a 503 again by itself could make the change twice.
+	handle_errors 502 503 504 {
+		header Strict-Transport-Security "max-age=31536000"
+		header Cache-Control no-store
+		@read method GET HEAD
+		handle @read {
+			header Content-Type "text/plain; charset=utf-8"
+			header Retry-After 10
+			respond "Site Survey Design is not available for the moment. Try again shortly." 503
+		}
+		handle {
+			header Content-Type "application/json; charset=utf-8"
+			header X-Content-Type-Options nosniff
+			respond `{"error":{"code":"may_have_been_saved","message":"The server stopped before it could answer, so this may have been saved. Check before you try again."}}` 500
+		}
+	}
+}
+
+https:// {
+	# With an authority this file is empty: no certificate is asked for another name.
+	import {$OTHER_TLS_FILE}
+	import refuse
+}
+
+# Plain HTTP: a page goes to HTTPS; a server address is refused as on Cloudflare (D-6).
+http://{$SITE_HOST} {
+	log
+	@connect method CONNECT
+	handle @connect {
+		respond 405
+	}
+	@server path_regexp ^/(api|mcp|\.well-known)(/|$)
+	handle @server {
+		header Content-Type "application/json; charset=utf-8"
+		header Cache-Control no-store
+		header X-Content-Type-Options nosniff
+		respond `{"error":{"code":"https_required","message":"This address must be reached over HTTPS: use https:// instead of http://."}}` 403
+	}
+	# An address that is no path, such as "x:@other.example/", would send the browser to another host.
+	@nopath not vars_regexp {http.request.uri} ^/
+	handle @nopath {
+		respond 400
+	}
+	handle {
+		header Cache-Control no-store
+		redir https://{$PUBLIC_AUTHORITY}{uri} 308
+	}
+}
+
+http:// {
+	import refuse
+}
+
+# For the container's own health check (health-web.mjs): reached from inside the container alone, and not
+# logged, as it is asked every few seconds.
+http://127.0.0.1:8081 {
+	bind 127.0.0.1
+	respond 204
+}

@@ -19,7 +19,7 @@ Your organisation runs its own copy, called an **installation**. People sign in 
 
 | You are | You want to | Start with |
 | --- | --- | --- |
-| The installer | Put Site Survey Design on a server and create the first administrator | [Install on Cloudflare](02-install.md), then [Set up the installation](03-first-set-up.md) |
+| The installer | Put Site Survey Design on a server and create the first administrator | [Install on a server](02-install.md), then [Set up the installation](03-first-set-up.md) |
 | An administrator | Invite people, give them projects, change settings, help people who are locked out | [People](04-people.md) |
 | An everyday user | Sign in and design | The steps below, then [Signing in](06-signing-in-and-your-account.md) |
 

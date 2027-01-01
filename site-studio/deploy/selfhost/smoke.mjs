@@ -11,9 +11,8 @@
 //
 // Story 1.2: it also completes set-up with test data, so the bundle's scrypt hashing runs under
 // workerd and proves `nodejs_compat` works self-hosted, and after the restart checks that set-up
-// is closed. Self-hosted installations get their set-up code in story 2.21; here a random code for
-// this run only is given to workerd through a temporary copy of the configuration (next to the
-// original, so its `embed` path still resolves), deleted afterwards and never committed.
+// is closed. A random code for this run only is given to workerd in its SETUP_CODE environment
+// variable, which config.capnp reads (story 2.21), and is never written to a file.
 //
 // Story 1.3: before the restart it signs in, and after it finds the same cookie still signed in
 // (V-11); it fails one sign-in for an email with no account before the restart and four after,
@@ -64,7 +63,7 @@
 // request is handled, so it holds no code, cookie or token.
 import { spawn } from "node:child_process";
 import { createHmac, randomBytes } from "node:crypto";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -77,8 +76,7 @@ const workerdBinary = typeof workerd.default === "string" ? workerd.default : wo
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, "../..");
-const baseConfig = path.join(here, "config.capnp");
-const config = path.join(here, `.smoke-${process.pid}.capnp`);
+const config = path.join(here, "config.capnp");
 const setupCode = randomBytes(18).toString("hex");
 const bundle = path.join(root, "dist", "worker", "index.js");
 const client = path.join(root, "dist", "client");
@@ -152,7 +150,6 @@ async function main() {
       fail("The smoke suite's RFC 6238 helper fails its test vectors.");
     }
     storage = mkdtempSync(path.join(tmpdir(), "site-studio-smoke-"));
-    writeSmokeConfig();
     const port = await freePort();
     const base = `http://127.0.0.1:${port}`;
 
@@ -286,7 +283,6 @@ async function main() {
   } finally {
     if (storage) rmSync(storage, { recursive: true, force: true });
     if (bareStorage) rmSync(bareStorage, { recursive: true, force: true });
-    rmSync(config, { force: true });
   }
 }
 
@@ -534,14 +530,6 @@ function eventNames(output) {
 function expectNoKeyEvents(output, run) {
   const events = eventNames(output).filter((name) => name.startsWith("deployment_key_"));
   if (events.length !== 0) fail(`During ${run} workerd logged ${events.join(", ")}.`);
-}
-
-function writeSmokeConfig() {
-  const text = readFileSync(baseConfig, "utf8");
-  // The checkout may use CRLF line endings (Windows), so match the line however it ends.
-  const marker = /^([ \t]*bindings = \[)(\r?\n)/m;
-  if (!marker.test(text)) fail("deploy/selfhost/config.capnp has no bindings list to add the test set-up code to.");
-  writeFileSync(config, text.replace(marker, (_, line, end) => `${line}${end}    (name = "SETUP_CODE", text = "${setupCode}"),${end}`), { mode: 0o600 });
 }
 
 async function readSetupState(base) {
@@ -922,14 +910,16 @@ async function checkNoListing(base) {
 }
 
 /**
- * workerd's environment: the caller's, without any DEPLOYMENT_KEY it may hold, plus `key` when one
- * is given. With `key` null the binding is unset, so it is `null` in the Worker (D-16, finding 6).
+ * workerd's environment: the caller's, without any DEPLOYMENT_KEY or SETUP_CODE it may hold, plus this
+ * run's set-up code and `key` when one is given. With `key` null the binding is unset, so it is `null` in
+ * the Worker (D-16, finding 6).
  */
 function childEnvironment(key) {
   const env = {};
   for (const [name, value] of Object.entries(process.env)) {
-    if (name.toUpperCase() !== "DEPLOYMENT_KEY") env[name] = value;
+    if (!["DEPLOYMENT_KEY", "SETUP_CODE"].includes(name.toUpperCase())) env[name] = value;
   }
+  env.SETUP_CODE = setupCode;
   return key === null ? env : { ...env, DEPLOYMENT_KEY: key };
 }
 
@@ -998,8 +988,7 @@ async function withServer({ base, port, storage: directory, key }, work) {
 
 /**
  * workerd's stderr when it exited before answering: written before any request was handled, so it
- * holds no code, cookie or token. A line holding the set-up code or a key is withheld all the same,
- * in case an error quotes the temporary configuration.
+ * holds no code, cookie or token. A line holding the set-up code or a key is withheld all the same.
  */
 function printStartupErrors(stderr) {
   const lines = stderr.split(/\r?\n/).filter((line) => line.trim() !== "");

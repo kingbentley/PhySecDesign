@@ -44,7 +44,7 @@ describe("submitSetup", () => {
     const result = await submitSetup(INPUT, fetcher);
     expect(result).toMatchObject({ kind: "refused", focus: "code" });
     expect(result.message).toMatch(/Wait 2 minutes before trying again/);
-    expect(result.message).toMatch(/deploy again to get a fresh set-up code/);
+    expect(result.message).toMatch(/deploy or start Site Survey Design again to get a new set-up code, which starts the count again/);
   });
 
   it("falls back to the Retry-After header, and to a few minutes when there is neither", async () => {

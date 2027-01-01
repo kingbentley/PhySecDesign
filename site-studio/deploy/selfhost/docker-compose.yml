@@ -1,0 +1,85 @@
+# Site Survey Design on your own server, over HTTPS (story 2.21). From this folder: copy .env.example to .env
+# and set SITE_HOST, then
+#   docker compose up -d
+# The web server gets a certificate from Let's Encrypt by itself. For your own certificate set CERTIFICATES=files
+# and put certificate.pem and private-key.pem in certificates/.
+# Each host name is a Compose project of its own, with containers, networks and volumes of its own, in whatever
+# folder these files stand (D-5). Dots are taken out of the project's name, so two names that differ only in
+# their dots, such as ab.example.test and a.bexample.test, would share a
+# project: starting the second replaces the first one's containers. Its application then refuses the first
+# one's records, which stay as they are, and the first is down until it is started again. Give the second a
+# COMPOSE_PROJECT_NAME of its own in its .env, or another host name.
+name: site-survey-${SITE_HOST:?SITE_HOST is not set. Set it in the file .env beside docker-compose.yml to the DNS name people will use, such as survey.example.com}
+
+x-both: &both
+  # A stop in the first moments is otherwise lost.
+  init: true
+  restart: unless-stopped
+  stop_grace_period: 60s
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  tmpfs: [/tmp]
+  logging:
+    driver: json-file
+    options:
+      max-size: 10m
+      max-file: "5"
+
+services:
+  app:
+    <<: *both
+    build:
+      context: ../../..
+      dockerfile: site-studio/deploy/selfhost/Dockerfile
+      target: app
+    environment:
+      SITE_HOST: ${SITE_HOST}
+      SITE_HOST_BEFORE: ${SITE_HOST_BEFORE:-}
+      HTTPS_PORT: ${HTTPS_PORT:-443}
+      DEPLOYMENT_KEY: ${DEPLOYMENT_KEY:-}
+      PRIVATE_MAIL_SERVER: ${PRIVATE_MAIL_SERVER:-}
+    volumes:
+      - records:/var/lib/site-studio
+      - socket:/run/site-studio
+      # For authorities/mail-authority.pem, the private mail server's authority.
+      - ./authorities:/authorities:ro
+    # For email alone: nothing listens on a network here, and the web server is not on it.
+    networks: [outgoing]
+
+  web:
+    <<: *both
+    build:
+      context: ../../..
+      dockerfile: site-studio/deploy/selfhost/Dockerfile
+      target: web
+    environment:
+      SITE_HOST: ${SITE_HOST}
+      HTTPS_PORT: ${HTTPS_PORT:-443}
+      CERTIFICATES: ${CERTIFICATES:-automatic}
+      ACME_DIRECTORY: ${ACME_DIRECTORY:-}
+      ACME_EMAIL: ${ACME_EMAIL:-}
+      # For tests only: how often the certificate is looked at. Leave it unset.
+      RENEW_INTERVAL: ${RENEW_INTERVAL:-}
+    ports:
+      - "${LISTEN_ADDRESS:-0.0.0.0}:${HTTP_PORT:-80}:8080"
+      - "${LISTEN_ADDRESS:-0.0.0.0}:${HTTPS_PORT:-443}:8443"
+    volumes:
+      # Read-only: the web server connects to the socket and can neither remove nor replace it.
+      - socket:/run/site-studio:ro
+      - ./certificates:/certificates:ro
+      - ./authorities:/authorities:ro
+      - certificates-kept:/certificates-kept
+    networks: [web]
+    # So that a stop ends the web server first, while the application still answers what is in progress.
+    depends_on: [app]
+
+volumes:
+  records: {}
+  socket: {}
+  # The certificates from an authority, their keys and the account there. Apart from the records.
+  certificates-kept: {}
+
+networks:
+  outgoing: {}
+  web: {}

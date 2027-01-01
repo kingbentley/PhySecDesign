@@ -6,7 +6,9 @@
 // never read there: the address is the connection's own, which workerd gives in
 // `request.cf.clientIp` and a client cannot set. Only when that is a proxy listed in
 // `TRUSTED_PROXIES` is `X-Forwarded-For` read. A self-hosted configuration is known by that value
-// being there at all, also empty; stories 2.21 and 2.22 fill the list. A server that runs self-hosted without
+// being there at all, also empty. The bundled web server (story 2.21, D-3) connects by a Unix socket,
+// which has no address: the list names it with the word `unix`; story 2.22 adds an operator's own
+// proxy. A server that runs self-hosted without
 // that line, known by the runtime's own `clientIp`, still believes the header, and says so in one log line
 // (story 1.19, build 7).
 //
@@ -90,7 +92,8 @@ export interface AddressEnv {
 /**
  * The address a request came from, as it was written, or null when it is not known. With
  * `TRUSTED_PROXIES` in `env`, whatever its value, the server is self-hosted: the connection's own
- * address, or behind a listed proxy the last `X-Forwarded-For` entry that is not a listed proxy.
+ * address, or behind a listed proxy the last `X-Forwarded-For` entry that is not a listed proxy. A
+ * Unix socket's connection has no address: it is null unless the list holds `unix` and the header gives one.
  * Without it: Cloudflare's header.
  */
 export function clientAddress(request: Request, env: AddressEnv): string | null {
@@ -102,15 +105,16 @@ export function clientAddress(request: Request, env: AddressEnv): string | null 
     return request.headers.get(CLOUDFLARE_ADDRESS_HEADER);
   }
   const connection = connectionAddress(request);
-  if (connection === null) return null;
+  // Without an address only a peer the runtime itself names as one of a Unix socket can be a listed proxy.
+  if (connection === null && !isUnixPeer(request)) return null;
   const proxies = trustedProxies(env.TRUSTED_PROXIES);
-  if (!isListed(connection, proxies)) return connection;
+  if (connection === null ? !proxies.unix : !isListed(connection, proxies.ranges)) return connection;
   const forwarded = request.headers.get(FORWARDED_HEADER)?.split(",") ?? [];
   for (const entry of forwarded.reverse()) {
     const address = entry.trim();
     // Nothing before an entry that is not an address can be relied on either.
     if (!addressBits(address)) return connection;
-    if (!isListed(address, proxies)) return address;
+    if (!isListed(address, proxies.ranges)) return address;
   }
   return connection;
 }
@@ -127,6 +131,18 @@ function connectionAddress(request: Request): string | null {
   if (v6 !== undefined) return ipv6Groups(v6) ? v6 : null;
   const v4 = value.replace(/:\d{1,5}$/, "");
   return IPV4.test(v4) ? v4 : null;
+}
+
+/**
+ * Whether the runtime says that the connection is one of a Unix socket: it gives no network address
+ * (`clientIp`) and it does give the user of the process at the other end (`clientUid`; seen with workerd
+ * 1.20261117.1, which leaves out `clientPid` for a process it cannot see, as one in another container).
+ * A client cannot set either. Anything else that lacks an address is not believed to be a Unix socket.
+ */
+function isUnixPeer(request: Request): boolean {
+  if (runtimeAddress(request) !== undefined) return false;
+  const uid = (request as { cf?: { clientUid?: unknown } | null }).cf?.clientUid;
+  return typeof uid === "number" && Number.isInteger(uid) && uid >= 0;
 }
 
 /** An address as its 16-bit groups: two for IPv4, also when written as IPv4-mapped IPv6, else eight. */
@@ -173,26 +189,39 @@ function isListed(address: string, proxies: ProxyRange[]): boolean {
   return bits !== null && proxies.some((range) => isInRange(bits, range));
 }
 
+/** The entry of the list that stands for a connection over a Unix socket (story 2.21, D-3). */
+const UNIX_ENTRY = "unix";
+
+/** What the list names: ranges of addresses, and whether a Unix socket's peer is a proxy. */
+interface Proxies {
+  ranges: ProxyRange[];
+  unix: boolean;
+}
+
 /** The list last read, with its text: the value is the same for a Worker's whole life. */
-let lastRead: { text: string; ranges: ProxyRange[] } = { text: "", ranges: [] };
+let lastRead: { text: string; proxies: Proxies } = { text: "", proxies: { ranges: [], unix: false } };
 
 /**
- * The ranges of `TRUSTED_PROXIES`: addresses or ranges separated by commas. An entry that cannot be
+ * `TRUSTED_PROXIES`: addresses, ranges and the word `unix`, separated by commas. An entry that cannot be
  * read is left out and logged by its place in the list, never by its value.
  */
-function trustedProxies(value: unknown): ProxyRange[] {
+function trustedProxies(value: unknown): Proxies {
   const text = typeof value === "string" ? value : "";
-  if (text === lastRead.text) return lastRead.ranges;
-  const ranges: ProxyRange[] = [];
+  if (text === lastRead.text) return lastRead.proxies;
+  const proxies: Proxies = { ranges: [], unix: false };
   if (text.trim() !== "") {
     text.split(",").forEach((entry, index) => {
+      if (entry.trim() === UNIX_ENTRY) {
+        proxies.unix = true;
+        return;
+      }
       const range = proxyRange(entry.trim());
-      if (range) ranges.push(range);
+      if (range) proxies.ranges.push(range);
       else console.error(JSON.stringify({ event: "trusted_proxy_unreadable", entry: index + 1 }));
     });
   }
-  lastRead = { text, ranges };
-  return ranges;
+  lastRead = { text, proxies };
+  return proxies;
 }
 
 /** What the self-hosted runtime gives as the connection's address, whatever its form; Cloudflare gives none. */

@@ -1,0 +1,61 @@
+# The stories of version 6 story 2.21, in build order. One lane, one writer at a time, one pull request.
+
+[[entry]]
+id = 1
+type = "story"
+title = "The image starts, prints one set-up code and guards its data"
+description = "An operator starts the image, finds a set-up code in its output and becomes the first administrator; afterwards no start makes a code. A start that would use another installation's data, or data in use, refuses."
+verify = "Start the image on an empty volume: a code is printed and works. Restart before set-up: a new code, and the earlier one is refused. Restart after set-up: no code."
+covers = ["E21-REQ-01", "E21-REQ-02", "E21-REQ-03", "E21-REQ-04", "E21-REQ-05", "E21-REQ-06", "E21-REQ-07", "E21-REQ-08", "E21-REQ-09", "E21-REQ-10", "E21-REQ-11", "E21-REQ-12", "E21-REQ-13", "E21-REQ-14", "E21-REQ-15", "E21-REQ-16", "E21-REQ-17", "E21-REQ-18", "E21-REQ-19", "E21-REQ-20"]
+invariants = ["INV-1", "INV-2", "INV-3", "INV-5", "INV-6"]
+context = ["_bmad-output/program-physecdesign/architecture-PhySecDesign-2026-11-18/architecture-PhySecDesign-2026-11-18.md", "_bmad-output/program-physecdesign/ux-PhySecDesign-2026-11-18/ux-PhySecDesign-2026-11-18.md", "_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-run-site-survey-design-on-your/decisions.md"]
+references = ["architecture — _bmad-output/program-physecdesign/architecture-PhySecDesign-2026-11-18/architecture-PhySecDesign-2026-11-18.md (AD-1, AD-16, AD-17, AD-21)", "decisions — _bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-run-site-survey-design-on-your/decisions.md", "design — _bmad-output/program-physecdesign/ux-PhySecDesign-2026-11-18/ux-PhySecDesign-2026-11-18.md, section 17.2 Getting in"]
+after = []
+hitl = false
+risk = "high"
+refine = true
+
+[[entry]]
+id = 2
+type = "story"
+title = "A browser reaches it over HTTPS with the operator's certificate"
+description = "The Compose file starts the application behind the bundled web server with certificate files the operator supplies. Every client is seen at its own address, and two installations on one machine share nothing."
+verify = "Start two installations with different host names and certificate files: each opens over HTTPS, set-up and sign-in work, an account of one is refused by the other, and a made-up X-Forwarded-For changes nothing."
+covers = ["E21-REQ-21", "E21-REQ-22", "E21-REQ-23", "E21-REQ-24", "E21-REQ-25", "E21-REQ-26", "E21-REQ-27", "E21-REQ-28", "E21-REQ-29", "E21-REQ-30", "E21-REQ-31", "E21-REQ-32", "E21-REQ-33", "E21-REQ-34", "E21-REQ-35", "E21-REQ-36", "E21-REQ-37", "E21-REQ-38", "E21-REQ-39", "E21-REQ-40", "E21-REQ-41"]
+invariants = ["INV-2", "INV-3", "INV-4", "INV-5", "INV-6"]
+context = ["_bmad-output/program-physecdesign/architecture-PhySecDesign-2026-11-18/architecture-PhySecDesign-2026-11-18.md", "_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-run-site-survey-design-on-your/decisions.md"]
+references = ["architecture — _bmad-output/program-physecdesign/architecture-PhySecDesign-2026-11-18/architecture-PhySecDesign-2026-11-18.md (AD-1, AD-16, AD-17, AD-21)", "decisions — _bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-run-site-survey-design-on-your/decisions.md"]
+after = [1]
+hitl = false
+risk = "high"
+refine = true
+
+[[entry]]
+id = 3
+type = "story"
+title = "A certificate comes and is renewed for the host name alone"
+description = "With only the host name set, the web server obtains a certificate, keeps it when containers are recreated and renews it by itself. An organisation can name its own certificate authority."
+verify = "Against a private certificate authority with certificates of a few minutes: the sign-in page opens with a trusted certificate, a later connection shows a renewed one, and recreated containers ask for none."
+covers = ["E21-REQ-42", "E21-REQ-43", "E21-REQ-44", "E21-REQ-45", "E21-REQ-46", "E21-REQ-47", "E21-REQ-48", "E21-REQ-49"]
+invariants = ["INV-2", "INV-5"]
+context = ["_bmad-output/program-physecdesign/architecture-PhySecDesign-2026-11-18/architecture-PhySecDesign-2026-11-18.md", "_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-run-site-survey-design-on-your/decisions.md"]
+references = ["architecture — _bmad-output/program-physecdesign/architecture-PhySecDesign-2026-11-18/architecture-PhySecDesign-2026-11-18.md (AD-1, AD-16, AD-17, AD-21)", "decisions — _bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-run-site-survey-design-on-your/decisions.md"]
+after = [2]
+hitl = false
+risk = "medium"
+refine = true
+
+[[entry]]
+id = 4
+type = "story"
+title = "An operator's settings outlive a new image, and the manual leads to a working server"
+description = "A private mail server and the other settings stand outside the image and stay when it is replaced, and the README and the manual take a person from an empty server to a signed-in administrator. It ends with the orchestrator's walk through the running images."
+verify = "Follow the manual's chapters 2 and 3 on the running images to a signed-in administrator, rebuild the image, and find the records, the certificate and the mail server's setting as they were."
+covers = ["E21-REQ-50", "E21-REQ-51", "E21-REQ-52", "E21-REQ-53", "E21-REQ-54", "E21-REQ-55", "E21-REQ-56", "E21-REQ-57", "E21-REQ-58"]
+invariants = ["INV-2", "INV-3", "INV-5", "INV-6"]
+context = ["_bmad-output/program-physecdesign/architecture-PhySecDesign-2026-11-18/architecture-PhySecDesign-2026-11-18.md", "_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-run-site-survey-design-on-your/decisions.md"]
+references = ["architecture — _bmad-output/program-physecdesign/architecture-PhySecDesign-2026-11-18/architecture-PhySecDesign-2026-11-18.md (AD-1, AD-16, AD-17, AD-21)", "decisions — _bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-run-site-survey-design-on-your/decisions.md"]
+after = [3]
+hitl = false
+risk = "medium"
+refine = true

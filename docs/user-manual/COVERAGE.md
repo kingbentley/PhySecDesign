@@ -8,7 +8,8 @@ Every story marked `done` in `sprint-status.yaml` at that commit. Since 2026-12-
 
 | Story | What a reader can do | Chapter |
 | --- | --- | --- |
-| 1.1 Runs on Cloudflare with a portable core | Install on Cloudflare; start a self-hosted server | 2 |
+| 1.1 Runs on Cloudflare with a portable core | Install on Cloudflare | 2 |
+| 2.21 Your own server over HTTPS | Install with Docker from the source files, set up, look after it | 2, 3 |
 | 1.2 Set-up | Create the first administrator | 3 |
 | 1.3 Sign in and out | Sign in, sign out, wait after wrong passwords | 6 |
 | 1.4 Invitations | Invite, accept, cancel | 4, 6 |
@@ -58,7 +59,17 @@ The design workspace is the proof of concept. It is reachable by everyone who ca
 
 **Cloudflare: nothing in chapter 2 was run there.** Signing in to Cloudflare, the deploy command, its messages, the deployment key and set-up code lines, using your own address, and the recovery command are written from `site-studio/README.md`, `scripts/deploy-cloudflare.mjs` and `scripts/recover-administrator.mjs`. The recovery **page** was used, with a code made by the same code as the command.
 
-**Self-hosted: set-up cannot be completed.** The server was started with the command in the README. Its set-up page refused with "Set-up is not available yet: no set-up code has been issued for this installation. Deploy again to get one." `deploy/selfhost/config.capnp` passes no `SETUP_CODE`, and only the Cloudflare command issues one. There is also no recovery command for self-hosted servers. The manual says so and does not describe a workaround.
+**Your own server (1 January 2027, story 2.21).** The steps of chapters 2 and 3 were followed on a fresh copy of the source files, on Linux x64 with Docker 29.10.2 and Compose 5.8.1, with made-up names and a certificate from an authority made for the walk: the settings file and key, the certificate files, `up`, the refusal for a missing file, the set-up code and a new one after `docker compose restart app`, an old and a wrong code, set-up and sign-in in Chromium, copying the data and bringing it back into empty volumes, renewing the certificate files, a change of the host name, the private mail server's setting, `down` and `up`.
+
+**The review of part 4 (1 January 2027).** The changed commands of chapter 2 were typed as an ordinary user with Docker rights, each block pasted whole into a terminal: the copy with the images removed first, its check, a copy command that fails, bringing the copy back onto a fresh copy of the source files with no volumes, the change of the host name with `COMPOSE_PROJECT_NAME` first forgotten, a second installation from a copied folder with that line left in and then removed (other ports), and removing both. The images were built by `docker compose` from a ready-made application. Not walked: a real `sudo` (its lines were run by the system's administrator), an address of its own for each installation.
+
+Not walked:
+
+- The build itself as `docker compose up -d` runs it. The walk's images were built beforehand from a ready-made application, as the walking machine could not reach npm; `docker compose up -d --build` for a newer version was not run as written.
+- **Renewal from Let's Encrypt.** On 1 January 2027 a public server got a certificate from Let's Encrypt and kept it in new containers, but no renewal was seen. Renewal was tested only with a private authority, by an automated check (`npm run smoke:selfhost-certificates`), and the lines of chapter 2 for your own authority were not followed by hand.
+- `sudo` as a person other than the system's administrator, and `nano` (the walk edited the files with other tools).
+- A real mail server on a private network (the automated check uses a stand-in). IPv6 and arm64 hardware were not walked; the automated checks ran on both on 1 January 2027.
+- There is no way back in for a locked-out only administrator, and no backup feature.
 
 **Email: no real service or mail server was used.** Resend was walked against a local stand-in that accepts every message. Postmark uses the same form and was not sent through. For a mail server, the form, its checks, and the messages for a server that is not reached, is not a mail server or has no secure connection were seen. No mail server accepted a message. The other messages come from `src/admin/settingsClient.js`.
 
@@ -69,6 +80,8 @@ On 31 December 2026 chapters 5, 7 and 9 were changed for story 2.27 (only a proj
 On 31 December 2026 chapters 1, 5, 6, 7 and 9 were changed for story 2.4 (seeing others' changes, what happens to an item someone is working on, who changed it, and when the page is not up to date). The sentences and quoted texts were checked against the source and the story's tests. None of it was walked through by hand, and no new pictures were taken.
 
 On 29 December 2026 chapters 6, 7 and 9 were changed, from the source and the story's records, for story 2.3 (unsaved edits on leaving, without a connection, when access changes and when another account signs in; names of buildings and floors; kept edits) and for the two-step offer's **Try again**. None of it was walked through in a browser, and no new pictures were taken.
+
+On 1 January 2027 chapters 1, 2, 3, 9 and 10 were changed for story 2.21, and the picture of the set-up page was taken again on a fresh local installation (see "Your own server" below for what was walked).
 
 On 27 December 2026 chapters 1, 2, 3 and 6 were changed, from the source and the browser tests, for the refusal of a password that is easy to guess, and the picture of the set-up page (`setup.png`) was taken again on a fresh local installation.
 
@@ -86,7 +99,6 @@ On 27 December 2026 chapters 1, 2, 3 and 6 were changed, from the source and the
 
 Seen while writing. The manual works around them, and nothing in the product was changed.
 
-- The self-hosted configuration has no way to give a set-up code (above).
 - The set-up page says an administrator manages "backups and updates". Neither exists yet.
 - The sign-in page tells reviewers to open their review link. Such links cannot be made on a server.
 - The **Maps** group in Settings saves a Google Maps key that the map does not use yet.

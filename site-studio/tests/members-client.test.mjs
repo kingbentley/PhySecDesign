@@ -287,19 +287,33 @@ describe("a change's reply, for each change (D-12)", () => {
     }
   });
 
-  test("two_step_setup_required, invalid_input, updating, internal_error and any other known code are refused with \"Not saved: \" and their message, a 5xx included", () => {
+  test("two_step_setup_required, invalid_input, updating and any other known code are refused with \"Not saved: \" and their message, a 5xx included", () => {
     for (const change of CHANGES) {
-      for (const [code, status] of [["two_step_setup_required", 403], ["invalid_input", 400], ["updating", 503], ["internal_error", 500], ["origin_refused", 403]]) {
+      for (const [code, status] of [["two_step_setup_required", 403], ["invalid_input", 400], ["updating", 503], ["origin_refused", 403]]) {
         assert.deepEqual(memberChangeOutcome(change, status, refusal(code), SCHEMA_OF[change]), { kind: "refused", message: `Not saved: ${REFUSALS[code].message}` }, `${change} ${code}`);
       }
     }
   });
 
-  test("an unknown code, a 5xx with no known code or a body that is not JSON is refused, with internal_error's message", () => {
+  test("a 5xx with no known code, as something between the page and the server answers, is as no answer: the change may have been saved", () => {
+    for (const change of CHANGES) {
+      for (const [status, body] of [[502, null], [503, "Not available."], [520, "<html></html>"], [500, { error: { code: "no_such_code", message: "typed text" } }]]) {
+        assert.deepEqual(memberChangeOutcome(change, status, body, SCHEMA_OF[change]), { kind: "noAnswer", message: MEMBERS_MESSAGES.noAnswer }, `${change} ${status}`);
+      }
+    }
+  });
+
+  test("internal_error, which the router also answers after the work is done, is not known whether it was saved", () => {
+    for (const change of CHANGES) {
+      assert.deepEqual(memberChangeOutcome(change, 500, refusal("internal_error"), SCHEMA_OF[change]), { kind: "noAnswer", message: MEMBERS_MESSAGES.noAnswer }, change);
+    }
+    assert.match(MEMBERS_MESSAGES.noAnswer, /^Not known whether this was saved: /);
+  });
+
+  test("a 4xx with an unknown code or a body that is not JSON is refused, with internal_error's message", () => {
     for (const change of CHANGES) {
       assert.deepEqual(memberChangeOutcome(change, 400, { error: { code: "no_such_code", message: "typed text" } }, SCHEMA_OF[change]), { kind: "refused", message: internal }, change);
-      assert.deepEqual(memberChangeOutcome(change, 502, null, SCHEMA_OF[change]), { kind: "refused", message: internal }, change);
-      assert.deepEqual(memberChangeOutcome(change, 500, "not json", SCHEMA_OF[change]), { kind: "refused", message: internal }, change);
+      assert.deepEqual(memberChangeOutcome(change, 413, null, SCHEMA_OF[change]), { kind: "refused", message: internal }, change);
     }
   });
 });
@@ -346,7 +360,7 @@ describe("sending a change", () => {
       [401, refusal("not_signed_in"), "signedOut"],
       [403, refusal("access_changed"), "signedOut"],
       [503, refusal("updating"), "refused"],
-      [500, refusal("internal_error"), "refused"],
+      [500, refusal("internal_error"), "noAnswer"],
       [400, refusal("invalid_input"), "refused"],
     ];
     for (const change of CHANGES) {
@@ -379,10 +393,11 @@ describe("sending a change", () => {
     }
   });
 
-  test("a body that is not JSON, a 5xx included, is answered, not no answer (D-12)", async () => {
+  test("a 4xx that is not JSON is answered as refused; a 5xx that is not JSON as no answer", async () => {
     for (const change of CHANGES) {
-      const html = async () => ({ status: 502, text: async () => "<html>", headers: new Map() });
-      assert.deepEqual(await sendMemberChange(change, INPUT, { fetcher: html, loadHeaders: headers, loadRules }), { kind: "refused", message: internal }, change);
+      const html = (status) => async () => ({ status, text: async () => "<html>", headers: new Map() });
+      assert.deepEqual(await sendMemberChange(change, INPUT, { fetcher: html(413), loadHeaders: headers, loadRules }), { kind: "refused", message: internal }, change);
+      assert.deepEqual(await sendMemberChange(change, INPUT, { fetcher: html(502), loadHeaders: headers, loadRules }), { kind: "noAnswer", message: MEMBERS_MESSAGES.noAnswer }, change);
     }
   });
 });

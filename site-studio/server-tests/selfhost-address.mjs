@@ -33,7 +33,6 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import * as workerd from "workerd";
-import { withBinding } from "./selfhost-network.mjs";
 
 // The workerd package is CommonJS; its binary path is the `default` export of module.exports.
 const workerdBinary = typeof workerd.default === "string" ? workerd.default : workerd.default.default;
@@ -286,12 +285,12 @@ async function throughProxy(work) {
 
 // --- workerd.
 
-/** config.capnp with `proxies` as its list and the set-up code from the environment, as the key is. */
+/** config.capnp with `proxies` added to its list, which as delivered holds `unix` alone. It reads the set-up code from the environment, as the key. */
 function configuration(proxies) {
   const text = readFileSync(path.join(selfhost, "config.capnp"), "utf8");
-  const line = '(name = "TRUSTED_PROXIES", text = "")';
-  if (text.split(line).length !== 2) fail("config.capnp does not hold the empty TRUSTED_PROXIES line once.");
-  return withBinding(text.replace(line, `(name = "TRUSTED_PROXIES", text = "${proxies}")`), '(name = "SETUP_CODE", fromEnvironment = "SETUP_CODE")');
+  const line = '(name = "TRUSTED_PROXIES", text = "unix")';
+  if (text.split(line).length !== 2) fail("config.capnp does not hold the delivered TRUSTED_PROXIES line once.");
+  return text.replace(line, `(name = "TRUSTED_PROXIES", text = "${proxies ? `unix,${proxies}` : "unix"}")`);
 }
 
 let configurations = 0;

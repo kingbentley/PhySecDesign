@@ -197,7 +197,7 @@ describe("POST /api/v1/setup", () => {
     expect(waiting.status).toBe(429);
     const error = await refusalOf(waiting, [code, "correct horse battery"]);
     expect(error.code).toBe("setup_wait");
-    expect(error.message).toMatch(/deploy again/i);
+    expect(error.message).toMatch(/deploy or start Site Survey Design again/i);
     expect(error.retryAfterSeconds).toBe(60);
     expect(waiting.headers.get("retry-after")).toBe("60");
     const stored = await readStored(stub);

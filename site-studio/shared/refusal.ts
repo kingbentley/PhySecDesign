@@ -49,7 +49,7 @@ export const REFUSALS = {
   setup_wait: {
     status: 429,
     message:
-      "Too many wrong set-up codes. Wait before trying again, or deploy again to get a fresh set-up code, which starts the count again.",
+      "Too many wrong set-up codes. Wait before trying again, or deploy or start Site Survey Design again to get a new set-up code, which starts the count again.",
   },
   setup_code_not_configured: {
     status: 503,
