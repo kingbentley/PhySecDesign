@@ -100,6 +100,8 @@ Other runs after the last edit: `npm run typecheck`; `npm test` 2,362 pass, 1 sk
 
 ## Not verified
 
+Update (2027-01-01): in run 53083319543 on GitHub, 2027-01-01, on 49ca57e, the image check passed on x64 (594 s) and on a real arm64 machine, built from source, and with the IPv6 file an IPv6 client was shown at its own address on both. What follows is as the builder left it.
+
 IPv6 with the second file: never run anywhere; its first run is in CI, if the runner can make an IPv6 network. The CI job and its time. A real arm64 machine. `docker compose build` without a finished bundle (`npm ci` inside Docker does not pass this machine's proxy). A browser's own trust of a public certificate, a real router in front, WebKit.
 
 ## Review

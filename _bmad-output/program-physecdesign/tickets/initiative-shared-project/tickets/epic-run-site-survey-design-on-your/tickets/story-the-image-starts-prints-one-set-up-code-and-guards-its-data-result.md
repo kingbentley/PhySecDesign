@@ -32,7 +32,7 @@ Paths are under `site-studio/`. The application has its image. On an empty volum
 | ID | Implementation | Test | Observed |
 | --- | --- | --- | --- |
 | E21-REQ-01 | `Dockerfile:29` | I: runtime's version against `package-lock.json`; `/app` against the list | Pass |
-| E21-REQ-02 | `Dockerfile` | I on both platforms | Pass; arm64 emulated only. A real arm64 machine: NOT VERIFIED (CI) |
+| E21-REQ-02 | `Dockerfile` | I on both platforms | Pass. Emulated here; on a real arm64 machine in run 53083319543 on GitHub, 2027-01-01, on 49ca57e |
 | E21-REQ-03 | `machine.mjs:73`, `supervise.mjs` | U "set-up open: ..."; I "one code, printed once the server answers" | Pass |
 | E21-REQ-04, INV-1 | `machine.mjs`, `runtime.mjs` | I: restart, `docker kill`, the runtime killed; every earlier code `setup_code_wrong` | Pass |
 | E21-REQ-05 | as above | I: set-up with the newest code | Pass |

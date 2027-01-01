@@ -92,7 +92,7 @@ Made against the result files and the review of the whole story; not by a separa
 | The manual's steps lead to a signed-in administrator over HTTPS | Met with certificate files. Not shown: the images built by `docker compose up` itself on a server |
 | Two installations share nothing | Met: image check, group `https`; the walk |
 | A certificate obtained and renewed from a private authority, and what that leaves unproven is said | Met |
-| The image starts on an x64 and an arm64 machine in continuous integration | **Open.** The pull request was marked ready on 2027-01-01 at `49ca57e` and its full run is under way; the result on x64, on a real arm64 machine and for IPv6 is not known here |
+| The image starts on an x64 and an arm64 machine in continuous integration | Done: run 53083319543 on GitHub, 2027-01-01, on 49ca57e, both machines, built from source; IPv6 ran on both |
 | Each entry marked as taken is closed or narrowed | Met, by the `update` lines of `deferred-work.md` and `accepted-limits.md` |
 | The program's definition of done (C18) | Open until all checks have passed on the pull request's last commit |
 
@@ -104,7 +104,7 @@ Made against the result files and the review of the whole story; not by a separa
 
 ## Verdict
 
-**Accepted with open items, as of the merge of pull request 63.** Every requirement has evidence but these, which wait for the run on GitHub: E21-REQ-02 on a real arm64 machine, E21-REQ-20 (continuous integration) and E21-REQ-31 with IPv6 turned on.
+**Accepted with open items, as of the merge of pull request 63.** Every requirement has evidence. The run on GitHub of 2027-01-01 (53083319543) gave the last of it: E21-REQ-02 on a real arm64 machine, E21-REQ-20 and E21-REQ-31 with IPv6 turned on.
 
 ## Assumptions
 
