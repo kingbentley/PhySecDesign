@@ -1,9 +1,9 @@
 ---
 title: "A certificate comes and is renewed for the host name alone"
 ticket: 3
-status: built
+status: done
 interactive: false
-review: "medium, both passes by the builder; then a separate review by a fresh agent and CodeRabbit, fourth round; findings fixed, the fixes not yet reviewed"
+review: "medium, both passes by the builder; then a separate review by a fresh agent and CodeRabbit, fourth round; findings fixed; a second review of the fixes, its findings fixed"
 baseline_revision: "a7c1603909d925f9069f0482365dd88f22febee3"
 ---
 

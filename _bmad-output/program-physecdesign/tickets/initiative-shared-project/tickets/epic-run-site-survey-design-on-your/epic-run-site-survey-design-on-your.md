@@ -9,6 +9,7 @@ companions: ["_bmad-output/program-physecdesign/tickets/initiative-shared-projec
 after: []
 invariants: ["INV-1", "INV-2", "INV-3", "INV-4", "INV-5", "INV-6"]
 refined: true
+status: done
 risk: high
 ---
 
@@ -198,4 +199,5 @@ Notes: Left to later stories: an operator's own proxy (story 2.22); the deployme
 - Decision (2026-12-31; Claude, accepted on the product owner's instruction): four stories in one lane, one writer at a time, one pull request. 1 comes first because its promise about the code is the riskiest and needs no HTTPS to be shown. 2 uses certificate files, so that addresses, names and separation are shown without an authority. 3 adds the authority. 4 brings what an operator keeps, the documents and the walk.
 - Decision (2026-12-31; Claude, accepted on the product owner's instruction): stories 1 and 2 carry the risk that data is lost, overwritten or seen by the wrong person: 1 by whose records a start uses and who can become administrator, 2 by whose address is believed and by two installations beside each other. Every part gets its separate `bmad-code-review`; for these two the reviewer also tries the attacks named in the story's Notes. A review of the whole by a fresh agent comes before the pull request.
 - Decision (2026-12-31; Claude, accepted on the product owner's instruction): no epic PRD, UX or architecture document. The PRD and the architecture settle what is wanted, and the only screen that changes, changes in words.
+- Closed on 2027-01-01, before the merge. Certificates by themselves are shown with a private authority only; with a public one they are unproven, and pull request 63 waits for that test (`deferred-work.md`, "story 2.21, part 3").
 - Not checked by a separate agent. The refining agent went through the ticket, set and dependency checks itself.

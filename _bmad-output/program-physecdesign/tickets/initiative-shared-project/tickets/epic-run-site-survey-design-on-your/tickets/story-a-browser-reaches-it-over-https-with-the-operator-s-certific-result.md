@@ -1,7 +1,7 @@
 ---
 title: "A browser reaches it over HTTPS with the operator's certificate"
 ticket: 2
-status: built
+status: done
 interactive: false
 review: "medium, by the builder; then a separate review by a fresh agent and CodeRabbit, second round; findings fixed"
 baseline_revision: "b290f465b7a1d9119558dc4997de084ea4efb6af"

@@ -2584,7 +2584,8 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
 
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-run-site-survey-design-on-your/decisions.md`
   summary: Certificates by themselves are shown with a private authority (`smallstep/step-ca`) and lifetimes of minutes: obtaining over TLS-ALPN, renewal over HTTP while requests run, trust by its root, keeping over new containers and a new image, and the refusals. Not shown: Let's Encrypt itself, its limits and its renewal information; validation from outside; DNS; a router or firewall in between; the renewal of a 90-day certificate at its real time; a browser's trust in the public root. Version 6 story 9.1's walk on a real server with a public name is the place for these, and for IPv6 with an outside client and the versions of Docker supported.
-  owner: story 9.1.
+  update (2027-01-01, story 2.21 retrospective): pull request 63 waits for a first test with a public authority. It needs a Linux server with Docker that the internet reaches on ports 80 and 443, a public host name whose A record points to it, no AAAA record, and `CERTIFICATES=automatic` without `ACME_DIRECTORY`. To see: the certificate comes, a browser trusts it, new containers keep it. Keep the volume `certificates-kept` between tries, as Let's Encrypt limits certificates for one name. The renewal at its real time stays with 9.1.
+  owner: the product owner for the server, the name and the go-ahead, before pull request 63 is merged; story 9.1 for the rest.
   Status: open, deferred (2027-01-01; Claude, accepted on the product owner's instruction).
 
 ## Deferred from: story 2.21, part 4 (2027-01-01)

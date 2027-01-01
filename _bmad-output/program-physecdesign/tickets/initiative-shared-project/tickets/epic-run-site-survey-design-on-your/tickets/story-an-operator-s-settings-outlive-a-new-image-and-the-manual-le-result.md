@@ -1,7 +1,7 @@
 ---
 title: "An operator's settings outlive a new image, and the manual leads to a working server"
 ticket: 4
-status: built
+status: done
 interactive: false
 review: "medium by the builder; a separate review by a fresh agent, its nine rulings built; the orchestrator's walk; that fix round is read in the review of the whole story"
 baseline_revision: "00facb70ff10d6311e8653a44e8ed83bc7897966"
@@ -46,7 +46,7 @@ The web server's image held no list of certificate authorities in its file syste
 | INV-2 | `prepare.mjs` | M, S: each refusal before the records | Pass |
 | INV-6 | `Dockerfile` | The bundle is `npm run build`'s; no server code changed | Pass |
 
-Runs: `npm run typecheck`; `npm test` 2,398 pass, 2 skipped; `npm run test:server -- host-config client-address` 52 pass; `smoke:selfhost`, `smoke:selfhost-email`, `test:sites` pass; `smoke:selfhost-certificates` pass (329 s); the image check, all three groups, amd64, finished bundle, pass (501 s); after the last edits of the `settings` group, that group again (63 s). One earlier full run failed in `https`: 1 of 2,036 requests during a renewal got `ECONNRESET`; the group then passed (`deferred-work.md`, 2.24). The browser suite was not run: no page changed.
+Runs: `npm run typecheck`; `npm test` 2,398 pass, 2 skipped; `npm run test:server -- host-config client-address` 52 pass; `smoke:selfhost`, `smoke:selfhost-email`, `test:sites` pass; `smoke:selfhost-certificates` pass (329 s); the image check, all three groups, amd64, finished bundle, pass (501 s); after the last edits of the `settings` group, that group again (63 s). One earlier full run failed in `https`: 1 of 2,036 requests during a renewal got `ECONNRESET`; the group then passed (first deferred to 2.24; a fault of Caddy's reload, mended in part 3's fix round). The browser suite was not run: no page changed.
 
 **Time in CI.** Two jobs of `.github/workflows/selfhost-image.yml`, side by side: `check`, the image check, on x64 and on arm64, with a limit of 20 minutes; and `certificates`, the certificates check, on x64, with a limit of 18 minutes. Measured on the builder's machine (x64, a finished bundle), not in CI: the image check with all three groups 501 s, the certificates check 329 s. In CI the images are also built from source, and again for `--no-cache`. Not measured there; neither limit was raised.
 
@@ -91,6 +91,8 @@ E21-REQ-58. Walked by the orchestrator on 2027-01-01, on commit 4964036, on Linu
 | Change the host name | Yes | With `COMPOSE_PROJECT_NAME` left out: refused, no code. With it: every record at the new address |
 | Remove an installation | Yes | Its volumes are gone, the other goes on |
 | All logs at the end | - | No password, key, session value or private key |
+
+Correction (2027-01-01, retrospective): the second installation was not walked as written. The script made `.env` first and set the ports after it; the manual then had it the other way round, which lost the ports (CodeRabbit's fifth round, 1). The text was mended and walked again by the builder.
 
 Not walked by the orchestrator: automatic certificates (shown by `smoke:selfhost-certificates`), bringing a copy back (walked by the builder and the reviewer), the public address in Settings after a change of name, a newer version, the private mail server, `nano`, and a person other than root. The images were built from a ready-made application, as npm cannot be reached inside Docker here.
 

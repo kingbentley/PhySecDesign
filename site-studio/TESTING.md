@@ -28,6 +28,8 @@ The commands are in `README.md`, under "Commands". This file says how to use the
 
 - `npm run smoke:selfhost-image` takes the groups `start`, `https` and `settings`; name one to run it alone. Run a group when what it checks changed. Where `npm ci` inside Docker cannot reach npm, set `SELFHOST_BUNDLE` to a folder with `bin/workerd`, `dist/client` and `dist/worker/index.js`, and make that folder anew after `npm run build`.
 - `settings` makes internal Docker networks and a mail server of its own. It needs no address or service outside the machine.
+- `npm run smoke:selfhost-certificates` (about 6 minutes) has a private certificate authority. No check may ask a public one. Set `SELFHOST_OTHER_PORTS=1` where something else uses ports 80 and 443 at times.
+- Walk the manual from its text, in its order, as a person who is not root; try a copy of the source made with `umask` 077 too. A script that sets things up in its own order passes over a wrong order in the text.
 - The licence texts in `deploy/selfhost/licenses/` are made by `scripts/make-image-licenses.mjs`; run it again when Caddy, `workerd` or a package of the application changes. The unit tests and the `https` group fail when it was not.
 
 ## When you add something
