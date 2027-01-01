@@ -3,7 +3,7 @@ title: "A certificate comes and is renewed for the host name alone"
 ticket: 3
 status: built
 interactive: false
-review: "medium, both passes by the builder (no agent could be started); a separate review by a fresh agent is owed"
+review: "medium, both passes by the builder; then a separate review by a fresh agent and CodeRabbit, fourth round; findings fixed, the fixes not yet reviewed"
 baseline_revision: "a7c1603909d925f9069f0482365dd88f22febee3"
 ---
 
@@ -58,19 +58,20 @@ Other runs: `npm run typecheck`; `npm test` 2,389 pass, 1 skipped; `npm run buil
 
 Claude, accepted on the product owner's instruction; `decisions.md`, D-2, 16 to 21.
 
-- No decision proved wrong. To know: Caddy rehearses a retry with Let's Encrypt at Let's Encrypt's staging directory (D-2, 16). Kept, as it spares the real limits; not run.
+- Caddy's rehearsal of a retry at Let's Encrypt's staging directory was kept at the build and proved wrong in the separate review (D-2, 16, as corrected).
 - The authority's root without `ACME_DIRECTORY` is refused. Cost if wrong: one line to remove.
 - `RENEW_INTERVAL` from 5s to 10m. `skip_install_trust` taken out, as it made a certificate authority with its key in the volume.
 
 ## What stays unproven (D-2, 9)
 
-Let's Encrypt's own service, its limits, its staging rehearsal and its renewal information; validation from outside; DNS; a router or firewall in between; the renewal of a 90-day certificate at its real time; a browser's trust in the public root. Version 6 story 9.1's walk on a real server is the place (`deferred-work.md`).
+Let's Encrypt's own service, its limits and its renewal information; validation from outside; DNS; a router or firewall in between; the renewal of a 90-day certificate at its real time; a browser's trust in the public root. Version 6 story 9.1's walk on a real server is the place (`deferred-work.md`).
 
 ## Limits
 
 - While there is no certificate a browser shows its own error for a failed secure connection; the log says why. The container is healthy.
 - Each restart of a web server that has no certificate tries once more at the authority, at the real one.
-- The web server's log holds the path of the authority's question, with its token, which is of no use without the account's key; and `ACME_EMAIL`.
+- A volume that fills while the server runs does not surely keep Caddy from ordering (D-2, 24; epic limit 12).
+- The web server's log holds the path of the authority's question, with its token, which is of no use without the account's key.
 - Caddy's own lines are JSON, and warn at each start of `header_up X-Forwarded-For` and HTTP/2 without TLS.
 
 ## Not verified
@@ -80,3 +81,36 @@ The CI step and its time on GitHub (here the check takes 331 s after the image c
 ## Review
 
 Medium, two passes by the builder over the changes since the baseline, as no agent could be started. Found and fixed: the renewal check passed on Caddy's last-moment renewal; a certificate authority and its key in the volume; `ACME_EMAIL` was not checked against Caddy. Rejected: none. A separate `bmad-code-review` is owed.
+
+## Separate review
+
+By a fresh agent (2027-01-01); the rulings are the orchestrator's. Claude, accepted on the product owner's instruction; `decisions.md`, D-2, 22 to 27. The references and the run figures above are of the first build; the files changed since. Paths under `deploy/selfhost/`.
+
+| Finding | Done | Test that fails without it |
+| --- | --- | --- |
+| F1, high: a rehearsal that passes before a real order that fails ends the asking until a restart | `test_dir` is the authority itself (`web/automatic.mjs`). The other ends (30 days; a failed storage test or lock before the first try): the authority is asked anew after 7 days without a certificate and when the volume can be written again (`web/automatic-state.mjs`). The line says that a restart tries at once. Costs at the authority's limits: D-2, 22 | Unit: the issuer's text; L4, L5. Check: `test_ca` in the adapted settings; two authorities; the volume that fills |
+| F2, high: 1 byte passed a nearly full volume | 1 MiB, removed also after a failure; while no certificate or late, the line names the volume or the disk. Keeping Caddy from ordering: not simply possible, a limit | Unit: the try of the volume; L3, L9. Check: the volume that fills |
+| F3: a damaged or unreadable kept certificate was never replaced | Read before the start (`web/kept.mjs`): unreadable refuses with the command; damaged is moved to `set-aside/` | Unit: S7, S9, the kept certificate's cases. Check: damaged, and a key of another user mended by the line's own command |
+| F4: with `ACME_DIRECTORY` the line said nothing of its root | It does | Unit: L2, named |
+| F5: a volume that cannot be written stopped a server with a good certificate | Refused only without one that holds now | Unit: S4, S6, S8. Check: a read-only volume |
+| F6: `ACME_EMAIL` in the log | Five fields left out and addresses in `error` replaced; said in `.env.example`, `README.md`, D-9. The field filter alone missed the address in a file's path, which the check found | Unit: the Caddyfile. Check: the log with the setting, and after it is removed |
+| F7: "has not been renewed" at once after a start | Waits 30 s; "Any answer is in the lines above" | Unit: L10, L8 |
+| F8: a new root at the same address | A sentence and a command in `README.md` | Check: the command brings a new certificate |
+| `.home`, `.corp` | Refused without an authority | Unit; check |
+| External account binding | Not taken: `deferred-work.md`, 9.1 | - |
+
+## CodeRabbit, fourth round
+
+On 00facb7; both valid.
+
+| Finding | Done | Test |
+| --- | --- | --- |
+| The bare `home.arpa` passed as a public name | Refused | Unit; check |
+| The runs' private keys written with the default mode in folders others can read | Mode 0600 in `selfhost-certificates.mjs`, `selfhost-https.mjs` and `selfhost-settings.mjs`; in the last, the keys that containers read are given to user 65532 with mode 0400 | The runs themselves |
+
+### Found by part 4, mended in the same round
+
+- `ECONNRESET` during a renewal of the operator's files: a fault of Caddy's reload, not the keep-alive race (the check already used a new connection each time). Fixed by D-2, 25; the deferral to 2.24 is taken out. The check is unchanged: no request may be lost.
+- The statements that without the CA list no certificate would come are corrected (D-8, 10).
+- The CI job is split into `check` and `certificates`.
+

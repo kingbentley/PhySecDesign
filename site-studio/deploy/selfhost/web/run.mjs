@@ -1,13 +1,16 @@
 // The web server's container from its start to its end (story 2.21, D-2): the settings, then one of the two ways
 // to a certificate, which never turns into the other. With the operator's files: their checks, Caddy, and a look
-// at the files every 30 seconds. With an authority: its root, the volume, Caddy, and a look every 5 seconds at
-// the certificate shown. The places, Caddy and the clock come in as arguments, so that all of it is tested
-// without Docker.
+// at the files every 30 seconds. With an authority: its root, what the volume holds, Caddy, and a look every 5
+// seconds at the certificate shown (automatic-state.mjs). The places, Caddy and the clock come in as arguments, so
+// that all of it is tested without Docker.
 import { rmSync } from "node:fs";
-import { issuerText, keptProblem, LETS_ENCRYPT, readAuthorityRoot, watchAutomatic } from "./automatic.mjs";
-import { writeIssuer, writePair } from "./caddy.mjs";
+import { atStart, watchAutomatic } from "./automatic-state.mjs";
+import { issuerText, keptProblem, LETS_ENCRYPT, readAuthorityRoot } from "./automatic.mjs";
+import { writeCandidate, writeIssuer, writeSource } from "./caddy.mjs";
 import { checkPair, readPair } from "./certificate.mjs";
+import { readKept, setAside } from "./kept.mjs";
 import { LINES } from "./lines.mjs";
+import { servePair } from "./pair-server.mjs";
 import { readWebSettings } from "./settings.mjs";
 import { watchCertificate } from "./watch.mjs";
 
@@ -15,18 +18,13 @@ import { watchCertificate } from "./watch.mjs";
 export const LOOK_EVERY_MS = 30_000;
 /** How often the certificate from an authority is looked at, which is only a greeting inside the container. */
 export const SHOWN_LOOK_EVERY_MS = 5_000;
-/** How long a new pair may take to be shown, and how often that is asked. */
-const SHOWN_WITHIN_MS = 10_000;
-const SHOWN_EVERY_MS = 250;
-
-const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /**
  * Answers `{ stop, done }` as start/run.mjs does: `done` resolves to 0 after a stop that was asked for and to 1
  * for every refusal and failure. `program(settings)` is caddy.mjs's `caddy`.
  */
 export function runWeb({ env, paths, say, program, timing = {} }) {
-  const { every = LOOK_EVERY_MS, lookAt = SHOWN_LOOK_EVERY_MS, shownWithin = SHOWN_WITHIN_MS, shownEvery = SHOWN_EVERY_MS, now = Date.now } = timing;
+  const { every = LOOK_EVERY_MS, lookAt = SHOWN_LOOK_EVERY_MS, now = Date.now } = timing;
   let stopRequested = false;
   let server = null;
   let timer = null;
@@ -82,13 +80,25 @@ export function runWeb({ env, paths, say, program, timing = {} }) {
       say(LINES.rootWithoutDirectory);
       return 1;
     }
+    const directory = settings.directory ?? LETS_ENCRYPT;
+    const kept = readKept(paths.kept, directory, settings.host, now());
     const unwritable = keptProblem(paths.kept);
-    if (unwritable) {
-      say(LINES.keptUnwritable(unwritable));
+    const start = atStart({ kept: kept.state, writable: !unwritable });
+    if (start.refuse) {
+      say(start.refuse === "unreadable" ? LINES.keptUnreadable(kept) : LINES.keptUnwritable(unwritable));
       return 1;
     }
+    if (start.setAside) {
+      try {
+        say(LINES.setAside(settings.host, setAside(paths.kept, directory, settings.host, now())));
+      } catch (error) {
+        say(LINES.setAsideFailed(settings.host, error.code ?? "unknown error"));
+        return 1;
+      }
+    }
+    if (start.unwritableLine) say(LINES.servedUnwritable(settings.host, unwritable, kept.notAfter));
     rmSync(paths.work, { recursive: true, force: true });
-    writeIssuer(paths.work, issuerText({ directory: settings.directory ?? LETS_ENCRYPT, email: settings.email }, root.file));
+    writeIssuer(paths.work, issuerText({ directory, email: settings.email }, root.file));
     const web = program(settings);
     if (!web.valid()) {
       say(LINES.authorityNotTaken);
@@ -97,7 +107,16 @@ export function runWeb({ env, paths, say, program, timing = {} }) {
     if (stopRequested) return 0;
     const named = settings.directory ?? "Let's Encrypt";
     say(LINES.automatic(settings.host, named));
-    const watch = watchAutomatic({ host: settings.host, authority: named, say, now });
+    const watch = watchAutomatic({
+      host: settings.host,
+      authority: named,
+      named: settings.directory !== null,
+      say,
+      now,
+      probe: () => keptProblem(paths.kept),
+      // Caddy reads its settings again, whether or not they changed, and so begins its asking anew.
+      askAnew: () => web.reload(),
+    });
     return serve(web, lookAt, async () => watch.look(await web.certificate()), LINES.shownFailed);
   }
 
@@ -113,48 +132,36 @@ export function runWeb({ env, paths, say, program, timing = {} }) {
     }
     rmSync(paths.work, { recursive: true, force: true });
     const web = program(settings);
-    let number = 1;
-    let folder = writePair(paths.work, number, pair);
     let inUse = pair;
-    if (!web.valid()) {
-      say(LINES.refused({ file: "certificate.pem", fault: "not_taken" }, settings.host));
-      return 1;
-    }
-    if (stopRequested) return 0;
-
-    async function install(next, leaf) {
-      number += 1;
-      let made;
+    /** Whether Caddy would serve this pair: asked with a copy in memory, which goes at once. */
+    function taken(next) {
+      const candidate = writeCandidate(paths.work, next);
       try {
-        made = writePair(paths.work, number, next);
-      } catch (error) {
-        // As before the look: the copy in use keeps its number.
-        number -= 1;
-        throw error;
+        return web.valid(candidate.file);
+      } finally {
+        rmSync(candidate.folder, { recursive: true, force: true });
       }
-      if (!web.valid()) {
-        writePair(paths.work, number - 1, inUse);
-        rmSync(made, { recursive: true, force: true });
-        number -= 1;
-        return "refused";
-      }
-      web.reload();
-      const deadline = Date.now() + shownWithin;
-      let shown = false;
-      while (!shown && Date.now() < deadline) {
-        shown = (await web.shown()) === leaf.fingerprint;
-        if (!shown) await pause(shownEvery);
-      }
-      // The earlier copy goes only once the new one is seen: until then the server may still read it.
-      if (shown) rmSync(folder, { recursive: true, force: true });
-      folder = made;
-      inUse = next;
-      return shown ? "shown" : "given";
     }
+    const source = await servePair({ port: paths.pairPort, current: () => inUse });
+    try {
+      writeSource(paths.work, source.url);
+      if (!taken(pair) || !web.valid()) {
+        say(LINES.refused({ file: "certificate.pem", fault: "not_taken" }, settings.host));
+        return 1;
+      }
+      if (stopRequested) return 0;
 
-    const watch = watchCertificate({ first: { digest: pair.digest, leaf: first.leaf }, read: look, check, install, say, now, host: settings.host });
-    watch.start();
-    return serve(web, every, () => watch.look(), LINES.lookFailed);
+      const install = async (next) => {
+        if (!taken(next)) return "refused";
+        inUse = next;
+        return "taken";
+      };
+      const watch = watchCertificate({ first: { digest: pair.digest, leaf: first.leaf }, read: look, check, install, say, now, host: settings.host });
+      watch.start();
+      return await serve(web, every, () => watch.look(), LINES.lookFailed);
+    } finally {
+      source.close();
+    }
   }
 
   const done = main().catch((error) => {

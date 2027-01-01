@@ -90,6 +90,9 @@ export async function checkSettings(kit) {
     docker(["run", "--detach", "--name", name, ...PLATFORM, ...options, "--entrypoint", "node", image, "-e", script, ...args]);
     return name;
   }
+  /** Gives the keys in `folder` to the user the containers run as, who alone may then read them. */
+  const giveKeys = (folder, names) =>
+    docker(["run", "--rm", ...PLATFORM, "--network", "none", "--user", "0", "--volume", `${folder}:/c`, "--entrypoint", "node", APP, "-e", `const fs = require("fs"); for (const name of ${JSON.stringify(names)}) { fs.chownSync("/c/" + name, 65532, 65532); fs.chmodSync("/c/" + name, 0o400); }`]);
   const addressOn = (name, net) => inspect(name).NetworkSettings.Networks[net].IPAddress;
   const remove = (name) => {
     docker(["rm", "--force", name], { mayFail: true });
@@ -252,7 +255,7 @@ export async function checkSettings(kit) {
     const openssl = (...args) => execFileSync("openssl", args, { cwd: ca, stdio: ["ignore", "ignore", "pipe"], env: { ...process.env, OPENSSL_CONF: path.join(ca, "openssl.cnf") } });
     const read = (name) => readFileSync(path.join(ca, name), "utf8");
     writeFileSync(path.join(ca, "openssl.cnf"), "[req]\ndistinguished_name=name\nprompt=no\n[name]\n[authority]\nbasicConstraints=critical,CA:TRUE\nkeyUsage=critical,keyCertSign\nsubjectKeyIdentifier=hash\n");
-    const newKey = (name) => writeFileSync(path.join(ca, `${name}.key`), generateKeyPairSync("ec", { namedCurve: "P-256" }).privateKey.export({ type: "pkcs8", format: "pem" }), { mode: 0o644 });
+    const newKey = (name) => writeFileSync(path.join(ca, `${name}.key`), generateKeyPairSync("ec", { namedCurve: "P-256" }).privateKey.export({ type: "pkcs8", format: "pem" }), { mode: 0o600 });
     for (const name of ["web-authority", "mail-authority"]) {
       newKey(name);
       openssl("req", "-x509", "-new", "-config", "openssl.cnf", "-extensions", "authority", "-key", `${name}.key`, "-out", `${name}.crt`, "-days", "2", "-subj", `/CN=Site Studio test ${name} ${RUN}`);
@@ -281,7 +284,8 @@ export async function checkSettings(kit) {
       one.address = addressOn(one.name, mailNet);
       issue("good", "mail-authority", `IP:${one.address}`);
       for (const kind of ["good", "other", "untrusted"]) for (const ending of ["crt", "key"]) copyFileSync(path.join(ca, `good.${ending}`), path.join(one.folder, `${kind}.${ending}`));
-      for (const file of ["good", "other", "untrusted"].flatMap((kind) => [`${kind}.crt`, `${kind}.key`])) chmodSync(path.join(one.folder, file), 0o644);
+      for (const kind of ["good", "other", "untrusted"]) chmodSync(path.join(one.folder, `${kind}.crt`), 0o644);
+      giveKeys(one.folder, ["good.key", "other.key", "untrusted.key"]);
       writeFileSync(path.join(one.folder, "ready"), "");
       await until(`${one.name} serving`, () => logs(one.name).includes("serving"), 20, () => logs(one.name));
     }
@@ -297,6 +301,7 @@ export async function checkSettings(kit) {
     issue("web", "web-authority", `DNS:${HOST}`);
     copyFileSync(path.join(ca, "web.crt"), path.join(folder, "certificates", "certificate.pem"));
     copyFileSync(path.join(ca, "web.key"), path.join(folder, "certificates", "private-key.pem"));
+    giveKeys(path.join(folder, "certificates"), ["private-key.pem"]);
     copyFileSync(path.join(ca, "mail-authority.crt"), path.join(folder, "authorities", "mail-authority.pem"));
     const freePort = () =>
       new Promise((resolve, reject) => {

@@ -1,6 +1,6 @@
 # The bundled web server of Site Survey Design (story 2.21, D-2, D-3, D-6, D-9). start-web.mjs gives it the
-# settings in its environment and writes the file that {$TLS_FILE} names: the operator's certificate, or the one
-# authority to ask for one (web/automatic.mjs). With the operator's certificate it asks no authority for anything.
+# settings in its environment and writes the file that {$TLS_FILE} names: where to ask for the operator's
+# certificate (web/pair-server.mjs), or the one authority to ask for one (web/automatic.mjs). With the operator's certificate it asks no authority for anything.
 {
 	admin off
 	persist_config off
@@ -20,7 +20,8 @@
 	servers {
 		protocols h1 h2
 	}
-	# Every line, access and error alike: no query string or what follows #, no user in an address, no header (D-9).
+	# Every line, access and error alike: no query string or what follows #, no user in an address, no header, and
+	# not ACME_EMAIL, which Caddy's lines about the authority's account hold, one of them in a file's path (D-9).
 	log default {
 		output stdout
 		format filter {
@@ -28,6 +29,13 @@
 			request>uri regexp "^([a-zA-Z][a-zA-Z0-9+.-]*://)?[^/?#]*@|[?#].*" "$1"
 			request>headers delete
 			resp_headers delete
+			email delete
+			contact delete
+			account_contact delete
+			account delete
+			key_location delete
+			# An error about the account's files names them by the address and by its part before the @.
+			error regexp "users/[^/]+/[^/: ]+|[^/ ]+@[^/ ]+" "-"
 		}
 	}
 }

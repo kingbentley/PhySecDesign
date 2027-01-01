@@ -11,9 +11,9 @@ baseline_revision: "00facb70ff10d6311e8653a44e8ed83bc7897966"
 
 Paths are under `site-studio/` unless they begin with `docs/` or `_bmad-output/`. `PRIVATE_MAIL_SERVER` in `.env` lets the application reach one private mail server, and nothing else private. The README and chapters 2 and 3 of the manual lead from a Linux server with Docker to a signed-in administrator. The images hold their licences.
 
-## A fault of part 3, mended here
+## The list of certificate authorities in the web server's image
 
-The web server's image held no list of certificate authorities (its base, `node:24-trixie-slim`, has none). Caddy could then not have verified Let's Encrypt's own address, so the default, automatic way would never have got a certificate. Part 3's check did not see it: it names the private authority's root. The image now copies the list, as the application's image does, and the `https` group checks for it (`deploy/selfhost/Dockerfile`, target `web`). Read from the image's files; Let's Encrypt was not asked.
+The web server's image held no list of certificate authorities in its file system (its base, `node:24-trixie-slim`, has none). It now copies the list that the official Caddy image ships, as the application's image does, and the `https` group checks for it (`deploy/selfhost/Dockerfile`, target `web`). Corrected by the fix round of 2027-01-01: this section said that no certificate could have come without it. That is wrong. The pinned Caddy is built with a list of its own (`golang.org/x/crypto/x509roots/fallback`), which holds Let's Encrypt's roots. Let's Encrypt was not asked.
 
 ## What was built
 
@@ -88,4 +88,4 @@ The CI job and its time. A real arm64 machine, and arm64 for the `settings` grou
 
 ## Review
 
-Medium, two passes by the builder over the changes since the baseline, as no agent could be started. Found and fixed: the web server's image without certificate authorities; a closed `authorities/` folder refusing an installation without a mail server; the renewal commands of the manual failing for a person who is not root; the spellings of the check without a control that they work; test hosts that the sweep of outgoing requests could not read; `AUTHORS` files in the licence texts. Rejected: none. A separate `bmad-code-review` is owed.
+Medium, two passes by the builder over the changes since the baseline, as no agent could be started. Found and fixed: the web server's image without a file of certificate authorities (no fault in effect, see above); a closed `authorities/` folder refusing an installation without a mail server; the renewal commands of the manual failing for a person who is not root; the spellings of the check without a control that they work; test hosts that the sweep of outgoing requests could not read; `AUTHORS` files in the licence texts. Rejected: none. A separate `bmad-code-review` is owed.

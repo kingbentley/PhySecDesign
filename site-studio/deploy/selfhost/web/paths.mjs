@@ -12,4 +12,6 @@ export const WEB_PATHS = Object.freeze({
   work: "/tmp/site-studio-web",
   /** The application's socket, on the volume both containers mount. */
   socket: "/run/site-studio/app.sock",
+  /** The loopback port on which Caddy asks for the operator's certificate. */
+  pairPort: 8082,
 });

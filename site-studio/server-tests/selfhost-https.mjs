@@ -68,7 +68,7 @@ export async function checkHttps(kit) {
   const ca = temporaryFolder();
   const openssl = (...args) => execFileSync("openssl", args, { cwd: ca, stdio: ["ignore", "ignore", "pipe"], env: { ...process.env, OPENSSL_CONF: path.join(ca, "openssl.cnf") } });
   const read = (name) => readFileSync(path.join(ca, name), "utf8");
-  const newKey = (name) => writeFileSync(path.join(ca, name), generateKeyPairSync("ec", { namedCurve: "P-256" }).privateKey.export({ type: "pkcs8", format: "pem" }));
+  const newKey = (name) => writeFileSync(path.join(ca, name), generateKeyPairSync("ec", { namedCurve: "P-256" }).privateKey.export({ type: "pkcs8", format: "pem" }), { mode: 0o600 });
   writeFileSync(
     path.join(ca, "openssl.cnf"),
     "[req]\ndistinguished_name=name\nprompt=no\n[name]\n[authority]\nbasicConstraints=critical,CA:TRUE\nkeyUsage=critical,keyCertSign\nsubjectKeyIdentifier=hash\n[ca]\ndefault_ca=dated\n[dated]\ndatabase=index.txt\nnew_certs_dir=.\nserial=serial\ndefault_md=sha256\npolicy=any\nunique_subject=no\n[any]\ncommonName=supplied\n",
@@ -317,13 +317,14 @@ export async function checkHttps(kit) {
     const [web] = JSON.parse(docker(["image", "inspect", WEB]).stdout);
     check(web.Config.User === "65532:65532" && !web.Config.ExposedPorts, `The web server's image runs as "${web.Config.User}" or names a port.`);
     const held = docker(["run", "--rm", ...PLATFORM, "--network", "none", "--user", "0", "--entrypoint", "find", WEB, "/app", "-type", "f"]).stdout.trim().split("\n");
-    const listed = /^\/app\/(deploy\/selfhost\/(Caddyfile|start-web\.mjs|health-web\.mjs|web\/[a-z]+\.mjs|start\/host\.mjs)|licenses\/(LICENSE|THIRD_PARTY_NOTICES\.md|caddy\.txt))$/;
+    const listed = /^\/app\/(deploy\/selfhost\/(Caddyfile|start-web\.mjs|health-web\.mjs|web\/[a-z-]+\.mjs|start\/host\.mjs)|licenses\/(LICENSE|THIRD_PARTY_NOTICES\.md|caddy\.txt))$/;
     check(held.every((file) => listed.test(file)), `The web server's /app holds files that are not on the list: ${held.filter((file) => !listed.test(file)).join(", ")}`);
     passed("the Compose file builds both images, and the web server's holds the listed files alone");
 
-    // Without them Caddy cannot verify Let's Encrypt's own address. A test authority's root does not show this.
+    // The list the official image ships. Caddy is also built with a list of its own (x509roots/fallback), which this
+    // one takes the place of; a test authority's root shows neither.
     const roots = docker(["run", "--rm", ...PLATFORM, "--network", "none", "--entrypoint", "cat", WEB, "/etc/ssl/certs/ca-certificates.crt"], { mayFail: true });
-    check(roots.status === 0 && roots.stdout.split("-----BEGIN CERTIFICATE-----").length > 100, "The web server's image lacks the usual certificate authorities, so no public authority could be asked.");
+    check(roots.status === 0 && roots.stdout.split("-----BEGIN CERTIFICATE-----").length > 100, "The web server's image lacks the usual certificate authorities.");
     passed("the web server's image holds the usual certificate authorities");
 
     // The licences (E21-REQ-57): every module that the program names itself, Node's, and each Debian package's.
@@ -451,7 +452,7 @@ export async function checkHttps(kit) {
           process.stdout.write(out.filter((one) => !one.startsWith("udp loopback")).sort().join(", "));`]).stdout;
       // Docker's own name server, on 127.0.0.11 in every container of a network, is left out above.
       check(listening("app") === "", `The application listens on a network: ${listening("app")}.`);
-      check(listening("web") === "tcp 8080, tcp 8443, tcp loopback 8081", `The web server listens on: ${listening("web")}.`);
+      check(listening("web") === "tcp 8080, tcp 8443, tcp loopback 8081, tcp loopback 8082", `The web server listens on: ${listening("web")}.`);
       for (const container of [app, webServer]) {
         const { HostConfig: host, Config: config } = container;
         check(host.ReadonlyRootfs && host.Init && String(host.CapDrop) === "ALL" && !host.CapAdd && String(host.SecurityOpt).includes("no-new-privileges") && !host.Privileged, `${container.Name} has more rights than it needs.`);

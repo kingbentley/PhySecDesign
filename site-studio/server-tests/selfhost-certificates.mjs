@@ -2,7 +2,8 @@
 // images, the delivered Compose file, and a private certificate authority (smallstep/step-ca) that reaches the
 // web server through the ports published on the host, as a public one would. Run from site-studio/:
 //   npm run smoke:selfhost-certificates
-// It needs Docker on Linux and `openssl`, and takes about 7 minutes. Ports 80 and 443 are used where they are
+// What goes wrong is in selfhost-certificates-troubles.mjs, which runs beside the rest on a network of its own.
+// It needs Docker on Linux and `openssl`, and takes about 6 minutes. Ports 80 and 443 are used where they are
 // free; otherwise other ports, with the authority's own flags for them, and the run says so.
 // SELFHOST_BUNDLE=<folder> builds the images from a finished bundle, as in selfhost-image.mjs.
 //
@@ -22,6 +23,7 @@ import { connect as netConnect, createServer } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { checkTroubles } from "./selfhost-certificates-troubles.mjs";
 
 const site = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const root = path.dirname(site);
@@ -50,6 +52,7 @@ const containers = new Set();
 const volumes = new Set();
 const images = new Set();
 const folders = new Set();
+const networks = new Set();
 const secrets = new Set([ADMIN.password]);
 
 class CheckFailure extends Error {}
@@ -140,7 +143,7 @@ function checkDelivered(authorityRoot) {
     const named = authoritiesIn(config).filter((policy) => policy.subjects.length > 0 || policy.issuers.length > 0);
     check(named.length === 1 && named[0].subjects.join() === host, `For ${host} the authorities are ${JSON.stringify(authoritiesIn(config))}.`);
     const [issuer, second] = named[0].issuers;
-    check(!second && issuer.module === "acme" && issuer.ca === ca && issuer.test_ca === undefined, `For ${host} the authority is ${JSON.stringify(named[0].issuers)}.`);
+    check(!second && issuer.module === "acme" && issuer.ca === ca && issuer.test_ca === ca, `For ${host} the authority is ${JSON.stringify(named[0].issuers)}.`);
     const text = JSON.stringify(config);
     check(!/zerossl|renewal_window_ratio|"internal"|on_demand|"pki"|load_files/.test(text), `For ${host} the settings hold more than the one authority: ${text}`);
     check(ca === LETS_ENCRYPT ? !issuer.trusted_roots_pem_files : issuer.trusted_roots_pem_files?.join() === "/tmp/authorities/acme-authority.pem", `For ${host} the trusted roots are ${issuer.trusted_roots_pem_files}.`);
@@ -181,7 +184,7 @@ function checkRefusals(authorityRoot, operator) {
     docker(["rm", "--force", name]);
     containers.delete(name);
   }
-  for (const host of ["survey", "survey.internal", "survey.local"]) refused(host, { SITE_HOST: host }, /SITE_HOST: no public certificate authority can certify .*CERTIFICATES=files.*ACME_DIRECTORY/);
+  for (const host of ["survey", "survey.internal", "survey.local", "survey.home", "survey.corp", "home.arpa"]) refused(host, { SITE_HOST: host }, /SITE_HOST: no public certificate authority can certify .*CERTIFICATES=files.*ACME_DIRECTORY/);
   const named = { SITE_HOST: "survey.example.com", ACME_DIRECTORY: `https://${CA_HOST}/d` };
   refused("a plain http directory", { ...named, ACME_DIRECTORY: `http://${CA_HOST}/d` }, /ACME_DIRECTORY: it must be the https/);
   refused("a wrong e-mail address", { ...named, ACME_EMAIL: "admin" }, /ACME_EMAIL: it must be one e-mail address/);
@@ -199,7 +202,7 @@ function checkRefusals(authorityRoot, operator) {
 function operatorPair(host) {
   const folder = temporaryFolder();
   const openssl = (...args) => execFileSync("openssl", args, { cwd: folder, stdio: ["ignore", "ignore", "pipe"] });
-  const newKey = (name) => writeFileSync(path.join(folder, name), generateKeyPairSync("ec", { namedCurve: "P-256" }).privateKey.export({ type: "pkcs8", format: "pem" }));
+  const newKey = (name) => writeFileSync(path.join(folder, name), generateKeyPairSync("ec", { namedCurve: "P-256" }).privateKey.export({ type: "pkcs8", format: "pem" }), { mode: 0o600 });
   newKey("ca.key");
   newKey("leaf.key");
   openssl("req", "-x509", "-new", "-key", "ca.key", "-out", "ca.crt", "-days", "2", "-subj", "/CN=Operator test authority");
@@ -400,6 +403,9 @@ async function main() {
   checkDelivered(authority.root);
   checkRefusals(authority.root, operator);
 
+  // Beside the rest, on a network and in containers of its own. Its failure is taken up at the end.
+  const troubles = checkTroubles({ RUN, TAG, docker, logs, inspect, check, passed, until, sleep, onVolume, containers, volumes, networks, WEB, CA_IMAGE, NOWHERE, PUBLIC_AUTHORITIES }).then(() => null, (error) => error);
+
   const at = installation(authority, ports, operator);
   const ca = authority.root;
   const ask = (options) => request(ports, { ca, ...options });
@@ -572,6 +578,32 @@ async function main() {
   check(found === "0", `${found} files of the records volume hold a key.`);
   passed("no private key and no account key in the output of the containers or on the records volume");
 
+  // A kept key that the web server's user cannot read: refused, and the command of the line gives it back.
+  const beforeClosed = await ask({ host: HOST_2 });
+  const keptKey = onVolume(at.kept, `const found = fs.readdirSync("/v/certificates", { recursive: true }).find((file) => file.endsWith(input)); const full = "/v/certificates/" + found; fs.chownSync(full, 0, 0); process.stdout.write(found);`, `${HOST_2}.key`);
+  at.collect();
+  at.guard();
+  at.compose(["up", "--detach", "--no-build", "--force-recreate", "web"]);
+  await until("the refusal of a key that cannot be read", () => webLog().includes("cannot be read by user 65532"), 30, webLog);
+  const command = /docker compose (run .*?\/certificates-kept)/.exec(webLog())?.[1];
+  check(webLog().includes(keptKey) && command, `The line does not name the file and the command: ${webLog()}`);
+  at.compose(command.split(" "));
+  at.compose(["restart", "web"]);
+  await until("the kept certificate again", async () => (await ask({ host: HOST_2 })).serial === beforeClosed.serial, 60, webLog);
+  passed("a kept key of another user ends the start with its name, and the line's own command gives it back");
+
+  // The way to a new certificate before its time, as README.md gives it (a new root at the authority).
+  const readme = readFileSync(path.join(site, "README.md"), "utf8");
+  const anew = /docker compose (run --rm --no-deps --entrypoint mv web \/certificates-kept\/certificates \/certificates-kept\/[a-z-]+)/.exec(readme)?.[1];
+  check(anew, "README.md does not give the command for a new certificate.");
+  at.compose(anew.split(" "));
+  at.compose(["restart", "web"]);
+  await until("a new certificate", async () => ((reply) => reply.status === 200 && reply.serial !== beforeClosed.serial)(await ask({ host: HOST_2 })), 90, webLog);
+  passed("the README's command and a restart bring a new certificate");
+
+  const troubleFailure = await troubles;
+  if (troubleFailure) throw troubleFailure;
+
   // Down, with the installation's volumes.
   at.compose(["down", "--volumes", "--remove-orphans", "--timeout", "10"]);
 }
@@ -584,6 +616,7 @@ function cleanUp() {
   }
   for (const name of containers) docker(["rm", "--force", name], { mayFail: true });
   for (const name of volumes) docker(["volume", "rm", "--force", name], { mayFail: true });
+  for (const name of networks) docker(["network", "rm", name], { mayFail: true });
   for (const tag of images) docker(["image", "rm", "--force", tag], { mayFail: true });
   for (const folder of folders) {
     // The certificate files there belong to another user.

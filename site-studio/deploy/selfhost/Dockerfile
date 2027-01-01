@@ -56,8 +56,8 @@ ENTRYPOINT ["node", "/app/deploy/selfhost/start.mjs"]
 # their own leaves it out (story 2.22).
 FROM node:24.24.0-trixie-slim@sha256:fc3d17e5f2086c620cceb5410af6a7b1e44e6e3079865fbd991101784c896fe6 AS web
 COPY --from=caddy /usr/bin/caddy /usr/bin/caddy
-# Without the usual certificate authorities Caddy cannot verify Let's Encrypt's own address, and no certificate
-# comes: the base holds none.
+# The list of certificate authorities that the official image ships; the base holds none. Caddy has one built in
+# as well (golang.org/x/crypto/x509roots/fallback), which this one takes the place of.
 COPY --from=caddy /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 COPY --chmod=0755 LICENSE THIRD_PARTY_NOTICES.md site-studio/deploy/selfhost/licenses/caddy.txt /app/licenses/
 COPY --chmod=0755 site-studio/deploy/selfhost/Caddyfile site-studio/deploy/selfhost/start-web.mjs site-studio/deploy/selfhost/health-web.mjs /app/deploy/selfhost/

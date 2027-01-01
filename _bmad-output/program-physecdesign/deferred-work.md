@@ -2583,7 +2583,7 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
 ## Deferred from: story 2.21, part 3 (2027-01-01)
 
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-run-site-survey-design-on-your/decisions.md`
-  summary: Certificates by themselves are shown with a private authority (`smallstep/step-ca`) and lifetimes of minutes: obtaining over TLS-ALPN, renewal over HTTP while requests run, trust by its root, keeping over new containers and a new image, and the refusals. Not shown: Let's Encrypt itself, its limits, its staging rehearsal and its renewal information; validation from outside; DNS; a router or firewall in between; the renewal of a 90-day certificate at its real time; a browser's trust in the public root. Version 6 story 9.1's walk on a real server with a public name is the place for these, and for IPv6 with an outside client and the versions of Docker supported.
+  summary: Certificates by themselves are shown with a private authority (`smallstep/step-ca`) and lifetimes of minutes: obtaining over TLS-ALPN, renewal over HTTP while requests run, trust by its root, keeping over new containers and a new image, and the refusals. Not shown: Let's Encrypt itself, its limits and its renewal information; validation from outside; DNS; a router or firewall in between; the renewal of a 90-day certificate at its real time; a browser's trust in the public root. Version 6 story 9.1's walk on a real server with a public name is the place for these, and for IPv6 with an outside client and the versions of Docker supported.
   owner: story 9.1.
   Status: open, deferred (2027-01-01; Claude, accepted on the product owner's instruction).
 
@@ -2595,6 +2595,11 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   Status: open, deferred (2027-01-01; Claude, accepted on the product owner's instruction).
 
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-run-site-survey-design-on-your/decisions.md`
-  summary: Once, in one run of the image check's `https` group, 1 of 2,036 requests sent while the certificate files were renewed was answered by a reset connection (`ECONNRESET`). The same group passed when run again. The web server's reload on the signal is the likely place; not reproduced. The check fails on it, so a run in CI can fail for it.
-  owner: story 2.24.
+  summary: Certificates by themselves offer no external account binding, which some certificate authorities require. The published instructions have to say that it is not offered.
+  owner: story 9.1.
+  Status: open, deferred (2027-01-01; Claude, accepted on the product owner's instruction).
+
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-run-site-survey-design-on-your/decisions.md`
+  summary: A volume that fills while the server runs does not surely keep the web server from ordering a certificate that it cannot keep (D-2, 24; the epic's limit 12), and each such order counts against the authority's limit. The start and the lines try the volume with 1 MiB; Caddy's own test before an order is 10 KiB. To be looked at with what a full disk loses.
+  owner: story 2.26.
   Status: open, deferred (2027-01-01; Claude, accepted on the product owner's instruction).

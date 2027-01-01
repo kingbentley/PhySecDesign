@@ -33,8 +33,8 @@ function tooEarlyOrLate(leaf, current, now) {
 
 /**
  * `first` is the pair the server started with, `{ digest, leaf }`. `read()` answers the files as they are
- * (`{ digest, ... }`), `check(pair)` judges them, `install(pair, leaf)` gives them to the server and answers
- * `"shown"`, `"given"` (given, not yet seen) or `"refused"`.
+ * (`{ digest, ... }`), `check(pair)` judges them, `install(pair)` has the server serve them and answers
+ * `"taken"` or `"refused"`.
  */
 export function watchCertificate({ first, read, check, install, say, now, host }) {
   let current = { digest: first.digest, leaf: first.leaf };
@@ -66,7 +66,7 @@ export function watchCertificate({ first, read, check, install, say, now, host }
       const keep = result.ok ? tooEarlyOrLate(result.leaf, current.leaf, now()) : LINES.kept(result, host);
       if (keep === null) {
         if (said?.refused === pair.digest) return aboutTime();
-        const taken = await install(pair, result.leaf);
+        const taken = await install(pair);
         if (taken === "refused") {
           said = { refused: pair.digest };
           say(LINES.kept({ file: "certificate.pem", fault: "not_taken" }, host));
@@ -74,7 +74,7 @@ export function watchCertificate({ first, read, check, install, say, now, host }
           current = { digest: pair.digest, leaf: result.leaf };
           said = null;
           timeSaid = null;
-          say(taken === "shown" ? LINES.inUse(result.leaf) : LINES.notConfirmed(result.leaf));
+          say(LINES.inUse(result.leaf));
         }
       } else if (before === pair.digest && said?.line !== `${pair.digest} ${keep}`) {
         said = { line: `${pair.digest} ${keep}` };

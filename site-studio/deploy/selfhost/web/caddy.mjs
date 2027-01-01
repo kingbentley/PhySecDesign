@@ -1,5 +1,6 @@
-// The web server's program, Caddy, and what it is given (story 2.21, D-2, 4). The pair it serves is a copy of
-// its own in memory, named by one line in tls.caddy, which the Caddyfile imports: it never reads half a pair.
+// The web server's program, Caddy, and what it is given (story 2.21, D-2, 4). With the operator's files,
+// tls.caddy, which the Caddyfile imports, has Caddy ask for the pair at each greeting (pair-server.mjs); a copy in
+// memory is written only for Caddy to check a pair before it is served.
 import { spawn, spawnSync } from "node:child_process";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -34,17 +35,24 @@ export function caddyEnvironment({ settings, paths }) {
   };
 }
 
-/** Writes copy `number` of the pair and names it in tls.caddy. Answers the copy's folder. */
-export function writePair(work, number, pair) {
-  const folder = path.join(work, `pair-${number}`);
+/** Writes a copy of `pair` in `work`, and a settings file that names it, for `valid` alone. */
+export function writeCandidate(work, pair) {
+  const folder = path.join(work, "candidate");
   rmSync(folder, { recursive: true, force: true });
   mkdirSync(folder, { recursive: true, mode: 0o700 });
   const certificate = path.join(folder, CERTIFICATE_FILE);
   const key = path.join(folder, KEY_FILE);
   writeFileSync(certificate, pair.certificate.bytes, { mode: 0o600 });
   writeFileSync(key, pair.key.bytes, { mode: 0o600 });
-  writeFileSync(path.join(work, TLS_FILE), `tls ${certificate} ${key}\n`, { mode: 0o600 });
-  return folder;
+  const file = path.join(folder, TLS_FILE);
+  writeFileSync(file, `tls ${certificate} ${key}\n`, { mode: 0o600 });
+  return { folder, file };
+}
+
+/** What the sites import with the operator's files: where the pair is asked for. */
+export function writeSource(work, url) {
+  mkdirSync(work, { recursive: true, mode: 0o700 });
+  writeFileSync(path.join(work, TLS_FILE), `tls {\n\tget_certificate http ${url}\n}\n`, { mode: 0o600 });
 }
 
 /** Writes what an authority's certificate needs: the issuer for the site, and nothing for other names. */
@@ -79,8 +87,8 @@ export function caddy({ paths, settings, port = 8443 }) {
   const config = ["--config", paths.caddyfile, "--adapter", "caddyfile"];
   let child = null;
   return {
-    /** Whether Caddy would take what tls.caddy names now. Its own words are not shown. */
-    valid: () => spawnSync(paths.caddy, ["validate", ...config], { env, stdio: "ignore" }).status === 0,
+    /** Whether Caddy would take the settings, with `file` in place of tls.caddy where given. Its words are not shown. */
+    valid: (file) => spawnSync(paths.caddy, ["validate", ...config], { env: file ? { ...env, TLS_FILE: file, OTHER_TLS_FILE: file } : env, stdio: "ignore" }).status === 0,
     /** Starts it: `{ exited, stop, kill }`. */
     start() {
       child = spawn(paths.caddy, ["run", ...config], { env, stdio: ["ignore", "inherit", "inherit"] });
@@ -93,6 +101,5 @@ export function caddy({ paths, settings, port = 8443 }) {
     /** Caddy's signal to read its settings again, which works with the admin interface off. */
     reload: () => child?.kill("SIGUSR1"),
     certificate: () => shownCertificate(port, settings.host),
-    shown: async () => (await shownCertificate(port, settings.host))?.fingerprint ?? null,
   };
 }

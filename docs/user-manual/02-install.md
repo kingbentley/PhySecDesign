@@ -275,7 +275,8 @@ After you correct something, run `docker compose up -d` again.
 | "certificates/certificate.pem is not for survey.example.com …" | The certificate is for another name. Get one for your host name. |
 | "… has the server's certificate after another one …" | Put the server's own certificate first in the file, then the chain. |
 | "… is protected by a passphrase …" | Write the key without one, with the command the line shows. |
-| "No certificate for … yet …" | Check that the DNS entry points to this server and that ports 80 and 443 reach it from the internet. The web server tries again by itself. |
+| "No certificate for … yet …" | Check that the DNS entry points to this server, that ports 80 and 443 reach it from the internet, and that the disk is not full. The web server tries again by itself. Once the cause is mended, `docker compose restart web` tries at once. |
+| "The volume certificates-kept cannot be written …" | Free space on the disk. A certificate that is kept and still valid goes on being served. |
 | "DEPLOYMENT_KEY is not a deployment key. …" | The key in `.env` is not complete. Copy it again from your password manager. |
 | "No DEPLOYMENT_KEY is set, …" | The server runs, but without two-step verification and email. Do steps 4 and 5, then run `docker compose up -d`. |
 | "DEPLOYMENT_KEY is not the key that these records were saved with. …" | Put the original key back. |

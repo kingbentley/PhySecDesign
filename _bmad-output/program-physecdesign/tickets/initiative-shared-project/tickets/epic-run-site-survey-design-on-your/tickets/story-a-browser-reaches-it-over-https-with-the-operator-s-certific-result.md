@@ -134,3 +134,8 @@ By a fresh agent, of part 2. Claude's rulings, accepted on the product owner's i
 The IPv6 branch was read through and run here with IPv4 in place of the three steps that need IPv6 (the second Compose file, the addresses, the client's address): taking down, bringing up, health, sign-in, the checks after it and the clean-up pass. With IPv6 itself it has still never run.
 
 Runs after the last edit: `npm run typecheck`, `npm test`, `npm run build`, `smoke:selfhost-image` (both groups, amd64, finished bundle), and in Chromium `membership`, `project-members`, `user-detail`, `user-detail-security`, `user-tokens`, `users-links`. Not run again: arm64, the server suite (no server code changed).
+
+## Changed by the fix round of 2027-01-01
+
+Claude, accepted on the product owner's instruction. A renewed pair is no longer taken by a copy and a signal to Caddy, which closed connections (`decisions.md`, D-2, 25): Caddy asks for the pair at each greeting (`web/pair-server.mjs`, port 8082 on 127.0.0.1 alone). The web server now listens there too, and the line "was given to the web server, which has not shown it yet" is gone.
+

@@ -59,7 +59,7 @@ Commands:
     npm run smoke:selfhost-address    # after a build: the client's address under workerd, directly and through a proxy on this machine
     npm run smoke:selfhost-jobs    # background jobs under workerd: a job that always fails, tried again after 1 and 2 minutes, and one due just after it (over 3 minutes; not in CI)
     npm run smoke:selfhost-image    # builds the self-hosted Docker images and checks them (needs Docker on Linux and `openssl`; CI runs it on x64 and arm64)
-    npm run smoke:selfhost-certificates    # certificates by themselves, from a private authority in Docker; no public one is asked (needs the same; about 6 minutes; CI runs it on x64)
+    npm run smoke:selfhost-certificates    # certificates by themselves, from a private authority in Docker; no public one is asked (needs the same; about 6 minutes; CI runs it on x64, as a job of its own)
     npm run test:browser      # builds, then Playwright in desktop Chromium and WebKit with an iPhone profile, with axe
     npm run test:browser:built    # the same on the build already in dist/, for example: npm run test:browser:built -- view-only
 
@@ -127,7 +127,7 @@ All in `.env` beside the Compose file, which Git ignores. Only `SITE_HOST` is re
 | `LISTEN_ADDRESS_IPV6` | `[::]` | With `docker-compose.ipv6.yml` only. |
 | `CERTIFICATES` | `automatic` | `automatic` or `files`. Never a silent change from one to the other. |
 | `ACME_DIRECTORY` | empty (Let's Encrypt) | The `https://` address of another authority's ACME directory. |
-| `ACME_EMAIL` | empty | An address the authority may write to. |
+| `ACME_EMAIL` | empty | An address the authority may write to. It is kept with the account at the authority, and stays there after the setting is removed. The web server leaves it out of its log. |
 | `PRIVATE_MAIL_SERVER` | empty | One private mail server, by its IP address. See below. |
 | `RENEW_INTERVAL` | empty | For tests only. |
 | `COMPOSE_FILE`, `COMPOSE_PROJECT_NAME` | empty | Docker Compose's own: the IPv6 file, and the project's name after a change of host name. |
@@ -136,7 +136,7 @@ All in `.env` beside the Compose file, which Git ignores. Only `SITE_HOST` is re
 
 **A private mail server.** As delivered the server connects to public addresses only. `PRIVATE_MAIL_SERVER=10.1.2.3` (the number your mail server's name leads to from this server, or an IPv6 address) lets it connect to that one address as well, on any port, for every outgoing connection. Refused: a range, a name, two addresses, brackets, an IPv4 address written as IPv6, and this container's own, link-local, multicast and unspecified addresses. With a certificate from your organisation's own authority, put the authority's certificate (PEM) in `authorities/mail-authority.pem` (`chmod 644`); the usual authorities stay trusted. Then set up the mail server on the Settings page, by the name its certificate holds. An IPv6 mail server needs `docker-compose.ipv6.yml` too (not tried: no machine with IPv6). The setting is read at each start and written into a configuration in memory, so a new image keeps it. Do not edit `config.capnp` for the images.
 
-**Certificates.** `automatic`: from Let's Encrypt, which needs a public DNS name that points to the server and ports 80 and 443 reachable from the internet; using it accepts Let's Encrypt's terms, and the host name becomes public in the certificate logs. Tried only with a private authority, never with Let's Encrypt itself. `ACME_DIRECTORY` names another authority; put a private one's root certificate in `authorities/acme-authority.pem`. `files`: `certificates/certificate.pem` (the server's own certificate first, then its chain) and `certificates/private-key.pem` (RSA or ECDSA P-256, P-384 or P-521, without a passphrase), both readable by user 65532 (`sudo chown 65532 certificates/private-key.pem && sudo chmod 400 certificates/private-key.pem`; `chmod 644 certificates/certificate.pem`; `chmod 755 certificates`). A replaced pair is taken within two minutes without a restart; a pair that does not fit is left out, with a line. Replace the folder's files, not the folder.
+**Certificates.** `automatic`: from Let's Encrypt, which needs a public DNS name that points to the server and ports 80 and 443 reachable from the internet; using it accepts Let's Encrypt's terms, and the host name becomes public in the certificate logs. Tried only with a private authority, never with Let's Encrypt itself. `ACME_DIRECTORY` names another authority; put a private one's root certificate in `authorities/acme-authority.pem`. A new root at the same `ACME_DIRECTORY` does not replace the certificate in use until its renewal; to ask for a new one at once, run `docker compose run --rm --no-deps --entrypoint mv web /certificates-kept/certificates /certificates-kept/certificates-before` and then `docker compose restart web` (the earlier ones stay in the volume). A kept certificate that is damaged is moved to `set-aside/` in the volume at the next start, and a new one is asked for; while there is none for 7 days, or once a volume that could not be written can be again, the web server asks anew by itself. `files`: `certificates/certificate.pem` (the server's own certificate first, then its chain) and `certificates/private-key.pem` (RSA or ECDSA P-256, P-384 or P-521, without a passphrase), both readable by user 65532 (`sudo chown 65532 certificates/private-key.pem && sudo chmod 400 certificates/private-key.pem`; `chmod 644 certificates/certificate.pem`; `chmod 755 certificates`). A replaced pair is taken within two minutes without a restart; a pair that does not fit is left out, with a line. Replace the folder's files, not the folder.
 
 **IPv6** is off: as delivered no IPv6 port is published. To turn it on, set `COMPOSE_FILE=docker-compose.yml:docker-compose.ipv6.yml` in `.env` and run `docker compose up -d` on a server whose Docker can make IPv6 networks (not tried on a real one). Give the host name an AAAA record only when it is on: otherwise browsers that prefer IPv6 reach nothing, or an automatic certificate fails.
 
@@ -183,7 +183,9 @@ The line stands in `docker compose logs app` or `logs web`; Docker then tries ag
 | `authorities/mail-authority.pem is there and PRIVATE_MAIL_SERVER is not set.` | Set the address or remove the file. |
 | `certificates/certificate.pem …` or `certificates/private-key.pem …` (missing, unreadable by user 65532, a link out of the folder, too large, no certificate or key, wrong order, passphrase, unsupported kind, another key, not for the host name) | Mend the file named. The web server serves nothing until then. |
 | `authorities/acme-authority.pem …` and `authorities/acme-authority.pem is there and ACME_DIRECTORY is not set` | Put the authority's root there without any key, or set or remove as it says. |
-| `The volume certificates-kept cannot be written` | Check the volume and the disk. |
+| `The volume certificates-kept cannot be written` | Check the volume and the disk. The start is refused only when the volume holds no certificate that can still be served; otherwise it serves that one and says until when it is valid. |
+| `In the volume certificates-kept, … cannot be read by user 65532` | Run the command that the line gives. |
+| `The certificate kept for … was damaged` | Nothing: it was moved to `set-aside/` in the volume, and a new one is asked for. |
 | `Its program did not take the settings of the authority.` | Check `ACME_DIRECTORY`, `ACME_EMAIL` and the root file. |
 | `These records belong to …` | The volume is another host name's. For a real change of name set `SITE_HOST_BEFORE`. |
 | `holds data but no installation.json` | If they are this installation's, set `SITE_HOST_BEFORE=unknown`; data beside `do/` must be moved into it first. |
@@ -194,7 +196,7 @@ The line stands in `docker compose logs app` or `logs web`; Docker then tries ag
 | `The Worker bundle in the image …`, `The configuration in the image …` | Build the images again. |
 | `The server did not say within 60 seconds …`, `The server ended before it said …` | Read the lines above it. |
 
-A web server with `automatic` and no certificate yet says `No certificate for … yet` with what to check, and keeps trying; it refuses nothing else. A browser that asks for another host name gets an empty page (421). While the application is not running the web server answers 503 with one sentence.
+A web server with `automatic` and no certificate yet says `No certificate for … yet` with what to check (DNS, ports, the authority, its root, the disk), and keeps trying, at times hours or days apart; `docker compose restart web` tries at once. It refuses nothing else. A browser that asks for another host name gets an empty page (421). While the application is not running the web server answers 503 with one sentence.
 
 The containers hold their licences in `/app/licenses/` (see `THIRD_PARTY_NOTICES.md` at the repository's root).
 
