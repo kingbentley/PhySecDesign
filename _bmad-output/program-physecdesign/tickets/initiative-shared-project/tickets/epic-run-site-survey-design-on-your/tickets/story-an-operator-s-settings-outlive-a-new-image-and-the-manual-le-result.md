@@ -3,7 +3,7 @@ title: "An operator's settings outlive a new image, and the manual leads to a wo
 ticket: 4
 status: built
 interactive: false
-review: "medium, both passes by the builder (no agent could be started); a separate review by a fresh agent is owed; the orchestrator's walk (E21-REQ-58) is open"
+review: "medium by the builder; a separate review by a fresh agent, its nine rulings built; the review of that fix round and the orchestrator's walk (E21-REQ-58) are open"
 baseline_revision: "00facb70ff10d6311e8653a44e8ed83bc7897966"
 ---
 
@@ -89,3 +89,27 @@ The CI job and its time. A real arm64 machine, and arm64 for the `settings` grou
 ## Review
 
 Medium, two passes by the builder over the changes since the baseline, as no agent could be started. Found and fixed: the web server's image without a file of certificate authorities (no fault in effect, see above); a closed `authorities/` folder refusing an installation without a mail server; the renewal commands of the manual failing for a person who is not root; the spellings of the check without a control that they work; test hosts that the sweep of outgoing requests could not read; `AUTHORS` files in the licence texts. Rejected: none. A separate `bmad-code-review` is owed.
+
+## Separate review
+
+A fresh agent reviewed part 4 on 2027-01-01. All nine findings were taken (Claude, accepted on the product owner's instruction) and built in one round. "Manual" is `docs/user-manual/02-install.md`.
+
+| ID | Finding | What was done | Shown by |
+| --- | --- | --- | --- |
+| R4-1 | The manual's copy of the data could be corrupt with exit code 0, and a failed command emptied the earlier copy | `docker compose build` first; a new folder with date and time; each archive gets its name only when its command succeeded; a check with `tar -tzf`, and "do not go on without it" before an update, a change of name and a removal; the copy is checked before it is brought back | The walk, the images removed first; a failing command leaves a `.part` file alone |
+| R4-2 | A change of name without `COMPOSE_PROJECT_NAME` began an empty installation | `SITE_HOST_BEFORE` on a volume without records refuses (D-5, 16); `.env.example` names `COMPOSE_PROJECT_NAME` | Unit tests "an empty volume is a new installation" and "an earlier name on a volume without records" (both fail without the change); group `start` (fails without it); the walk |
+| R4-3 | No way to remove an installation | Manual, "Remove an installation"; a sentence in the README | The walk |
+| R4-4 | No way to add a second installation | Manual, "A second installation on the same server"; the line "These records belong to …" names `COMPOSE_PROJECT_NAME` | The walk, below |
+| R4-5 | The copy left out `authorities/` | Copied and brought back | The walk |
+| R4-6 | Bringing back on a new server named the wrong steps | Steps 1 and 2 of Install, the kept `.env` and `authorities/` in place of 3 to 6, step 7 from the kept certificate files, and not step 8 | The walk, onto a fresh source folder with no volumes |
+| R4-7 | Long commands could not be copied from the PDF | Broken with `\`; every page with a command of chapter 2 looked at. Two commands under steps 10 and 11 were printed as text with backticks: `tools/build-pdf.mjs` now takes the indent of a two-digit item | The pages, before and after |
+| R4-8 | SELinux not named as unchecked | `accepted-limits.md` (Story 2.21, row 17), README, manual | Read |
+| R4-9 | `settings` did not show that `certificates-kept` survives | A marker file on the volume, looked for after each new image | Group `settings` fails with the volume made anonymous |
+
+**Found while walking.** A block of the manual pasted whole into a terminal lost its later lines: `docker compose run -T` read them as its own input, so only the records were copied. The two copy commands end with `< /dev/null`. Walked again with the block pasted: both archives and the files are there.
+
+**The unproven case of R4-4.** A folder copied after a change of name holds `COMPOSE_PROJECT_NAME`. `docker compose up -d` there replaces the first installation's two containers with the second's. The application refuses the records ("These records belong to …") and starts again and again; the web server of the second runs on the second's ports; the first installation is down. Its records stay: it was signed in to, with its project, after the line was removed and `up -d` was typed in the first folder. That `up -d` must come before the second is started, as the taken-over web server holds the second's ports. With `CERTIFICATES=automatic` the taken-over web server would also keep the second's certificate in the first's volume `certificates-kept` (not walked).
+
+Runs: `npm run typecheck`; `npm test` 2,426 pass, 5 skipped; the image check, groups `start` and `settings`, amd64, finished bundle, pass (179 s, 64 s). The PDF was built again, 85 pages.
+
+Not verified: a real `sudo` (its prompt may take lines pasted after it, as in steps 4 and 7), "an address of its own" for two installations, Let's Encrypt, arm64, CI, SELinux.
