@@ -82,7 +82,8 @@ const inspect = (name) => JSON.parse(docker(["inspect", name]).stdout)[0];
 const logs = (name) => docker(["logs", name], { mayFail: true }).output;
 
 /** Docker's words where a port it is to publish is held by something else at that moment. */
-const PORT_HELD = /failed to bind host port 0\.0\.0\.0:(\d+)\/tcp: address already in use/;
+// The first where a program holds it, the second where another container does.
+const PORT_HELD = /failed to bind host port 0\.0\.0\.0:(\d+)\/tcp: address already in use|Bind for 0\.0\.0\.0:(\d+) failed: port is already allocated/;
 
 /** The TCP sockets with `port` on this side, and Docker's containers. */
 function holders(port) {
@@ -105,7 +106,8 @@ async function startContainers(args) {
   for (const wait of [5, 10, 20, 25, 0]) {
     const done = docker(args, { mayFail: true });
     if (done.status === 0) return;
-    const port = PORT_HELD.exec(done.output)?.[1];
+    const held = PORT_HELD.exec(done.output);
+    const port = held?.[1] ?? held?.[2];
     if (!port || !wait) fail(`docker ${args.slice(0, 2).join(" ")} failed (${done.status}): ${hidden(done.output).slice(-2000)}`);
     console.log(`Port ${port} was held at the start; it is tried again in ${wait} s. What holds it now:\n${hidden(holders(port))}`);
     await sleep(wait * 1000);
@@ -463,7 +465,6 @@ async function main() {
   const webLog = () => logs(at.web);
 
   // The authority is not there at the first start.
-  const started = Date.now();
   await at.up();
   check(at.lookedUp() === "127.0.0.1,127.0.0.1,127.0.0.1,127.0.0.1,none", `Inside the web server the public authorities lead to ${at.lookedUp()}.`);
   const firstContainer = inspect(at.web).State.StartedAt;
@@ -477,8 +478,11 @@ async function main() {
   const challenge = await ask({ secure: false, path: "/.well-known/acme-challenge/nothing-asked" });
   check(challenge.status === 403, `The challenge's path with nothing asked answered ${challenge.status}.`);
   check((await ask({ secure: false, host: "elsewhere.example.test" })).status === 421, "Another name over plain HTTP was not refused.");
-  await until("the line that there is no certificate", () => webLog().includes(`No certificate for ${HOST} yet`), 60, webLog);
-  check(Date.now() - started >= 30_000, "The line about no certificate came at once.");
+  // With the time that Docker took it, by the clock that dates the container's start.
+  const stamped = () => docker(["logs", "--timestamps", at.web], { mayFail: true }).output.split("\n").find((line) => line.includes(`No certificate for ${HOST} yet`));
+  const noCertificate = await until("the line that there is no certificate", stamped, 60, webLog);
+  // The web server counts from its own start (web/run.mjs), not from `up`, which may also have waited for a held port.
+  check(Date.parse(noCertificate.split(" ")[0]) - Date.parse(firstContainer) >= 30_000, "The line about no certificate came at once.");
   check(/Check that the name's DNS entry points to this server, that ports 80 and 443 reach it/.test(webLog()), "The line does not say what to check.");
   check(/that a private authority's root certificate is in authorities\/acme-authority\.pem/.test(webLog()), "With ACME_DIRECTORY named, the line does not say where the authority's root belongs.");
   check(webLog().includes("could not get certificate from issuer"), "The authority's error is not in the output.");

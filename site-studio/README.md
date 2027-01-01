@@ -311,7 +311,7 @@ A floor's items take at most 10 MB, counted as their values are stored. A change
 - `height` is 0.1 to 50 metres. The name has at most 100 characters, without line breaks or other control characters, and may be empty.
 - An addition carries every value, a change only the changed ones. Values are saved as they are sent, or the request is refused with the wrong field named.
 - A floor holds at most 100 of them. The identifier of a deleted one is never used again.
-- The project's `items` hold them, and so do the reply's; the reply's `deleted` names what was deleted.
+- A reading of a floor holds them in `floor.items`, and the reply to a change in its `items`; the reply's `deleted` names what was deleted.
 
 **Devices.** The same request adds and changes them. A device cannot be deleted yet.
 
@@ -367,7 +367,7 @@ A floor's items take at most 10 MB, counted as their values are stored. A change
     { "action": "add", "item": "capacity", "id": "<the project>", "values": { "retentionDays": 45 } }
     { "action": "change", "item": "capacity", "id": "<the project>", "version": 1, "values": { "retentionDays": 90 } }
 
-- A project has one, whose `id` is the project's, and it is on no floor: the project's `items` give its `floorId` as null. A project has none until they are added, and the retention is then 30 days. Adding them where they are is refused with `item_changed`, and they are not deleted.
+- A project has one, whose `id` is the project's, and it is on no floor: a reading of the project holds it in `projectItems`, and the reply to a change in its `items`, each with `floorId` null. A project has none until they are added, and the retention is then 30 days. Adding them where they are is refused with `item_changed`, and they are not deleted.
 - `retentionDays` is a whole number from 1 to 3650.
 
 An agent's request does not name an account; a page's names the account it shows, in `accountId`.
@@ -405,6 +405,7 @@ A minute is always the last 60 seconds. A request over one of the limits by the 
 | `item_not_found` | 404 | The project has no such item. |
 | `item_exists` | 409 | The project already uses the identifier given to a new item, or a deleted item had it. |
 | `item_limit` | 409 | The project would hold more than 100 buildings or 250 floors, or a floor more than 100 walls and obstructions, 5,000 devices, 5,000 routes, 100 zones or 100 survey notes. `error.message` names the limit. |
+| `item_floor_full` | 409 | The change would make the items of a floor take more than 10 MB. |
 | `updating` | 503 | The installation is being updated. Wait as many seconds as the `Retry-After` header says, then send the same request again, with the same `operationId` if it has one. |
 
 ## The deployment key on Cloudflare

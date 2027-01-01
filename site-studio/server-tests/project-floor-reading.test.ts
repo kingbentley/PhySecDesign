@@ -341,12 +341,13 @@ describe("looking for a lost save, a floor at a time", () => {
   function twoFloors() {
     const ground = wallOn(FLOOR, WALL, 1, "Ground wall");
     const upper = wallOn(UPPER, OTHER, 1, "Upper wall");
-    const store = { floors: [FLOOR, UPPER], items: new Map<string, Stored>([[WALL, ground], [OTHER, upper]]), fails: new Set<string>() };
+    const store = { floors: [FLOOR, UPPER], items: new Map<string, Stored>([[WALL, ground], [OTHER, upper]]), fails: new Set<string>(), whileAnswering: (_floor: string) => {} };
     const asked: (string | null)[] = [];
     vi.stubGlobal("fetch", async (url: string) => {
       const floor = new URL(url, "https://site.invalid").searchParams.get("floor");
       asked.push(floor);
       const named = floor ?? store.floors[0]!;
+      store.whileAnswering(named);
       if (store.fails.has(named)) throw new TypeError("no answer");
       const body = {
         id: PROJECT, name: "Plant", role: "editor", scope: { id: uuid(), name: "Initial design", state: "in_progress" }, ...lists,
@@ -438,6 +439,32 @@ describe("looking for a lost save, a floor at a time", () => {
     expect(page.asked).toEqual([FLOOR, UPPER]);
     expect(page.states()).toEqual([]);
     expect(page.sent).toHaveLength(2);
+    page.queue.close();
+  });
+
+  it("a queue closed between two floors reads no further one; opened again, it looks at both", async () => {
+    const page = twoFloors();
+    await page.edit(WALL, 4);
+    await page.sent[0]!.answer(lost);
+    await page.edit(OTHER, 5);
+    page.make(0);
+    page.make(1);
+    await page.sent[1]!.answer(lost);
+    // As the page is left, or covered for another account, while the first floor is on its way.
+    page.store.whileAnswering = () => page.queue.close();
+    page.editing.may = false;
+    void page.queue.mayEditChanged();
+    await page.readings();
+    expect(page.asked).toEqual([FLOOR]);
+    expect(page.states().map(([id]) => id)).toEqual([WALL, OTHER]);
+    page.store.whileAnswering = () => {};
+    page.asked.length = 0;
+    page.queue.open();
+    await page.pass();
+    void page.queue.lookAgain();
+    await page.readings();
+    expect(page.asked).toEqual([FLOOR, UPPER]);
+    expect(page.states()).toEqual([]);
     page.queue.close();
   });
 

@@ -1,9 +1,9 @@
 ---
 title: "Every floor is read by itself"
 ticket: 1
-status: built
+status: done
 interactive: false
-review: "medium, inline only: no agent could be started; the separate bmad-code-review that the ticket asks for is still to be done"
+review: "medium by the builder; a separate bmad-code-review at high depth by a fresh agent, and CodeRabbit; findings fixed"
 baseline_revision: "b7bf0b269c28ab06b8adecb361351deda6bb7e75"
 ---
 
@@ -60,7 +60,7 @@ Rows of the ticket's Verification beyond these:
 
 `node server-tests/floor-reading-measure.mjs`, on the built Worker under `workerd`; nothing was run on Cloudflare. A floor of 9,965 items, 9,999,777 bytes: an Editor's reply is 11,321,524 bytes, begun after 301 to 376 ms and whole after 330 to 404 ms; a Viewer's 10,302,646 bytes, 435 to 542 and 450 to 556 ms. A save on that floor took 6 to 22 ms. Rows, a floor of 5,000 devices: a reading 15,011; a save that makes the floor's items longer 5,012; one that makes nothing longer 11.
 
-What it says of 128 MB: the process's peak rose by at most 82 MiB for one reading, and that figure holds the object, the Worker and what was not yet collected. With each heap held to 128 MiB, and once to 32 MiB, every step succeeded (with 8 MiB the process ended, so the setting acted). So one reading is well inside the limit, and 10 MB stays. Not known: what Cloudflare does with several such readings at once (four rose the process by up to 220 MiB without a heap limit). The table is in `cloudflare-limits.md`.
+What it says of 128 MB: the process's peak rose by at most 82 MiB for one reading, and that figure holds the object, the Worker and what was not yet collected. With each heap held to 128 MiB, and once to 32 MiB, every step succeeded (with 8 MiB the process ended, so the setting acted). What one isolate takes was not measured; as every step succeeded with the heaps held, 10 MB stays. Not known: what Cloudflare does with several such readings at once (four rose the process by up to 220 MiB without a heap limit). The table is in `cloudflare-limits.md`.
 
 The two full floors were also opened in Chromium, by a probe that is not kept: the workspace after 4.0 s, answering, with 24,826 shapes on the map.
 
@@ -82,15 +82,22 @@ The page could not open a floor of many route points: `analysisAreaBounds` of `M
 
 ## Review
 
-Requested: `medium`. Done: the two passes inline by the builder, as no agent could be started, and the questions of `REVIEW.md`. The ticket asks for a separate `bmad-code-review` by a fresh agent; its first question: is there any way in which the app takes an item that it was not told of for one that is not there?
+Requested: `medium`. Done by the builder: the two passes inline, as no agent could be started, and the questions of `REVIEW.md`. Fixed from that pass: the fault in `MapCanvas.jsx`. Left as limits: `accepted-limits.md`, story 2.6 rows 11 and 12. For later: `deferred-work.md`, "story 2.6, its first part".
 
-Fixed from the builder's own pass: the fault in `MapCanvas.jsx`. Left as limits: `accepted-limits.md`, story 2.6 rows 11 and 12. For later: `deferred-work.md`, "story 2.6, its first part".
+The separate `bmad-code-review` that the ticket asks for was done on 2027-01-01, at high depth, by a fresh agent. Its first question, whether there is any way in which the app takes an item that it was not told of for one that is not there: no way was found. No high or medium finding; two low, both fixed:
+
+- F1: the queue's look went on reading further floors after the queue was closed (the page left, or covered for another account). It now reads no further one.
+- F2: the README's table of refusals for programs lacked `item_floor_full`.
+
+CodeRabbit's round on the pull request: nine minor findings, one of them F1 again, all fixed. The other eight: an addition with a lost answer that was made and then deleted (the epic's table of deletion, part 3's Verification); who is told of a deletion (E06-REQ-41); the order of part 2's Verify steps; a port held by another container, and from when the 30 seconds count, in `selfhost-certificates.mjs`; what the memory measurement says (`cloudflare-limits.md` and above); the count of looks at two floors in the random runs; the README's `items` of a reading.
 
 ## Tests run
 
 - Type check: no error. Unit tests: 2,482 passed, 8 skipped, none failed (run before the last change of `MapCanvas.jsx`, and again after it).
 - Server, `project-* put-back call-retry account-store membership-store`: 40 files, 826 passed. The tests over every route (`route-classes gate-routes gate-input-and-via token-routes signin-declarations two-step-everyone token-gate token-secrets token-operations head-requests two-step-routes account-deactivation project-creation-setting`): 15 files, 331 passed, 6 skipped.
 - Browser, Chromium: `project-page project-data shared-project view-only project-walls` 47; `put-back project-changes` 51; `save-settles project-news connection` 48; `conflict others-while-editing project-news-told` 38; `project-news-changes projects` (and `admin-projects`, which the name takes with it) 92; `project-floors` 4; all passed. All but the last ran before the change of `MapCanvas.jsx`, which alters how four numbers are worked out and nothing else. WebKit is not installed here. The other browser files are left to CI.
+
+After the two reviews' fixes: type check, no error; unit tests, 2,482 passed, 8 skipped, none failed. Server: `project-floor-reading` and every file that uses the save queue, 23 files, 564 passed; after the later change of `news-runs.ts`, `project-floor-reading project-news-random project-conflict-random` again, 4 files, 20 passed (a half of the news runs looked at two floors 46 and 55 times; the minimum is 20). The new test of a closed queue fails without the fix. `selfhost-certificates.mjs` needs Docker and was not run: `node --check`, and its two patterns tried on both of Docker's lines. The web server counts the 30 seconds from its own start (`watchAutomatic` in `deploy/selfhost/web/run.mjs`), so the check now takes the time from the container's start to the line's own time stamp. No browser test was run again: of the app, only when the queue's look stops reading has changed.
 
 ## Not checked
 

@@ -86,7 +86,7 @@ A floor is "loaded" when the page has all that the project holds of it, and "not
 - **E06-REQ-38 — Never used again (parent R1):** The project's store shall keep the identifier of every deleted building and floor, and refuse to use it for a new item.
 - **E06-REQ-39 — Sent twice (parent R24):** WHEN the same deletion is sent again with its operation identifier, the project's store shall answer its first result.
 - **E06-REQ-40 — Too late for the floor (parent R24):** IF an item is added to a floor, or a floor to a building, that has been deleted, THEN the project's store shall refuse it, and the app shall keep it on the page as Unsaved with the reason that its floor or building was deleted.
-- **E06-REQ-41 — Who is told (parent R24):** The server shall tell who deleted a building or a floor to signed-in Editors alone, and shall send with a check no name of a deleted one.
+- **E06-REQ-41 — Who is told (parent R24):** The server shall tell who deleted a building or a floor to signed-in Editors, and to the signed-in person who deleted it, also as a Viewer, and to no one else, and shall send with a check no name of a deleted one.
 - **E06-REQ-42 — Goes from the page (parent R1):** WHEN news tells that a floor or a building was deleted, and the page neither shows it nor holds anything unsaved or begun on it, the app shall take it from the page.
 - **E06-REQ-43 — Stays while it is needed (parent R1):** WHILE a deleted floor is shown, or the page holds something unsaved or begun on it or in its building, the app shall keep the floor and its building on the page, mark them Deleted, and say who deleted them as far as it is told.
 - **E06-REQ-44 — Nothing dropped (parent R1):** The app shall drop no unsaved edit, no addition not yet sent, no open form, no drag and no drawing because its floor or building was deleted.
@@ -312,8 +312,8 @@ The order of the line: the floor chosen last; then a check that is due; then the
 | Shown, something typed, dragged or drawn | stays, and the work goes on; ended as an edit it is Unsaved | as the next row |
 | Shown or not, with unsaved edits, additions not sent, or a name not saved | stays; each stays in the list, with its reason | gone once each was let go, removed or added again, and another floor is shown |
 | Its name's form is open with a text typed | stays until the form is closed | as the other rows |
-| An addition on it is on its way | the answer decides: it was made before the deletion, and then the floor was not empty and is not deleted; or it is refused as the floor is gone | Unsaved with that reason |
-| An addition on it had no answer | sent again, as every one; refused | Unsaved with that reason |
+| An addition on it is on its way | the answer decides: it was made before the deletion, and then either the floor was not empty and is not deleted, or the item was deleted since, with the floor or before it, and is told as deleted; or it is refused as the floor is gone | refused: Unsaved with that reason; told as deleted: it goes as any item that someone else deleted |
+| An addition on it had no answer | sent again, as every one; refused, or answered with the first success (AD-5) | refused: Unsaved with that reason; answered with the first success: it was saved and has been deleted since, and goes as any item that someone else deleted |
 | A new floor in a deleted building, not saved | the building stays with it | both gone once it is removed |
 | The same news again, or the answer after the news | nothing | as it was |
 | News of an item on it after its deletion | does not happen: the store refuses additions; what was deleted with it is told as deleted | as it was |

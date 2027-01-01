@@ -196,7 +196,7 @@ const WITHHELD = { accountId: null, name: 'someone else', tokenName: null };
  * has them and `onNumbered` the labels the store named, as `createSaveQueue` has it; so are `onFailed`, `isInUse` and
  * `later`, its clock.
  */
-export function createItemQueue({ contents, accountId, onSignedOut, onRole, onStates, onWaiting, onPutBack, onTakeIn, onFailed, drawNow, onNumbered, isInUse, mayEdit, roleMark = () => 0, later = (run, ms) => setTimeout(run, ms), ask = sendChange, look = (floors) => readFloors((floor) => readProjectFor(contents.id, accountId, { floor }), { floors }), lookAtClock = () => readProject(contents.id), session = () => joinSessionRead(), clock = serverClock(contents.serverTime), onNoAnswer = noteNoAnswer, onSetupOwed = () => noteTwoStepSetupRequired({ error: { code: 'two_step_setup_required' } }) }) {
+export function createItemQueue({ contents, accountId, onSignedOut, onRole, onStates, onWaiting, onPutBack, onTakeIn, onFailed, drawNow, onNumbered, isInUse, mayEdit, roleMark = () => 0, later = (run, ms) => setTimeout(run, ms), ask = sendChange, look = (floors, isWanted) => readFloors((floor) => readProjectFor(contents.id, accountId, { floor }), { floors, isWanted }), lookAtClock = () => readProject(contents.id), session = () => joinSessionRead(), clock = serverClock(contents.serverTime), onNoAnswer = noteNoAnswer, onSetupOwed = () => noteTwoStepSetupRequired({ error: { code: 'two_step_setup_required' } }) }) {
   async function serverTime() {
     if (clock.now() === null) {
       // The time is the server's, whoever is signed in.
@@ -225,7 +225,8 @@ export function createItemQueue({ contents, accountId, onSignedOut, onRole, onSt
   /** Reads the floors `floors` for the queue (`look` of `createSaveQueue`), and tells the page the person's role in it. */
   async function lookFor(floors) {
     const sentAt = roleMark();
-    const read = await look(floors);
+    // A queue closed meanwhile reads no further floor: the page is left, or the session may be another account's.
+    const read = await look(floors, () => isOpen);
     // The page has heard the role since this was sent: what the reading says of it is not taken.
     const isOvertaken = roleMark() !== sentAt;
     if (read.kind === 'found') {

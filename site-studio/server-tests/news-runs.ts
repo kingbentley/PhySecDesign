@@ -257,12 +257,14 @@ async function run(seed: number, room: ProjectRoom, projectId: string, chooses =
       isInUse: (ref: Ref) => ref.item !== "building" && ref.item !== "floor" && inUse.has(itemKey(ref as never)),
       later: (waited: () => void) => void putOff.push(waited),
       // As the page does (projectChanges.js), a floor in each reading, so that the store may change between two of them.
-      look: (floors: string[]) => {
-        if (floors.length > 1) count("look at two floors");
-        return readFloors((floor?: string) => new Promise((resolve) => {
+      look: async (floors: string[]) => {
+        const read = await readFloors((floor?: string) => new Promise((resolve) => {
           readings.push({ floor, resolve });
           if (chance(0.5)) asked.set(resolve, structuredClone(readRoom(floor)));
         }), { floors });
+        // Counted once every floor of it has answered: one that was given up halfway joined nothing.
+        if (floors.length > 1 && read.kind === "found") count("look at two floors");
+        return read;
       },
       // Now and then the page has lost the server's time, and reads it before it makes a request.
       clock: { now: () => (chance(0.08) ? null : Date.parse(SERVER_TIME)), guess: () => Date.parse(SERVER_TIME), set: () => {} },
