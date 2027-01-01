@@ -85,7 +85,7 @@ E21-REQ-58. Walked by the orchestrator on 2027-01-01, on commit 4964036, on Linu
 | Chapter 3 | Yes | `http://` leads to the set-up page over HTTPS, trusted. An empty code and a wrong one: the manual's words. After a restart the earlier code is refused and the newest makes the administrator. Sign-in, a project, the public address recorded as `https://` |
 | Restart | Yes | No code printed; still signed in; the project is there |
 | Plain HTTP, another name | - | A page: 308. A server address: 403, `https_required`. Another host name: 421. HSTS is sent. The application publishes no port |
-| A second installation on ports 8080 and 8443 | Yes | A code of its own. The first's account is refused, its session cookie answers 401, its project is not listed |
+| A second installation on ports 8080 and 8443 | No, see the correction below | A code of its own. The first's account is refused, its session cookie answers 401, its project is not listed |
 | Renew your own certificate | Yes | Taken within two minutes, no restart, the line in the log |
 | Copy your data | Yes | The copy passes its check |
 | Change the host name | Yes | With `COMPOSE_PROJECT_NAME` left out: refused, no code. With it: every record at the new address |
@@ -183,3 +183,9 @@ On 4964036: nine findings in its comments and one in the review's own text. The 
 **The second installation, walked** with the manual's commands, on Linux x64 with certificate files made for the walk and a ready-made application (an editor's changes made by `sed`): by other ports, and by an address of its own (127.0.0.1 and 127.0.0.2). Each way both installations say `(healthy)` twice and answer at their own names.
 
 Runs after these: `npm run typecheck`; `npm test` 2,442 pass, 8 skipped; the selfhost unit files as user 65532, 192 pass, none skipped; the image check, groups `https` and `settings`, amd64, a relative `SELFHOST_BUNDLE`, pass (343 s); the certificates check, pass (339 s). The PDF was built again, 86 pages.
+
+## The second review of the whole story and CodeRabbit, sixth round
+
+The last round on story 2.21: the second review of the whole story (Y1 to Y4) and CodeRabbit's sixth round. Taken (Claude, accepted on the product owner's instruction): a kept certificate's `.json` is judged as Go decodes it (`sans` in any letter case, `null` alone or as a name); the line about other records, and the manual, give the order of `docker compose up -d` for names that differ only in dots; the licences test counts every Caddy stage; the deferred entry on changes answered as refused names them all; the walk's row and the retrospective are corrected.
+
+Runs: `npm run typecheck`; `npm test` 2,442 pass, 8 skipped. The two changed tests fail without their change. The PDF was built again, 86 pages. The image checks were not run: only one judgement with unit tests, the words of a line and the manual, a test and records changed, and nothing of how the images are built or started.

@@ -55,7 +55,7 @@ Each part had two passes by its builder, then a fresh agent. Parts 1 and 3 had a
 - **From the first commit to the last, 8 hours 32 minutes; the last 1 hour 57 of them reviews, fixes and the walk,** after part 4 was built (`bc4f63a` to `49ca57e`): five commits of fixes, two of them with findings of CodeRabbit.
 - **Automatic certificates took three rounds** (`5ffe681`, `83c5f77`, `4964036`). What the library does on failure was learned from its source only at the first review.
 - **Long checks:** the image check 501 s, the certificates check 329 s, emulated arm64 292 s and more, run again for most rounds.
-- **CodeRabbit during the build.** Rounds were asked for by someone on GitHub while parts were being built. The records number them up to five; GitHub holds four reviews with findings (on `b290f46`, `fedd9ac`, `00facb7` and `4964036`), and no record says what the third was. They brought real faults, the last round most of all.
+- **CodeRabbit during the build.** Rounds were asked for by someone on GitHub while parts were being built. The records number them up to five; GitHub holds four reviews with findings (on `b290f46`, `fedd9ac`, `00facb7` and `4964036`), and the third, on `a7c1603`, found nothing. They brought real faults, the last round most of all.
 
 ## Lessons
 
@@ -99,7 +99,7 @@ Made against the result files and the review of the whole story; not by a separa
 **Left open:**
 
 - Certificates by themselves with a public authority are unproven, and pull request 63 waits for that test. `deferred-work.md`, "story 2.21, part 3", has what it needs and its owner.
-- The last fixes, `8d24a2b` and `a2a857f`, were read by no fresh agent: the review of the whole story and CodeRabbit both stopped at `4964036`. They touch the line about `installation.json`, which kept certificates are set aside, and what two pages say of a change whose outcome is not known.
+- The last fixes, `8d24a2b` and `a2a857f`, were read by no fresh agent: the review of the whole story and CodeRabbit both stopped at `4964036`. They touch the line about `installation.json`, which kept certificates are set aside, and what two pages say of a change whose outcome is not known. The second review of the whole story, after this file, read `418dca7`, which holds them.
 - The rest is in `deferred-work.md` and `accepted-limits.md`, with an owner where a later story takes it up.
 
 ## Verdict

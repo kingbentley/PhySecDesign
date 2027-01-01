@@ -2608,6 +2608,6 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
 ## Deferred from: story 2.21, review of the whole story (2027-01-01)
 
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-run-site-survey-design-on-your/tickets/story-an-operator-s-settings-outlive-a-new-image-and-the-manual-le-result.md`
-  summary: Two places still answer a change whose outcome is not known as a refusal. The Users page and a project's members say "Not saved" for a success whose reply is not the declared one. My account's name change shows `internal_error`'s own text, which says to try again.
+  summary: Some places still answer a change whose outcome is not known as a refusal. The Users page and a project's members say "Not saved" for a success whose reply is not the declared one. My account's name change shows `internal_error`'s own text, which says to try again; so do set-up, password change, "Sign out everywhere else", and two-step start, confirm and turn off, which answer `internal_error` as a refusal.
   owner: Epic 12 (fixes), beside the entry on My account's name change; the rule is D-6, 8 of story 2.21 (Claude, accepted on the product owner's instruction).
   Status: open, deferred (2027-01-01; Claude, accepted on the product owner's instruction).

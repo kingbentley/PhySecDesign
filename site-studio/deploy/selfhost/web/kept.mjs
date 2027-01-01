@@ -32,10 +32,11 @@ export function authorityFolder(directory) {
 export const keptNames = (directory, host) => ENDINGS.map((ending) => path.posix.join("certificates", authorityFolder(directory), safe(host), `${safe(host)}.${ending}`));
 
 /**
- * Whether the library can decode `about`, the certificate's .json: an object whose `sans`, where it is there, is
- * null or a list of names (certmagic's `CertificateResource`). It takes any other field as it is.
+ * Whether the library can decode `about`, the certificate's .json, as Go's encoding/json does with `SANS []string`
+ * (certmagic's `CertificateResource`): null, or an object whose `sans`, in any letter case, is null or a list of
+ * strings and nulls. It takes any other field as it is.
  */
-const decodes = (about) => typeof about === "object" && about !== null && !Array.isArray(about) && (about.sans === undefined || about.sans === null || (Array.isArray(about.sans) && about.sans.every((name) => typeof name === "string")));
+const decodes = (about) => about === null || (typeof about === "object" && !Array.isArray(about) && Object.entries(about).every(([field, sans]) => !/^sans$/iu.test(field) || sans === null || (Array.isArray(sans) && sans.every((name) => name === null || typeof name === "string"))));
 
 /** Whether the three belong together and serve `host`: `{ notBefore, notAfter }` or null. */
 function loaded([certificate, key, meta], host) {

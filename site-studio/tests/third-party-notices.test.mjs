@@ -31,7 +31,8 @@ test("the images' table names the pinned versions, and the licence texts are of 
   const dockerfile = read("../deploy/selfhost/Dockerfile");
   // From the FROM lines, which say what is built: one version of each, whatever a comment says.
   const pinned = (image) => [...dockerfile.matchAll(new RegExp(`^FROM ${image}:(\\d+\\.\\d+\\.\\d+)\\S*`, "gm"))].map((found) => found[1]);
-  assert.equal(pinned("caddy").length, 1);
+  assert.equal(pinned("caddy").length, dockerfile.match(/^FROM caddy:/gm).length);
+  assert.equal(new Set(pinned("caddy")).size, 1, `the Caddy stages differ: ${pinned("caddy")}`);
   assert.equal(pinned("node").length, dockerfile.match(/^FROM node:/gm).length);
   assert.equal(new Set(pinned("node")).size, 1, `the Node stages differ: ${pinned("node")}`);
   const [caddy] = pinned("caddy");

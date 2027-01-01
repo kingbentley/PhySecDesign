@@ -1197,8 +1197,8 @@ describe("the certificate that the volume holds", { skip: noOpenssl }, () => {
 
   test("metadata that the library cannot decode makes it damaged, so that it is set aside; other fields are taken", (t) => {
     const withMeta = (text) => readKept(volume(t, good, (name) => writeFileSync(name(META), text)), DIRECTORY, NAME, Date.now()).state;
-    for (const meta of ["[]", '[{"sans":["a"]}]', '{"sans":"a"}', '{"sans":{}}', '{"sans":[1]}', '{"sans":["a",null]}']) assert.equal(withMeta(meta), "damaged", meta);
-    for (const meta of ["{}", '{"sans":null}', '{"sans":[]}', '{"sans":["a.example"],"issuer_data":[1],"added_later":{"a":1}}']) assert.equal(withMeta(meta), "good", meta);
+    for (const meta of ["[]", '[{"sans":["a"]}]', '{"sans":"a"}', '{"sans":{}}', '{"sans":[1]}', '"a"', '{"SANS":"a"}', '{"Sans":[1]}', '{"ſans":"a"}', '{"sans":[],"SANS":{}}']) assert.equal(withMeta(meta), "damaged", meta);
+    for (const meta of ["{}", '{"sans":null}', '{"sans":[]}', "null", '{"sans":[null]}', '{"sans":["a",null]}', '{"SANS":["a"]}', '{"sans":["a.example"],"issuer_data":[1],"added_later":{"a":1}}']) assert.equal(withMeta(meta), "good", meta);
   });
 
   test("one that cannot be read is named, with why", { skip: (process.platform === "win32" || process.getuid() === 0) && "needs a user that a file can be closed to" }, (t) => {
