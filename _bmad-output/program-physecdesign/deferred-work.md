@@ -2111,9 +2111,10 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-keep-unsaved-edits-through/epic-keep-unsaved-edits-through.md`
   summary: An edit that someone else's change holds back is only copied until the Conflict state exists, in the list of unsaved edits (E01-REQ-57) and in the offer of kept edits (E03-REQ-33). Both are to become conflicts. A kept edit has the version it was made on and the values not saved, not the values from before; if the comparison needs more, the kept form gets a new number, and what an earlier build kept is still read or its loss is told.
   owner: version 6 story 2.5.
-  Status: open, deferred (2026-12-27; Claude, on the product owner's instruction).
+  Status: done (2027-01-01; Claude, accepted on the product owner's instruction).
   update (2026-12-31, story 2.5 refined): taken: edits on the page by story 2.5, stories 2 and 3 (E05-REQ-08 to 35), kept edits by its story 4 (E05-REQ-36 to 40). The kept form keeps its number: the names in `values` say what the person changed, and where what it was is not known, nothing is chosen beforehand. A kept edit of an item deleted since stays in the offer.
   update (2026-12-31, story 2.5, story 2, built; SCRUM-448): an edit on the page reads Conflict and its two sides are compared. Choosing is story 3's, kept edits story 4's.
+  update (2027-01-01, story 2.5, story 4, built; SCRUM-450): done (SCRUM-450, E05-REQ-36 to 40): a kept edit whose item was changed since is put back as a conflict. The kept form keeps its number.
 
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-keep-unsaved-edits-through/epic-keep-unsaved-edits-through.md`
   summary: Kept edits name floors. Once floors are loaded one at a time and can be deleted, the offer has to be worked out for a floor that is not loaded, and an edit on a deleted floor stays in it to be copied.
@@ -2372,14 +2373,16 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-keep-unsaved-edits-through/tickets/story-kept-edits-are-put-back-and-saved.md`
   summary: A kept edit has `base` only beside a sending without an answer. Comparing two values needs it always.
   owner: version 6 story 2.5.
-  Status: open, deferred (2026-12-29; Claude, accepted on the product owner's instruction).
+  Status: done (2027-01-01; Claude, accepted on the product owner's instruction).
   update (2026-12-31, story 2.5 refined): settled by ruling (the epic's Notes, "Slicing"), and taken by story 2.5, story 4 (E05-REQ-37, 38): the comparison does without `base`, and values that belong together are kept whole.
+  update (2027-01-01, story 2.5, story 4, built; SCRUM-450): done (SCRUM-450, E05-REQ-37): where a value that the person changed is not known, nothing is chosen beforehand; every other value counts as made from the saved one.
 
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-keep-unsaved-edits-through/tickets/story-kept-edits-are-put-back-and-saved.md`
   summary: A kept entry has version 1 of its format, and what cannot be parsed is purged, also by an older tab still open. Decide this before changing the format.
   owner: version 6 story 2.5.
-  Status: open, deferred (2026-12-29; Claude, accepted on the product owner's instruction).
+  Status: done (2027-01-01; Claude, accepted on the product owner's instruction).
   update (2026-12-31, story 2.5 refined): settled by ruling: the form is not changed, so that a tab of an earlier build removes nothing. Shown by story 2.5, story 4 (E05-REQ-39).
+  update (2027-01-01, story 2.5, story 4, built; SCRUM-450): done (SCRUM-450, E05-REQ-39): the form is unchanged. A test reads what this build writes with the check of the build before.
 
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-keep-unsaved-edits-through/tickets/story-kept-edits-are-put-back-and-saved.md`
   summary: Reasons are recognised by comparing sentences (`whyKept`), and `keptText.js` filters them with an expression over English. Use codes.
@@ -2581,4 +2584,5 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-resolve-a-conflict-without/tickets/story-i-choose-what-to-keep-and-nothing-is-written-over-unseen-result.md`
   summary: A switch's copper ports and PoE ports are now one value of `together` (`itemKinds.js`), as the page cannot read a switch with more PoE ports than copper ports. E05-REQ-38 keeps all of such a value where a part of it was changed: a kept edit of one port count holds the other too, and putting it back must not make such a switch either. The epic's list under E05-REQ-15 does not name the ports.
   owner: version 6 story 2.5 (story 4).
-  Status: open, deferred (2027-01-01; Claude, accepted on the product owner's instruction).
+  Status: done (2027-01-01; Claude, accepted on the product owner's instruction).
+  update (2027-01-01, story 2.5, story 4, built; SCRUM-450): done (SCRUM-450, E05-REQ-38): both ports are kept where one was changed. Of an earlier entry with one of them, the other is the saved one; where the two do not fit, the edit stays in the offer ("its values do not fit what is saved now").
