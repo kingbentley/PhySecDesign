@@ -3,7 +3,7 @@ title: "An operator's settings outlive a new image, and the manual leads to a wo
 ticket: 4
 status: built
 interactive: false
-review: "medium by the builder; a separate review by a fresh agent, its nine rulings built; the review of that fix round and the orchestrator's walk (E21-REQ-58) are open"
+review: "medium by the builder; a separate review by a fresh agent, its nine rulings built; the orchestrator's walk; that fix round is read in the review of the whole story"
 baseline_revision: "00facb70ff10d6311e8653a44e8ed83bc7897966"
 ---
 
@@ -40,9 +40,9 @@ The web server's image held no list of certificate authorities in its file syste
 | E21-REQ-53, INV-3 | as delivered | S: `installation.json` and the certificate's serial unchanged, no code; automatic certificates over `down`, `up` and a new image: `npm run smoke:selfhost-certificates` | Pass |
 | E21-REQ-54 | `README.md`, "Your own server with Docker" | Read against `lines.mjs`, `web/lines.mjs`, `settings.mjs`, the Compose files | Pass (read, not a test) |
 | E21-REQ-55 | `README.md`, manual 2 | Read | Pass |
-| E21-REQ-56 | manual 2, 3, `COVERAGE.md`, `images/setup.png`, the PDF | The builder followed the steps on a fresh copy (what was not walked: `COVERAGE.md`); PDF built, 83 pages | Pass, but for E21-REQ-58 |
+| E21-REQ-56 | manual 2, 3, `COVERAGE.md`, `images/setup.png`, the PDF | The builder followed the steps on a fresh copy (what was not walked: `COVERAGE.md`); PDF built, 83 pages | Pass |
 | E21-REQ-57 | `Dockerfile`, `licenses/` | N; H: every module `caddy build-info` names has its text, Node's and each Debian package's are there | Pass; see Limits |
-| E21-REQ-58 | - | The orchestrator | OPEN |
+| E21-REQ-58 | - | The orchestrator's walk, below | Pass |
 | INV-2 | `prepare.mjs` | M, S: each refusal before the records | Pass |
 | INV-6 | `Dockerfile` | The bundle is `npm run build`'s; no server code changed | Pass |
 
@@ -76,11 +76,23 @@ Claude, accepted on the product owner's instruction. No decision of `decisions.m
 
 ## The orchestrator's walk
 
-E21-REQ-58. To be filled in: follow `docs/user-manual/02-install.md`, "Your own server", and `03-first-set-up.md` word for word on the running images, from an empty volume, with a private authority; then a wrong and an old code, a second installation beside it, a restart, a renewed certificate file, `down` and `up`, and the change of the host name.
+E21-REQ-58. Walked by the orchestrator on 2027-01-01, on commit 4964036, on Linux x64 with Docker 29.10.2, ports 80 and 443, Chromium, and certificates of an authority made for the walk and trusted by the browser. The commands are those of `02-install.md`, run by a script that holds every code, key and password in memory; 72 checks, all passed. A first walk on 2840d73 had marked two lines failed, both for a wrong text in the walk's own script; they were corrected and the whole walk was run again.
 
-| Step | As written? | What was corrected |
+| Step | As written? | What was seen |
 | --- | --- | --- |
-| | | |
+| Start without a host name | Yes | The Compose file's own sentence |
+| Install, steps 1 to 10, own certificate files | Yes | Healthy twice, one code printed, the address to open named, no deployment key in the log |
+| Chapter 3 | Yes | `http://` leads to the set-up page over HTTPS, trusted. An empty code and a wrong one: the manual's words. After a restart the earlier code is refused and the newest makes the administrator. Sign-in, a project, the public address recorded as `https://` |
+| Restart | Yes | No code printed; still signed in; the project is there |
+| Plain HTTP, another name | - | A page: 308. A server address: 403, `https_required`. Another host name: 421. HSTS is sent. The application publishes no port |
+| A second installation on ports 8080 and 8443 | Yes | A code of its own. The first's account is refused, its session cookie answers 401, its project is not listed |
+| Renew your own certificate | Yes | Taken within two minutes, no restart, the line in the log |
+| Copy your data | Yes | The copy passes its check |
+| Change the host name | Yes | With `COMPOSE_PROJECT_NAME` left out: refused, no code. With it: every record at the new address |
+| Remove an installation | Yes | Its volumes are gone, the other goes on |
+| All logs at the end | - | No password, key, session value or private key |
+
+Not walked by the orchestrator: automatic certificates (shown by `smoke:selfhost-certificates`), bringing a copy back (walked by the builder and the reviewer), the public address in Settings after a change of name, a newer version, the private mail server, `nano`, and a person other than root. The images were built from a ready-made application, as npm cannot be reached inside Docker here.
 
 ## Not verified
 
