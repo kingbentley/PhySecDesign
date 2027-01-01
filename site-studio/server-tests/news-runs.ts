@@ -881,6 +881,12 @@ async function run(seed: number, room: ProjectRoom, projectId: string, chooses =
       else await agent([{ action: "change", item: one.item, id: one.id, version: one.version, values: pick(CHANGES[one.item]!)(pick) }]);
       count("changed under a choice");
       log.push(`agent acts on ${one.item} ${one.id.slice(0, 4)}, just chosen or being compared`);
+      // Heard of behind the open comparison, and not drawn in it: the next press is on what was shown before (E05-REQ-26).
+      for (const page of pages) if (page.comparing().includes(itemKey(one as never)) && chance(0.7)) {
+        page.send(true);
+        await page.answer(true);
+        if (chance(0.7)) { page.take(); page.choose(); }
+      }
     } else if (fresh.length) {
       const one = pick(fresh);
       if (DELETABLE.includes(one.item) && chance(0.6)) await agent([{ action: "delete", item: one.item, id: one.id, version: one.version }]);
@@ -995,7 +1001,7 @@ function expectChoices() {
   at(20, "press refused inUse", "press refused viewer");
   // A press on what was drawn before, and one of a deleted item's own values, are rarer.
   at(5, "press deleted here: own values");
-  at(1, "press refused changed");
+  at(100, "press refused changed");
   at(1, "press refused over");
   for (const kind of SAVED) at(20, `chosen ${kind}`, `saved by choice ${kind}`);
   at(5, "chosen building", "chosen floor", "saved by choice building", "saved by choice floor");

@@ -100,6 +100,13 @@ A fresh agent reviewed 8249bfc. Each finding was checked against the code and fi
 
 The reviewer's own probe: 5000 seeds, every accepted write judged value by value, 52 flagged, none a real overwriting (49 additions equal to one that the person had sent, 2 the same with a change, 1 false alarm).
 
+### Second look at e06b970
+
+The fixes hold, and no new way to lose or overwrite a value was found. 2500 further seeds of the choice runs: 21 writes flagged, all first settings equal to an addition that the person had sent, none a real overwriting. 32,000 mixes of chosen values over every kind sent just the chosen ones. Two items:
+
+- The floor of "press refused changed" in `server-tests/news-runs.ts` had been lowered from 5 to 1. The runs now have the page hear of the agent's change of a compared item at once, and often press without drawing again; the floor is 100.
+- A "Changed on both sides." over a colleague's change alone, after a lost addition, a refused change set back: accepted, row 8 of story 2.5 in `accepted-limits.md` (Claude, accepted on the product owner's instruction, 2027-01-01).
+
 ## Tests after the review fixes
 
 - Type check clean; `npm test` 2273 passed.

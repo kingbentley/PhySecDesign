@@ -686,7 +686,7 @@ Entered on 2026-12-31 with the refinement, before the build; the fifth with the 
 
 ## Story 2.5: Resolve a conflict without losing either edit
 
-Entered on 2026-12-31 with the refinement, before the build; row 7 with the first story (SCRUM-447).
+Entered on 2026-12-31 with the refinement, before the build; row 7 with the first story (SCRUM-447), and row 8 after a second look at the third (SCRUM-449).
 
 | # | Limit | What and why | Ref | Source | Ruled | Owner | DW | Conf. |
 |---|---|---|---|---|---|---|---|---|
@@ -697,6 +697,7 @@ Entered on 2026-12-31 with the refinement, before the build; row 7 with the firs
 | 5 | Own and saved values chosen together may not fit each other | A target height above the mounting height, for example. The server refuses the change, and the values stay on the page as Unsaved with the reason, to be corrected. | E05-REQ-29 | `tickets/initiative-shared-project/tickets/epic-resolve-a-conflict-without/epic-resolve-a-conflict-without.md` | Claude, accepted on the product owner's instruction, 2026-12-31 | None | Not tracked | high |
 | 6 | A person who may only view the project cannot end a conflict | They can compare and copy. A reload shows what is saved. | E05-REQ-33 | `tickets/initiative-shared-project/tickets/epic-resolve-a-conflict-without/epic-resolve-a-conflict-without.md` | Claude, accepted on the product owner's instruction, 2026-12-31 | None | Not tracked | high |
 | 7 | A page that fails while it draws itself still goes blank | E05-REQ-06 covers a failure as the page is given what to show, the working out of a check's and a reading's values with it. A component that fails to draw those values, or a fault in working out a label or a deletion that is put back, takes the page away: it sends nothing more, and lists nothing. No valid data is known that does it. | E05-REQ-06 | `tickets/initiative-shared-project/tickets/epic-resolve-a-conflict-without/tickets/story-what-the-page-knows-of-the-saved-version-has-one-place-result.md` | Claude, accepted on the product owner's instruction, 2026-12-31 | None | Not tracked | high |
+| 8 | The comparison can say "Changed on both sides." where only a colleague's change stands | An item whose own addition got no answer and was never saved, a later sending of it having been saved: the person sets a value that is refused as changed and sets it back, and a colleague then changes that value. Both values are in view and nothing is chosen beforehand, so nothing is written over unseen. `tried` of `saveQueue.js` also holds the names of refused changes; where this is ever met, the names that `decide` marks get a field of their own. | E05-REQ-14 | `tickets/initiative-shared-project/tickets/epic-resolve-a-conflict-without/tickets/story-i-choose-what-to-keep-and-nothing-is-written-over-unseen-result.md` | Claude, accepted on the product owner's instruction, 2027-01-01 | None | Not tracked | high |
 
 ## Story 12.2: Common passwords are refused
 
