@@ -711,3 +711,60 @@ test("A note's form with a change holds the press back until it is ended; the ch
   await expect.poll(() => stored(colleague, project.id)).toMatchObject({ retentionDays: 45 });
   await colleague.dispose();
 });
+
+test("Added again while a survey note's form has unsaved text: the item is added, and the form, its text and the selection stay (E05-REQ-30, INV-2)", async ({ page, playwright }, testInfo) => {
+  const { other: colleague, ids, changes } = await opened(page, playwright, testInfo, "noteform", "conflict");
+  await colleague.send({ action: "add", item: "note", id: crypto.randomUUID(), floorId: ids.floor, values: { title: "Ladder", notes: "", measurements: [], anchor: { kind: "point", ...POINT(2) } } });
+  await page.reload();
+  await expect(sidebar(page).locator(".survey-note-list button")).toContainText(["Ladder"], SOON);
+  const held = await changesOf(page);
+  const resume = await withoutChecks(page);
+  await chooseWall(page, "North");
+  const release = await heldBack(held, () => setHeight(page, "4"));
+  await colleague.remove("obstruction", ids.north);
+  await release();
+  await resume();
+  await expect(status(page)).toHaveText("Conflict 1", SOON);
+  await press(sidebar(page).locator(".survey-note-list button", { hasText: "Ladder" }));
+  await openProperties(page);
+  await fillHidden(field(inspector(page), "Installation notes"), "Half a sentence");
+  await openList(page);
+  await press(rows(page).getByRole("button", { name: "Compare" }));
+  await press2(page, "Add it again as a new item");
+  await expect(toast(page)).toContainText("North was added again.");
+  await expect(walls(page)).toHaveText(["South", "North"]);
+  await expect(field(inspector(page), "Installation notes")).toHaveValue("Half a sentence");
+  await expect(field(inspector(page), "Survey title")).toHaveValue("Ladder");
+  await colleague.dispose();
+});
+
+test("A page that fails as it shows a choice says that it cannot go on, and nothing of what became of the item (E05-REQ-06, 35; INV-5)", async ({ page, playwright }, testInfo) => {
+  const { other: colleague, ids, changes } = await opened(page, playwright, testInfo, "failschoice", "conflict");
+  const resume = await withoutChecks(page);
+  await chooseWall(page, "North");
+  const release = await heldBack(changes, () => setHeight(page, "4"));
+  await colleague.change("obstruction", ids.north, { height: 7 });
+  await release();
+  await resume();
+  await expect(status(page)).toHaveText("Conflict 1", SOON);
+  await press(inspector(page).getByRole("button", { name: "Compare", exact: true }));
+  await radio(page, "The height", "Yours").check();
+  const sent = await sentBy(page, changes);
+  // A made-up fault, once: the page's count of what it has heard of the wall, as it is about to show the choice.
+  await page.evaluate((key) => {
+    const real = Map.prototype.set;
+    Map.prototype.set = function set(at, value) {
+      if (at !== key || typeof value !== "number") return real.call(this, at, value);
+      Map.prototype.set = real;
+      throw new Error("made up: the choice cannot be shown");
+    };
+  }, `obstruction ${ids.north}`);
+  await press2(page, "Use these choices");
+  await expect(panel(page)).toHaveCount(0);
+  // Read once, and now: a short message goes by itself after a few seconds, which a waiting check would sit out.
+  expect((await toast(page).allTextContents()).join(" ")).not.toMatch(/being saved|shown as saved/);
+  await expect(page.locator(".connection-banner")).toHaveText("This page cannot go on: a change could not be shown. Copy what is not saved, then reload the page.");
+  await expect(status(page)).toHaveText("Unsaved 1");
+  expect(await sentBy(page, changes)).toBe(sent);
+  await colleague.dispose();
+});

@@ -53,7 +53,7 @@ const MAY_BE = ['changedSince', 'deletedSince', 'used'];
 function Side({ name, lines, className, choice }) {
   const id = useId();
   const values = `${id}-values`;
-  return <div className={`compare-side ${className}`} role="group" aria-labelledby={id}>
+  return <div className={`compare-side ${className}${choice?.isChosen ? ' compare-chosen' : ''}`} role="group" aria-labelledby={id}>
     <p id={id} className="compare-side-name">{choice ? <label className="compare-choice">
       <input type="radio" className="ui-choice ui-focus-ring" name={choice.name} checked={choice.isChosen} onChange={choice.choose} aria-describedby={values}/>{name}
     </label> : name}</p>
@@ -94,10 +94,10 @@ function Row({ row, level: Heading, chosen, onChoose }) {
  * saveQueue.js answers of it now. `me` is the page's account, `timeText(at)` a time in words, `device(id)` and `place(id)`
  * a device's label and position. `mayChoose` is whether the person may edit. `onPress(shown, use)` acts on a press, `shown`
  * being the `data` that the panel was drawn with and `use` what `choose` of saveQueue.js takes, but `addAgain: true` for its
- * new identifier; it answers why nothing was done, or nothing. `inUseLine` says what to finish first. `onClose()` closes
- * the panel.
+ * new identifier; it answers why nothing was done, or nothing. `inUseLine` says what to finish first, and `isInUse()`
+ * whether there still is such a thing. `onClose()` closes the panel.
  */
-export default function ComparePanel({ item, about, data, me, timeText, device, place, mayChoose, inUseLine = TEXT.inUse, onPress, onClose }) {
+export default function ComparePanel({ item, about, data, me, timeText, device, place, mayChoose, inUseLine = TEXT.inUse, isInUse, onPress, onClose }) {
   const id = useId();
   const heading = useRef(null);
   useLayoutEffect(() => { heading.current.focus(); }, []);
@@ -120,6 +120,8 @@ export default function ComparePanel({ item, about, data, me, timeText, device, 
   // Why the last press did nothing: 'missing', 'inUse', or `{ shown }` for one that named what is not there now.
   const [refused, setRefused] = useState(null);
   const rows = useRef(null);
+  // What was said to be finished first may end by itself, as the opening of a file does.
+  useEffect(() => { if (refused?.why === 'inUse' && !isInUse()) setRefused(null); });
   function choose(key, side) {
     chosen.current = { ...chosen.current, [key]: { ...chosen.current[key], side, again: false } };
     setRefused(was => (was?.why === 'missing' ? null : was));

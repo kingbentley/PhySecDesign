@@ -109,7 +109,7 @@ Verify: Make the clash of story 2, but let both people also change the camera's 
 | Changed, saved version not known yet | both sides shown | deleted | own value, not known yet | not known yet | none is offered | nothing | no choice, shown on |
 | Changed, both known | new saved values; choices between changed values go | deleted; all choices go | new own value; its choice goes | saved, the panel closes | all saved: saved. Else: being saved | nothing; shown as it is | no choice, shown on |
 | Deleted by someone else | does not happen: an identifier is not used again; ignored | names who, if that was missing | new own value; stays deleted | the person deletes it too: over | let go: over. Add again: over, and a new item is being saved | nothing | no choice, shown on |
-| Deleted by the person, changed by the other | new saved values | over: both deleted it | the item is back on the page, so an edit is an own value beside the deletion | over, only if the item is as saved and the person said "Keep it" | keep: saved. Delete: being deleted | nothing | no choice, shown on |
+| Deleted by the person, changed by the other | new saved values | over: both deleted it | the item is back on the page, and an edit says that the person wants it: the conflict is then "Changed, both known", with no "Delete it" (corrected 2027-01-01 after the review) | over, only if the item is as saved and the person said "Keep it" | keep: saved. Delete: being deleted | nothing | no choice, shown on |
 | Being saved after a choice | waits for the answer, then a new conflict | waits, then deleted | waits, and is sent after it on the version the save made | as for every save | there is no comparison | nothing | as for every save (story 2.3) |
 
 | What else can come | In every state |

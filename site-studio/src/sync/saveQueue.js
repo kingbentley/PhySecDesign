@@ -534,6 +534,16 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
   }
 
   /**
+   * What the additions of an item may have saved, where the version that the page's value was made on is the one an
+   * addition made and which of its sendings made it is not known (`decide`): of each the names that it has marked as
+   * tried. An addition stays listed also once it is known to be saved, and what it set then is not the person's change
+   * after someone else's.
+   */
+  const guessedOf = entry => (entry.held?.version === 1
+    ? additionsOf(entry).map(values => Object.fromEntries(Object.entries(values).filter(([name]) => entry.tried.has(name))))
+    : []);
+
+  /**
    * What a comparison of an item in conflict shows (version 6 story 2.5, E05-REQ-12; conflict.js), or null for one that
    * is not in conflict. All of one moment: `base`, the values of the version that the edit was made on, or null where it
    * was made on none; `mine`, the person's; `saved`, `{ version, values }` of the saved version, `values` null for a
@@ -557,7 +567,7 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
       saved: isGone ? { values: null } : said ? { version: said.version, values: said.values } : null,
       by: said?.by,
       at: said?.at,
-      sent: [...unansweredOf(entry), ...additionsOf(entry)].filter(Boolean),
+      sent: [...unansweredOf(entry), ...guessedOf(entry)].filter(Boolean),
     });
   }
 
@@ -573,7 +583,8 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
    * deleted, as it is now; `{ isLetGo: true }`, to let go an item that someone else deleted; or `{ addAs }`, to add it
    * again under that new identifier. Answers `{ refused }` and does nothing: 'over', it is in conflict no longer; 'viewer';
    * 'inUse', something is begun with it that is no edit yet; 'changed', the saved version or the person's values are not
-   * those shown, or news waits. Else `{ isSent }`, whether something is left to send.
+   * those shown, or news waits. Else `{ isSent }`, whether something is left to send, or `{ isFailed }` where the page
+   * failed as it was given the result.
    *
    * A choice is an edit made on the saved version that was shown: the item is taken as saved at that, the page is given
    * the values to show over it, and only what differs from it is sent, by the way of every other edit. All in one step, so
@@ -589,7 +600,7 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
     const key = itemKey(item);
     const entry = entries.get(key);
     if (isInUse(entry)) return { refused: 'inUse' };
-    if (newsKept.has(key) || looking.has(key) || entry === onItsWay || entry.comingBack) {
+    if (newsKept.has(key) || looking.has(key) || entry === onItsWay) {
       judgeSoon();
       return { refused: 'changed' };
     }
@@ -608,8 +619,7 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
       if (!use.keep && !(use.isDelete && now.isDeletedHere)) return { refused: 'changed' };
       const held = { version: now.saved.version, values: entry.theirs.values };
       // Of the person's values those they chose, and no other: not what was sent and refused, and has been set back since.
-      // A row may name a value that this item does not have, as a reader has no sensor width.
-      const values = { ...held.values, ...Object.fromEntries((use.keep ?? []).filter(name => Object.hasOwn(now.mine, name)).map(name => [name, now.mine[name]])) };
+      const values = { ...held.values, ...Object.fromEntries((use.keep ?? []).map(name => [name, now.mine[name]])) };
       const object = objectWith(entry, entry.id, values);
       settleAs(entry, held);
       if (use.isDelete) {
@@ -617,14 +627,16 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
         // A deletion that is refused gives the item back as it was saved: nothing of the person's that they gave up.
         entry.last = object;
       } else {
+        // The queue then has of the object what the kind reads of it: a row may name a value that the item does not have,
+        // as a reader has no sensor width.
         show(entry, object, {}, held, was);
-        entry.wanted = values;
       }
       if (changeOf(entry)) waiting.add(key);
     }
     goOn();
     void start();
-    return { isSent: Boolean(use.addAs) || Boolean(changeOf(entry)) };
+    // The page failed as it was shown the result, and its own line says what became of it.
+    return isBroken ? { isFailed: true } : { isSent: Boolean(use.addAs) || Boolean(changeOf(entry)) };
   }
 
   /** Tells the page how the items stand, when that has changed. */
@@ -1386,6 +1398,11 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
     theirs: item => entries.get(itemKey(item))?.theirs ?? null,
     comparing,
     choose,
+    /** Whether something is begun with the item that is no edit yet, which keeps a press from doing anything. */
+    inUse(item) {
+      const entry = entries.get(itemKey(item));
+      return Boolean(entry) && isInUse(entry);
+    },
     /**
      * The person chooses to send what is marked (E03-REQ-13), each on the version it was made on. A deletion that was
      * refused for access has brought its item back: its line goes, and nothing is sent for it. One whose request has no

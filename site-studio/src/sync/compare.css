@@ -14,10 +14,11 @@
 .compare-row-name{font-size:var(--text-base);font-weight:700}
 .compare-sides{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
 .compare-side{display:flex;flex-direction:column;gap:2px;min-width:0;padding:0 10px 8px;border:1px solid var(--color-border);border-radius:var(--radius);background:var(--color-surface)}
-.compare-mine{border-color:var(--color-accent);background:var(--color-accent-softer)}
+/* The outline and the tint say which side is chosen, beside its radio: the two sides are alike until one is. */
+.compare-chosen{border-color:var(--color-accent);background:var(--color-accent-softer)}
 /* Which side is whose stays in view while a long value is scrolled through. */
 .compare-panel .compare-side-name{position:sticky;top:0;padding-top:8px;border-radius:var(--radius);background:inherit;color:var(--color-text-secondary);font-size:var(--text-xs);font-weight:700}
-.compare-panel .compare-mine .compare-side-name{color:var(--color-accent-text)}
+.compare-panel .compare-chosen .compare-side-name{color:var(--color-accent-text)}
 .compare-value{font-size:var(--text-base);white-space:pre-wrap}
 .compare-value-label{color:var(--color-text-muted);font-size:var(--text-sm)}
 .compare-note{color:var(--color-text-secondary)}

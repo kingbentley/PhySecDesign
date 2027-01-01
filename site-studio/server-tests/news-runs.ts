@@ -994,7 +994,8 @@ function expectChoices() {
   at(50, "press gone: let go", "press gone: add again", "press deleted here: delete", "press deleted here: all saved", "ended at the end");
   at(20, "press refused inUse", "press refused viewer");
   // A press on what was drawn before, and one of a deleted item's own values, are rarer.
-  at(5, "press deleted here: own values", "press refused changed");
+  at(5, "press deleted here: own values");
+  at(1, "press refused changed");
   at(1, "press refused over");
   for (const kind of SAVED) at(20, `chosen ${kind}`, `saved by choice ${kind}`);
   at(5, "chosen building", "chosen floor", "saved by choice building", "saved by choice floor");

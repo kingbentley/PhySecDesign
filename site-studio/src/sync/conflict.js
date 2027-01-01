@@ -16,9 +16,10 @@
 // | deleted by someone    | does not come: an    | says who, where      | new own value,      | the person deletes it   | let go: over. Add      | -              | no choice, shown  |
 // |   else                |   identifier is not  |   that was missing   |   stays deleted     |   too: over             |   again: over, and a   |                |                   |
 // |                       |   used again; -      |                      |                     |                         |   new item being saved |                |                   |
-// | deleted by the person,| new saved values     | over: both deleted it| an own value beside | over, only if the item  | keep: saved. Delete:   | -              | no choice, shown  |
-// |   changed by another  |                      |                      |   the deletion      |   is as saved and they  |   being deleted        |                |                   |
-// |                       |                      |                      |                     |   pressed "Keep it"     |                        |                |                   |
+// | deleted by the person,| new saved values     | over: both deleted it| the person wants the| over, only if the item  | keep: saved. Delete:   | -              | no choice, shown  |
+// |   changed by another  |                      |                      |   item: changed,    |   is as saved and they  |   being deleted        |                |                   |
+// |                       |                      |                      |   both known, with  |   pressed "Keep it"     |                        |                |                   |
+// |                       |                      |                      |   no "Delete it"    |                         |                        |                |                   |
 // | being saved after a   | waits for the answer,| waits, then deleted  | waits, sent after it| as for every save       | there is no comparison | -              | as for every save |
 // |   choice              | then a new conflict  |                      |   on its version    |                         |                        |                |                   |
 //

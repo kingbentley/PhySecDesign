@@ -49,18 +49,21 @@ Paths are under `site-studio/`. In the comparison a person now chooses, for each
 - Ruling: as an Editor again, what the rule chooses beforehand is chosen again; none of the person's earlier presses - cost if wrong: one press more or less.
 - Ruling: "Delete it" that is refused gives the item back with the saved values of the version it was sent on: what the person had given up does not come back as theirs - cost if wrong: those values can no longer be copied.
 - Ruling: a page that fails as it shows a choice lists the item as changed by someone else (also after "Delete it"), with the person's values to copy; after "Keep it" of a deletion the line of the deletion is gone - cost if wrong: a less exact line on a page that has to be reloaded.
-- Ruling: a press also does nothing while a taken-back item is not yet on the page.
+- Ruling (after the separate review): what an addition may have saved counts as the person's change only while the base is still version 1, the one an addition made, and only for the names that the queue marked as tried because it cannot know which sending made it - an addition stays listed once it is known to be saved, and its values were offered as the person's own over a colleague's later ones - cost if wrong: a value that may have been the person's own save is shown under "Also changed", and stays as saved. A change whose reply was lost needs no such rule: once it is known to be saved it is no longer among the sendings that may arrive, which two new tests show.
+- Ruling (after the separate review; the coordinator's): an edit of an item that came back after the person deleted it says that they want it. "Delete it" is gone, and it is an ordinary conflict; the table in `conflict.js` and the ticket's cell are corrected - cost if wrong: they remove it again, and choose again if it changed once more.
+- Ruling (after the separate review): the item added again is not selected either while a note's form holds an edit or a tool is in the hand, which selecting would drop.
+- Ruling (after the separate review; the coordinator's): the outline and tint belong to the side that is chosen, and to neither where none is; without a choice the two sides look alike.
 
 ## Tests
 
 - Type check clean. `npm test`: 2273 passed.
 - Server: `project-save-*`, `project-conflict*`, `project-kept-random`, `put-back*`, `project-news*`, `project-changes-client`: 525 passed in 24 files, `project-conflict` (65) and `project-conflict-random` (1) new. Why: each uses the queue.
 - Browser, Chromium, the built app: `conflict` (12; 5 new, one of them at two widths). The affected files, 252 passed: `unsaved-list`, `put-back`, `copying`, `save-state`, `project-news-changes` (the list, Compare and a page that fails), `others-while-editing`, `project-changes` (names in conflict), `access-lost` (kept texts, roles), `view-only`, `every-control` (every control), `save-settles`, `project-drawing`, `project-devices`, `project-capacity` (the items and windows that show Compare). That run was before the fix of a row that names a value its item lacks; `conflict` was run again after it.
-- Random runs, 500 seeds of 130 steps, two people and an agent on the real project store, and a person who opens, looks again and presses, also on what was drawn before. Counted: presses taken of both sides (own values about 1000, all saved about 1100), of a deleted item (let go about 260, added again about 290), of the person's deletion (delete 90, keep 85), refused (`changed`, `inUse`, `over`, `viewer`), each kind saved by a choice, each cell met. Every device in them is a camera.
+- Random runs, 500 seeds of 130 steps (the least count of a press refused as `changed` is now 1: how often it is met moves with the queue), two people and an agent on the real project store, and a person who opens, looks again and presses, also on what was drawn before. Counted: presses taken of both sides (own values about 1000, all saved about 1100), of a deleted item (let go about 260, added again about 290), of the person's deletion (delete 90, keep 85), refused (`changed`, `inUse`, `over`, `viewer`), each kind saved by a choice, each cell met. Every device in them is a camera.
 
 ## Faults put in
 
-Each against `project-conflict.test.ts` and the random runs, and taken out. The unit tests catch every one. The random runs, as committed, also catch: the version shown not compared; every own value sent; what was tried sent too; the base taken for the saved version; the chosen values not queued (by a count); the role not asked (by a count); use not asked. The random runs do not catch, each with its fixed test in `project-conflict.test.ts`: own values not compared ("an own edit that is set and not yet drawn"; the runs caught it with an earlier mix of steps, seed 16); a choice kept over a changed value ("only the choice between the changed values goes"); waiting news not asked ("news that waits for an item in use"); a refused deletion bringing the old values back ("delete it, and it changes once more"); an item left out of the list when the page fails ("the page fails as it shows the result"; the runs have no failing page). The table and the ports: without the group, the test of every pair fails with "PoE ports cannot exceed copper ports."; with an unknown name kept, "a reader's lens" fails.
+Each against `project-conflict.test.ts` and the random runs, and taken out. The unit tests catch every one. The random runs, as committed, also catch: the version shown not compared; every own value sent; what was tried sent too; the base taken for the saved version; the chosen values not queued (by a count); the role not asked (by a count); use not asked. The random runs do not catch, each with its fixed test in `project-conflict.test.ts`: own values not compared ("an own edit that is set and not yet drawn"; the runs caught it with an earlier mix of steps, seed 16); a choice kept over a changed value ("only the choice between the changed values goes"); waiting news not asked ("news that waits for an item in use"); a refused deletion bringing the old values back ("delete it, and it changes once more"); an item left out of the list when the page fails ("the page fails as it shows the result"; the runs have no failing page). The table and the ports: without the group, the test of every pair fails with "PoE ports cannot exceed copper ports."; with the chosen values put in place of what the kind reads of the object, "a reader's lens" fails.
 
 ## Review findings (CodeRabbit, on f54614e; all fixed in bb90ce1)
 
@@ -79,7 +82,30 @@ Two people at one floor for ten minutes with the built app, one at 1280 and one 
 
 ## Review
 
-Inline by the builder, as no agent can be started from here; the separate review by a fresh agent is still to come. Found and fixed by the builder: a chosen item was dropped from the list when the page failed; a deletion that failed was said to be someone else's; a row of a lens put a sensor width of nothing on a reader, which would never again have been as the store has it.
+First inline by the builder, which found and fixed: a chosen item was dropped from the list when the page failed; a deletion that failed was said to be someone else's; a row of a lens put a sensor width of nothing on a reader. Then the separate review by a fresh agent.
+
+## Separate review
+
+A fresh agent reviewed 8249bfc. Each finding was checked against the code and fixed in one commit (rulings: above).
+
+| Finding | Done | Test |
+| --- | --- | --- |
+| M1 (medium, reproduced): a value that only the colleague changed was offered as the person's own, from an addition whose reply had been lost (E05-REQ-14, 23) | confirmed; `guessedOf` in `saveQueue.js`, by the ruling above | `project-conflict.test.ts`: an own addition with the reply come and lost; a later base; a sending never saved; and the case the additions are there for, sendings that differed |
+| M2 (medium): "Add it again" selected the new item and dropped the unsaved text of a note's form | confirmed; not selected then, nor with a tool in the hand. A drawing, an outline and an alignment were held already; a floor's name form stays, as it is not part of the properties | `conflict.spec.mjs`, "Added again while a survey note's form has unsaved text" |
+| L1: on a page that failed, the press said that the choices were being saved | confirmed; `choose` answers `{ isFailed }`, and the page says nothing of the item | unit; `conflict.spec.mjs`, "fails as it shows a choice" |
+| L2: the table's cell for an own edit of an item the person had deleted | corrected in `conflict.js` and the ticket; behaviour unchanged | the unit test asserts that it is no longer a deletion |
+| L3: "Finish or cancel what you are doing with this item first." stayed | cleared when the page is drawn again and nothing is in use any more. The panel is modal, so only what ends by itself can end while it is open | none: by reading |
+| L4: guards that no test held | tests for `isDeletedHere` in `isAsShown`, `isBarred()`, the kind not deletable, `goOn()`, clearing `tried`. `comingBack` is taken out: `choose` has the page draw first, and the item is then on it. `entry.wanted = values` is taken out, and with it the filter of names that it had needed | each seen to fail with its guard removed |
+| The coordinator's: "Yours" looked chosen while no radio was | the outline and tint follow the choice | screenshots at 1280 and 375 looked at; shared classes and axe in `conflict.spec.mjs` |
+
+The reviewer's own probe: 5000 seeds, every accepted write judged value by value, 52 flagged, none a real overwriting (49 additions equal to one that the person had sent, 2 the same with a change, 1 false alarm).
+
+## Tests after the review fixes
+
+- Type check clean; `npm test` 2273 passed.
+- Server: `project-save-*`, `project-conflict*`, `project-kept-random`, `put-back*`, `project-news*`, `project-changes-client`: 537 passed in 24 files. Why: each uses the queue, whose `comparing` and `choose` changed.
+- Browser, Chromium, the built app: `conflict` (14 passed; new: the note's form, the failed page). Also, as `App.jsx`, the panel and the queue changed: `project-news-changes` (pages that fail, a note's form), `put-back`, `unsaved-list` and `copying` (the queue's list and Compare), `save-state`, `view-only`, `access-lost` (roles and kept texts), `others-while-editing`, `project-drawing`, `project-capacity` (the windows with Compare), `shared-classes`. A first run of them all stopped at its 900 second limit with 103 of 217 passed and none failed; the rest were run again from `project-news-changes` on, 119 passed.
+- Seen to fail without its fix: each of M1's four ways of putting it wrong (every addition counted, none, not asked for version 1, not filtered), L1, each guard of L4, and in the browser M2 and L1.
 
 ## For the next parts
 

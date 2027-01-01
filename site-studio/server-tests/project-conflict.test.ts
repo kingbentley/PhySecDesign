@@ -280,7 +280,8 @@ describe("changed once more, or refused (E05-REQ-28, 29)", () => {
       vi.spyOn(console, "error").mockImplementation(() => {});
       const page = await clash();
       page.cannotShow.next = true;
-      choose(page, { keep });
+      // Nothing is said to be being saved or shown: the page failed.
+      expect(choose(page, { keep })).toEqual({ isFailed: true });
       await settled();
       expect([page.sent, state(page), page.barrier(WALL)!.height, page.failures.count]).toEqual([[], UNSAVED, 4, 1]);
       expect(asQueue(page).comparing(wallRef())).toBeNull();
@@ -636,11 +637,11 @@ describe("the other cells of the table (E05-REQ-34)", () => {
     expect([page.sent, page.barrier(WALL)!.height]).toEqual([[], 6]);
   });
 
-  it("deleted by the person: an edit of the item that is back is an own value beside the deletion", async () => {
+  it("deleted by the person: an edit of the item that is back says that they want it, and it is no longer a deletion", async () => {
     const page = await deletedHere();
     await page.edit(WALL, { height: 6 });
-    expect([state(page), comparison("obstruction", comparing(page)).own.map(({ key }) => key)]).toEqual([CONFLICT, ["height"]]);
-    expect(page.sent.length).toBe(1);
+    expect([state(page), comparing(page).isDeletedHere, comparison("obstruction", comparing(page)).own.map(({ key }) => key)]).toEqual([CONFLICT, false, ["height"]]);
+    expect([choose(page, { isDelete: true }), page.sent.length]).toEqual([{ refused: "changed" }, 1]);
   });
 
   it("while the choice is being saved, an edit waits and goes after it, on the version that the save made", async () => {
@@ -670,4 +671,163 @@ describe("a route and a zone that were deleted are added again (E05-REQ-30)", ()
       expect([change.action, change.item, change.id, change.values]).toEqual(["add", item, id, data.mine]);
     });
   }
+});
+
+describe("only what may be the person's own save is said to be theirs (E05-REQ-14, 23)", () => {
+  /** Bo saves `values` of the item, and the page hears of it. */
+  async function bo(page: Page, id: string, values: Obj) {
+    page.theirs(id, values);
+    await news(page, operation([structuredClone(page.held.get(id))]));
+  }
+  const rowsOf = (page: Page, id: string) => {
+    const view = comparison("obstruction", comparing(page, id));
+    return [...view.own, ...view.other].map(({ key, whose }) => [key, whose]).sort();
+  };
+  /** After the person's own save: Bo's height is shown, the person renames, and Bo changes the height again. */
+  async function later(page: Page, id: string) {
+    await bo(page, id, { height: 5 });
+    expect([state(page, id), page.barrier(id)!.height]).toEqual([undefined, 5]);
+    page.type(id, { name: "Mine" });
+    await bo(page, id, { height: 6 });
+    // The height is Bo's alone, and no press can take it back.
+    expect(rowsOf(page, id)).toEqual([["height", "other"], ["name", "own"]]);
+    expect(choose(page, { keep: ["name"] }, comparing(page, id), id)).toEqual({ isSent: true });
+    await settled();
+    expect(page.change(page.sent.length - 1).values).toEqual({ name: "Mine" });
+  }
+
+  for (const lost of [false, true]) {
+    it(`an own addition, its reply ${lost ? "lost and the repeat saved" : "come"}`, async () => {
+      const page = pageWith(wallOf(OTHER, 1));
+      const id = uuid();
+      await page.draw(id);
+      if (lost) {
+        await page.sent[0]!.answer(NO_ANSWER);
+        await page.pass();
+        await page.save(1);
+      } else await page.save(0);
+      await later(page, id);
+    });
+  }
+
+  for (const [what, read] of [["the repeat saved", false], ["found made by a reading", true]] as const) {
+    it(`an own change, its reply lost and ${what}`, async () => {
+      const page = pageWith(wallOf(WALL, 1));
+      await page.edit(WALL, { height: 4 });
+      if (read) {
+        const reply = page.make(0);
+        page.reading.answer = async () => page.found();
+        await page.sent[0]!.answer(NO_ANSWER);
+        await page.pass();
+        await page.refuse(1, "operation_expired");
+        expect([reply.status, page.states()]).toEqual([200, []]);
+      } else {
+        await page.sent[0]!.answer(NO_ANSWER);
+        await page.pass();
+        await page.save(1);
+      }
+      await later(page, WALL);
+    });
+  }
+
+  it("once a later version is the base, no addition counts, though a value of it was tried since", async () => {
+    const page = pageWith(wallOf(OTHER, 1));
+    const id = uuid();
+    await page.draw(id);
+    await page.sent[0]!.answer(NO_ANSWER);
+    await page.pass();
+    await page.save(1);
+    await bo(page, id, { height: 5 });
+    await page.edit(id, { height: 7 });
+    await page.refuse(2, "item_changed");
+    await page.edit(id, { height: 5 });
+    await bo(page, id, { height: 6 });
+    expect(rowsOf(page, id)).toEqual([["height", "other"]]);
+  });
+
+  it("a sending of an addition that was never saved: once another of them is, what it set is not the person's change", async () => {
+    const page = pageWith(wallOf(OTHER, 1));
+    const id = uuid();
+    await page.draw(id);
+    await page.sent[0]!.answer(NO_ANSWER);
+    await page.pass();
+    await page.refuse(1, "invalid_input", { field: "changes.0.values.height" });
+    await page.edit(id, { height: 4 });
+    await page.save(2);
+    page.type(id, { name: "Mine" });
+    await bo(page, id, { height: 6 });
+    expect(rowsOf(page, id)).toEqual([["height", "other"], ["name", "own"]]);
+  });
+
+  it("an addition found made and changed since, whose sendings differed: a value of an earlier one may be the person's own save", async () => {
+    const page = pageWith(wallOf(OTHER, 1));
+    const id = uuid();
+    await page.draw(id);
+    await page.sent[0]!.answer(NO_ANSWER);
+    await page.edit(id, { height: 4 });
+    // The first sending is not found, and the wall goes anew, with the present values.
+    await page.pass();
+    page.reading.answer = async () => page.found();
+    await page.refuse(1, "operation_expired");
+    expect([page.sent.length, page.change(2).values!.height]).toEqual([3, 4]);
+    await page.sent[2]!.answer(NO_ANSWER);
+    // A value set since, so that what the reading finds is not taken for what may have been saved of the page's present one.
+    await page.edit(id, { height: 5 });
+    // The first arrives after all, with its height of 3, and Bo renames the wall.
+    page.make(0);
+    page.theirs(id, { name: nameOf("Bo's") });
+    await page.pass();
+    await page.refuse(3, "operation_expired");
+    // An addition that was tried before is looked for after a wait.
+    await page.pass();
+    expect([state(page, id), comparing(page, id).stuck, comparing(page, id).base!.height]).toEqual([CONFLICT, "changed", 4]);
+    expect(rowsOf(page, id)).toEqual([["height", "unknown"], ["name", "other"]]);
+  });
+});
+
+describe("what keeps a press from acting where the values shown are still there", () => {
+  it("the queue stopped for the role, though the page still says that the person may edit", async () => {
+    const page = await clash();
+    await page.edit(OTHER, { height: 5 });
+    await page.refuse(0, "access_changed");
+    expect([choose(page, { keep: ["height"] }), page.sent.length]).toEqual([{ refused: "viewer" }, 1]);
+  });
+
+  it("the queue stopped for the session: the choice has it go on, as an edit does", async () => {
+    const page = await clash();
+    await page.edit(OTHER, { height: 5 });
+    await page.refuse(0, "not_signed_in");
+    expect(page.sent.length).toBe(1);
+    expect(choose(page, { keep: ["height"] })).toEqual({ isSent: true });
+    await settled();
+    expect(page.sent.length).toBe(2);
+  });
+
+  it("the person deleted the item after the panel was drawn: Use these choices would take the deletion back", async () => {
+    const page = await clash();
+    const shown = comparing(page);
+    await page.remove(WALL);
+    expect([comparing(page).isDeletedHere, comparing(page).mine]).toEqual([true, shown.mine]);
+    expect(choose(page, { keep: ["height"] }, shown)).toEqual({ refused: "changed" });
+  });
+
+  it("an item of a kind that nobody can delete yet, said to be deleted, is not added again", async () => {
+    const page = kindPage("device", C1, camera);
+    await page.edit({ height: 4 });
+    await page.refuse();
+    await news({ queue: page.queue }, operation([], [{ item: "device", id: C1, version: 1 }]));
+    const data = page.queue.comparing({ item: "device", id: C1 }) as Data;
+    expect([data.saved, page.queue.choose({ item: "device", id: C1 }, data, { addAs: uuid() })]).toEqual([{ values: null }, { refused: "changed" }]);
+  });
+
+  it("a choice leaves nothing tried: what is kept of it are the chosen values alone", async () => {
+    const page = pageWith(wallOf(WALL, 1), wallOf(OTHER, 1));
+    await page.edit(WALL, { height: 4 });
+    await page.refuse(0, "item_changed");
+    await page.edit(WALL, { height: 3, name: "Mine" });
+    await theyChange(page, { height: 7 }, 2);
+    choose(page, { keep: ["name"] });
+    await settled();
+    expect(page.queue.kept()).toEqual([expect.objectContaining({ values: { name: "Mine" } })]);
+  });
 });

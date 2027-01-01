@@ -1202,9 +1202,12 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, roleMark, bac
     if(made.refused){chosenOf.current=null;drawAgain(n=>n+1);return made.refused}
     // Closed first: the focus then finds what is on the page without the conflict.
     closeCompare();
+    // A page that failed says so itself, and nothing may be said to have become of the item.
+    if(made.isFailed)return;
     toast(name+(added?' was added again.':use.isLetGo?' was let go.':use.isDelete?' is being deleted.':made.isSent?': your choices are being saved.':' is shown as saved.'));
-    // The new item is selected, on its floor; not over something that is being drawn, which choosing would drop.
-    if(added&&!historyLocked){
+    // The new item is selected, on its floor; not over something begun that choosing would drop: a drawing, a note's form,
+    // a measurement or a tool in the hand.
+    if(added&&!historyLocked&&!noteChanged&&tool==='select'){
       if(floorId!==floor.id)selectFloor(floorId);
       choose(ITEM_KINDS[of.item].select(added));
     }
@@ -1270,7 +1273,7 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, roleMark, bac
     device={labelInProject} place={deviceById} mayChoose={mayEdit&&!queue.isStopped('access')} onClose={closeCompare}
     // A text kept since the role was lost is no edit yet, and nothing takes it in by itself.
     inUseLine={typedValues.typed().some(text=>text.isKept&&itemKey(text.of)===compareRow.key)?'First choose \u201cSave again\u201d in the list of unsaved items, or type the value again: a text that you typed is not taken in yet.':undefined}
-    onPress={(shown,use)=>pressCompare(shown,use,{name:compareRow.name,floorId:compareRow.row.floorId})}/>;
+    isInUse={()=>queue.inUse(comparing)} onPress={(shown,use)=>pressCompare(shown,use,{name:compareRow.name,floorId:compareRow.row.floorId})}/>;
   function textOfUnsaved({row,kind,name,place,reasons}){
     const saved={...queue.unsaved(row),typed:typedValues.texts(row)};
     return unsavedText({item:row.item,kind,name,place,reasons,...saved},labelInProject);
