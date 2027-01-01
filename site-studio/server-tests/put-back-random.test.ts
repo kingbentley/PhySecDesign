@@ -62,6 +62,8 @@ async function run(seed: number, tally: Record<string, number>) {
   /** Who wrote each version of each item, and every value each item has had. */
   const writers = new Map<string, Map<number, string>>();
   const history = new Set<string>();
+  /** What the store had of each item at each version. */
+  const versions = new Map<string, Values>();
   /** The version that the page saw as each value was typed, or each deletion asked for. */
   const basis = new Map<string, number>();
   /** The tab whose request the store has, and what a kept deletion was made on, by the row that holds it. */
@@ -99,6 +101,7 @@ async function run(seed: number, tally: Record<string, number>) {
         if (!writers.has(key)) writers.set(key, new Map());
         if (!writers.get(key)!.has(version)) writers.get(key)!.set(version, by);
         const now = store.holds(item, id);
+        if (now && !versions.has(`${key} ${version}`)) versions.set(`${key} ${version}`, now.values);
         for (const [name, value] of Object.entries(now?.values ?? {})) history.add(valueKey(key, name, value));
       }
     }
@@ -459,6 +462,11 @@ async function run(seed: number, tally: Record<string, number>) {
       if (edits.length) expect(parseKept(JSON.stringify({ v: 1, projectId: project, keptAt: 1, edits })), said(`tab ${who} would keep what the form refuses: ${JSON.stringify(edits)}`)).not.toBeNull();
     }
     const kept = keptEdits();
+    // What an entry says of the version that an edit was made on is what the store had at it, also of a conflict kept again.
+    for (const one of [...kept, ...pages.flatMap(({ page }) => page.edits())]) {
+      const then = versions.get(`${one.item} ${one.id} ${one.version}`);
+      for (const [name, value] of Object.entries(one.base ?? {})) expect(then && sameValue(then[name], value), said(`the ${name} of ${one.item} ${one.id} at version ${one.version} is said to be ${JSON.stringify(value)}`)).toBeTruthy();
+    }
     const live = pages.map(({ page }) => ({ page, items: shownBy(page) }));
     for (const intent of intents) {
       const { key, kind, name, value } = intent;

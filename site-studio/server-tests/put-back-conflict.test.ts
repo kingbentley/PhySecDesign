@@ -118,6 +118,8 @@ describe("A kept edit whose item was changed since", () => {
     theirs(of, "obstruction", wall, { height: 6 });
     const page = await putBack(of, storage);
     expect(page.rows()).toMatchObject([{ reason: REASONS.changedSince }]);
+    // Written again, it still says all of the version that it was made on, by which the build before judges it too.
+    expect(page.edits()).toMatchObject([{ version: 1, base: { name: "North", height: 3 }, sent: [{ height: 4 }] }]);
     expect(comparing(page, "obstruction", wall)).toMatchObject({ stuck: "changedSince", base: { height: 3 }, sent: [{ height: 4 }] });
     expect(rows(page, "obstruction", wall)).toEqual([["height", "both"]]);
     theirs(of, "obstruction", wall, { name: "West" });
@@ -197,6 +199,29 @@ describe("A kept edit whose item was changed since", () => {
     expect(rowsNow(of, storage)).toMatchObject([{ action: "change", version: 1, why: "changedSince", values: { height: 5, name: "Fence" } }]);
     const again = await putBack(of, storage);
     expect(rows(again, "obstruction", added)).toEqual([["height", "unknown"]]);
+  });
+
+  it("of which it is not known what its version had: kept again without its sendings, and so without saying what the version had (E05-REQ-39)", async () => {
+    const of = seeded();
+    const { floor, wall } = of;
+    const storage = browserStorage();
+    const first = open(of);
+    remove(first, "obstruction", wall, floor);
+    await settled();
+    // The deletion has no answer, and an earlier change of the height neither: the entry says what the version had.
+    await first.answer(0, NO_ANSWER);
+    first.keep(storage);
+    // The same of a deletion of an addition that had no answer, of which an entry says nothing of the version.
+    const [key, text] = [...storage.data][0]!;
+    const entry = JSON.parse(text) as { edits: Kept[] };
+    const { base: _, ...edit } = entry.edits[0]!;
+    storage.data.set(key, JSON.stringify({ ...entry, edits: [{ ...edit, version: null, sent: [WALL] }] }));
+    theirs(of, "obstruction", wall, { height: 4 });
+    const page = await putBack(of, storage);
+    expect(comparing(page, "obstruction", wall)).toMatchObject({ stuck: "changedSince", isDeletedHere: true });
+    const again = page.edits();
+    expect(again).toMatchObject([{ action: "delete", version: 1, sent: [], why: "changedSince" }]);
+    expect(again[0]).not.toHaveProperty("base");
   });
 
   it("on the page as another account signs in: kept with the person's values and the version they were made on, never the saved one's, and put back as a conflict again (E05-REQ-39, INV-1, INV-3)", async () => {

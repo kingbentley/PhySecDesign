@@ -119,7 +119,8 @@
 // (`enterConflict`; story 4, E05-REQ-36, 37). Its `held` then has the version that the edit was made on, and for each value
 // that the person changed what that version had, or no such name where it is not known. Every other value is the saved
 // one, as the page is given it here: a later change of one of those is another's. `held.base`, there when the entry had
-// it, is all of that version as the store had it, for an entry that is written again.
+// it, is all of that version as the store had it, for an entry that is written again. Without it such a `held` (`isPutBack`)
+// does not say what the version had, so that an entry written again has no sendings, which would need that.
 //
 // A person ends a conflict by choosing (version 6 story 2.5, story 3): `choose` below, by the table of conflict.js. A
 // choice is the one way a saved value of someone else's is written over, on the version whose values the person was shown.
@@ -529,7 +530,8 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
       if (names.some(name => Object.hasOwn(values, name))) for (const name of names) if (wanted[name] !== undefined) values[name] = wanted[name];
     }
     const floor = entry.item === 'building' && action === 'add' ? nameNow(entryOf('floor', entry.floorId)) : undefined;
-    const sent = unansweredOf(entry);
+    // Of a kept edit put back without what its version had, no sending is written again: an entry says both or neither.
+    const sent = entry.held?.isPutBack && !entry.held.base ? [] : unansweredOf(entry);
     // What the store had at the version, beside a sending that may have been made over it: with that, story 7 can tell the
     // person's own change from a colleague's that sets the same value and more, by the whole item.
     const base = action !== 'add' && version !== null && sent.some(Boolean) ? entry.held.base ?? entry.held.values : undefined;
@@ -1529,7 +1531,7 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
           if (base && Object.hasOwn(base, name)) was[name] = base[name];
           else delete was[name];
         }
-        held = { version, values: was, ...(base ? { base } : {}) };
+        held = { version, values: was, isPutBack: true, ...(base ? { base } : {}) };
       }
       const tried = sent.filter(Boolean).map(each => Object.fromEntries(Object.entries(each).filter(([name]) => names.includes(name))));
       entry.unanswered.push(...tried.map(each => ({ request: {}, action: 'change', values: each, version, canArrive: false, isSought: false })));
