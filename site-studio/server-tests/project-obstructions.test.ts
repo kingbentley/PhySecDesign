@@ -341,6 +341,19 @@ describe("the log, and whole or nothing (E01-REQ-17, 18; INV-1, INV-3)", { timeo
     expect([await itemsOf(world.admin, p.id), (await logOf(p.id)).length]).toEqual([[theirs], 3]);
   });
 
+  it("an operation of three items with one stale, in each place, changes none (version 6 story 2.5, E05-REQ-43)", async () => {
+    const { editor } = world;
+    const p = await opened(world, "Threes");
+    const walls = [await wallOn(p.id, p.floor.id), await wallOn(p.id, p.floor.id), await wallOn(p.id, p.floor.id)];
+    for (const at of [0, 1, 2]) {
+      const before = await store(p.id);
+      const entries = (await logOf(p.id)).length;
+      const changes = walls.map((one, n) => changeItem(n === at ? { ...one, version: 9 } : one, { height: 5 }));
+      expect(await refusal(change(editor, p.id, changes))).toMatchObject({ code: "item_changed", field: `changes.${at}.version`, current: [{ id: walls[at]!.id, version: 1 }] });
+      expect([await store(p.id), (await logOf(p.id)).length]).toEqual([before, entries]);
+    }
+  });
+
   it("an operation of two items with one stale or wrong changes neither, and leaves no entry and no kept result", async () => {
     const { editor } = world;
     const p = await opened(world, "Pairs");

@@ -7,7 +7,7 @@ import { expectSharedClasses } from "./shared-classes.mjs";
 import { completeSetupThroughApi, emailFor } from "./two-step-helpers.mjs";
 import { POINT, SOON, camera, openProperties, opened, placement, wall } from "./news-helpers.mjs";
 import {
-  changesOf, chooseWall, expectAccessible, heldBack, list, openList, rows, sentBy, setHeight, setRole, signInAgain, status, statusButton, walls, withoutChecks,
+  changesOf, chooseWall, expectAccessible, heldBack, list, open, openList, rows, sentBy, setHeight, setRole, signInAgain, status, statusButton, walls, withoutChecks,
 } from "./wall-helpers.mjs";
 import { field, fillHidden, inspector, press, pressIn, sidebar } from "./workspace-helpers.mjs";
 
@@ -465,6 +465,68 @@ for (const width of [1280, 375]) {
     await colleague.dispose();
   });
 }
+
+for (const width of [1280, 375]) {
+  test(`Two items edited without a connection, one of them changed meanwhile by someone else, ${width} wide: the connection comes back, one is saved and one reads Conflict with their value in the store, and Yours ends it (E05-REQ-41)`, async ({ page, context, playwright }, testInfo) => {
+    const { other: colleague, ids } = await opened(page, playwright, testInfo, `offline${width}`, "conflict");
+    await page.setViewportSize(sizes[width]);
+    await context.setOffline(true);
+    await press(markers(page).nth(0));
+    await openProperties(page);
+    await fillHidden(field(inspector(page), "Device name"), "My gate");
+    await chooseWall(page, "North");
+    await setHeight(page, "4");
+    await colleague.change("obstruction", ids.north, { height: 7 });
+    await context.setOffline(false);
+    await expect(status(page)).toHaveText("Conflict 1", SOON);
+    await expect.poll(async () => (await stored(colleague, ids.c1)).name.value).toBe("My gate");
+    expect((await stored(colleague, ids.north)).height).toBe(7);
+    await openList(page);
+    await expect(rows(page)).toHaveCount(1);
+    await shot(page, `offline-${width}`);
+    await press(rows(page).getByRole("button", { name: "Compare", exact: true }));
+    await radio(page, "The height", "Yours").check();
+    await press2(page, "Use these choices");
+    await expect(status(page)).toHaveText("Saved", SOON);
+    expect((await stored(colleague, ids.north)).height).toBe(4);
+    await colleague.dispose();
+  });
+}
+
+test("Two people move two cameras at the same time, ten times: both are saved each time and neither sees a conflict (E05-REQ-42)", async ({ page, browser, playwright }, testInfo) => {
+  const { origin, project, other: colleague, ids } = await opened(page, playwright, testInfo, "two", "conflict");
+  const second = await person(playwright, origin, { email: emailFor("twomove", testInfo, "conflict"), name: "Second designer", projects: [{ projectId: project.id, role: "editor" }] });
+  // Both wide, also in a project of a phone's size.
+  await page.setViewportSize(sizes[1280]);
+  const context = await browser.newContext({ ignoreHTTPSErrors: true, viewport: sizes[1280] });
+  await stayLocal(context);
+  await signInThroughApi(context, origin, second);
+  const there = await context.newPage();
+  await open(there, origin, project);
+  await expect(markers(there)).toHaveCount(2, SOON);
+  /** Takes the marker up and moves it, and answers how to set it down. */
+  const held = async (on, marker, by) => {
+    const box = await markers(on).nth(marker).boundingBox();
+    const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+    await on.mouse.move(x, y);
+    await on.mouse.down();
+    await on.mouse.move(x + by, y + by, { steps: 4 });
+    return () => on.mouse.up();
+  };
+  const places = async () => [await stored(colleague, ids.c1), await stored(colleague, ids.c2)].map(({ lat, lng }) => `${lat} ${lng}`);
+  for (let turn = 0; turn < 10; turn += 1) {
+    const before = await places();
+    const by = turn % 2 ? -18 : 18;
+    const drop = [await held(page, 0, by), await held(there, 1, by)];
+    await Promise.all(drop.map((each) => each()));
+    await expect.poll(async () => (await places()).map((place, at) => place !== before[at]), SOON).toEqual([true, true]);
+    for (const each of [page, there]) await expect(status(each)).toHaveText("Saved", SOON);
+  }
+  // Each page has the other's last move too.
+  await expect.poll(async () => JSON.stringify(await Promise.all([page, there].map((each) => each.locator(".physec-device-marker").count())))).toBe("[2,2]");
+  await context.close();
+  await colleague.dispose();
+});
 
 test("A wall, a note and a drawing's place: one value as one's own and one as saved; values that were set back are ended by Show what is saved; a name that is taken by then stays Unsaved (E05-REQ-23 to 25, 29)", async ({ page, playwright }, testInfo) => {
   const { other: colleague, ids, project, changes } = await opened(page, playwright, testInfo, "kinds", "conflict");
