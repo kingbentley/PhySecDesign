@@ -1148,12 +1148,6 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
       return;
     }
     if (isBefore && became !== 'made') {
-      // A deletion that waits may yet be taken back. The item then comes back as it was found, but for what the person had
-      // changed of it: nothing that they did not choose is sent after it.
-      if (entry.object === null) {
-        const own = Object.entries(ITEM_KINDS[entry.item].values(entry.last)).filter(([name, value]) => !sameValue(value, entry.held.values[name]));
-        entry.last = objectOf(entry.item, entry.id, { ...now.values, ...Object.fromEntries(own) }, entry.last);
-      }
       holdAs(entry, now);
       entry.refused = undefined;
       entry.tried.clear();

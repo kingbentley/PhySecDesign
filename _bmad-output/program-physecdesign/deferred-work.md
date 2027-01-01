@@ -2590,6 +2590,11 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
 ## Deferred from: story 2.5, the review of the whole story (2027-01-01)
 
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-resolve-a-conflict-without/epic-resolve-a-conflict-without.md`
-  summary: `site-studio/src/sync/saveQueue.js` is about 1650 lines. To weigh: `theirs()` is called by tests alone; `entry.told`, and perhaps the whole rollback of a failed page (`unshow`, `unshown`, `isListed`), against a failed page that simply lists what it had; and one table in place of the eight ways in which "what is saved" is asked of the queue.
+  summary: `site-studio/src/sync/saveQueue.js` is about 1650 lines. To weigh: `theirs()` is called by tests alone; `entry.told`, and perhaps the whole rollback of a failed page (`unshow`, `unshown`, `isListed`), against a failed page that simply lists what it had; and one table in place of the eight ways in which "what is saved" is asked of the queue. With it: the random runs (`server-tests/news-runs.ts`) could judge each accepted write value by value, as the reviewers' own probes did: a saved value that it replaces was shown to that person, or was their own.
+  owner: the next story that changes how `saveQueue.js` keeps data.
+  Status: open, deferred (2027-01-01; Claude, accepted on the product owner's instruction).
+
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-resolve-a-conflict-without/epic-resolve-a-conflict-without.md`
+  summary: Older than story 2.5: a deletion that is taken back can give the item as it was before the person's own earlier change. A height of 3 is changed to 4, with no answer; the wall is deleted; the first change arrives late, and a reading finds it while the deletion waits; the role goes and the deletion is taken back. The page shows 3 over a saved 4, and "Save again" sends 3. Only the person's own saved value is concerned, never a colleague's. A first fix in `decide` of `saveQueue.js` (d398dd1: `last` set to what was found) was taken out: it threw where `held` is null (an addition that arrived late), and the queue then sent nothing more; it lost a value that the person had set back before deleting; and it could mix a group of values that belong together into one that cannot be read. A right one has to get all three right.
   owner: the next story that changes how `saveQueue.js` keeps data.
   Status: open, deferred (2027-01-01; Claude, accepted on the product owner's instruction).

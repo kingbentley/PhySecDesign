@@ -92,6 +92,8 @@ Two real browsers on the built app, an Editor at 1280 wide and another at 375, o
 
 Found: for a put-back edit with a sending, the comparison said both "This was changed since your edit." and "This may have been saved, and was changed since." Only the second is shown now (browser test).
 
+A second walk on d398dd1, for the kinds that "Done when" names and the first had not: two real browsers again, 1280 and 375 wide. One changes the analysis settings, a survey note's title and text, the drawing's place, the capacity settings and a floor's name without a connection; the other changes the same five meanwhile; the first comes back. Five conflicts, each with the other's name; ended by one's own (analysis, capacity), by the saved one (drawing, floor) and by some of each (the note). The store and both pages then agreed. Done once with the desktop as the second and once with the phone. No error in either page's console, nothing found.
+
 ## Tests after the review fixes
 
 - Type check clean; `npm test` 2284 passed.
@@ -111,11 +113,13 @@ A second look at ab3b3ee and a fresh agent's review of the whole story. Neither 
 | M3: E05-REQ-20 had no test that fails | the browser keeps nothing as another account signs in, so that the page stays covered with its list withheld; the panel must be gone. Seen to fail without `!isBarred` |
 | Second look L1: a put-back deletion, renamed and deleted again: the name was not shown and "Keep it" dropped it | the comparison takes the deletion's own values only while nothing else was changed; unit test |
 | Second look L3: later news hid that earlier changes are not known | "What was changed before you put this back is not known here." (browser test) |
-| Story L1 (older than this story): a deletion that waited, its earlier change arrived late, then taken back for the role: the item came back as it was before that change, and "Save again" sent it over | fixed: what comes back is what was found, but for what the person had changed (`decide`); two unit tests, each seen to fail |
+| Story L1 (older than this story): a deletion that waited, its earlier change arrived late, then taken back for the role: the item came back as it was before that change, and "Save again" sent it over | not fixed: a first fix was taken out after the check of d398dd1; in `deferred-work.md` |
 | Story L3: both delete while the comparison is open: "This is saved now." | "This is deleted now: someone else deleted it too." (browser test) |
 | Documents and comments | the notice quoted in chapter 1, the PDF built; UX 8.5 says only the panel over the page; four comments; row 10 of `accepted-limits.md`; `deferred-work.md` on the size of `saveQueue.js` |
 
-Tests after it: type check clean; `npm test` 2284; the server files as above, 587 in 26 files; Chromium `conflict` 17 and `put-back` 26, and both again with a phone's size and touch (a configuration that was not committed).
+The check of d398dd1 found a high fault in it, in the fix of story L1 in `decide`, and two low ones: the block is taken out, and the sequence of the high one has a fixed test, seen to fail with the block. 3001 further random runs: no value replaced that was never shown to the person.
+
+Tests after it: type check clean; `npm test` 2284; the server files as above, 586 in 26 files; Chromium `conflict` 17 and `put-back` 26, and both again with a phone's size and touch (a configuration that was not committed).
 
 ## Not verified
 

@@ -398,59 +398,6 @@ describe("What a kept edit set is the person's, whatever its version had (INV-2,
     expect(store.holds("obstruction", wall)!.values).toMatchObject({ name: "Mine", height: 6 });
   });
 
-  it("a deletion put back whose earlier change arrives late, then taken back for the role: the item comes back as it was found, and nothing is sent", async () => {
-    const of = seeded();
-    const { floor, wall, store } = of;
-    const storage = browserStorage();
-    const first = open(of);
-    set(first, "obstruction", wall, floor, { height: 4 });
-    await settled();
-    await first.answer(0, NO_ANSWER);
-    remove(first, "obstruction", wall, floor);
-    first.keep(storage);
-    const page = open(of);
-    page.putBack(storage);
-    await settled();
-    store.serve(first.sent[0]!.body.operationId, first.sent[0]!.body.changes[0]);
-    // The deletion is refused as the item has another version: the project is read, and the role goes meanwhile.
-    await page.save(0);
-    page.editing.may = false;
-    page.readings.shift()!(page.found());
-    await settled();
-    expect(page.project().floors[0]).toMatchObject({ barriers: [{ height: 4 }] });
-    page.editing.may = true;
-    void page.queue.sendAgain();
-    await settled();
-    expect(page.sent).toHaveLength(1);
-  });
-
-  it("the same where the person had typed a value before deleting: that one comes back, and is what is sent", async () => {
-    const of = seeded();
-    const { floor, wall, store } = of;
-    const page = open(of);
-    set(page, "obstruction", wall, floor, { height: 4 });
-    await settled();
-    // Too old to be sent again, and not made: a new request is sent, with what was typed meanwhile.
-    await page.answer(0, refused("operation_expired"));
-    set(page, "obstruction", wall, floor, { height: 5 });
-    page.readings.shift()!(page.found());
-    await settled();
-    remove(page, "obstruction", wall, floor);
-    await page.answer(1, refused("operation_expired"));
-    page.pass();
-    await settled();
-    store.serve(page.sent[0]!.body.operationId, page.sent[0]!.body.changes[0]);
-    page.editing.may = false;
-    page.readings.shift()!(page.found());
-    await settled();
-    expect(page.project().floors[0]).toMatchObject({ barriers: [{ height: 5 }] });
-    page.editing.may = true;
-    const before = page.sent.length;
-    void page.queue.sendAgain();
-    await settled();
-    expect(page.sent.slice(before).map(({ body }) => body.changes[0].values)).toEqual([{ height: 5 }]);
-  });
-
   it("a deletion of which the entry says nothing of its version: what was changed is not known", async () => {
     const of = seeded();
     const { floor, wall } = of;
@@ -487,6 +434,34 @@ describe("What a kept edit set is the person's, whatever its version had (INV-2,
     page.readings.shift()!(page.found());
     await settled();
     expect(page.rows().find(({ item }) => item === "analysis")).toMatchObject({ state: "conflict", reason: REASONS.changedSince });
+  });
+});
+
+describe("A deletion that waits as an earlier addition arrives late (story 2.5, the review of the whole story)", () => {
+  it("is sent on the version that the addition made: the wall is gone, and nothing throws", async () => {
+    const of = seeded();
+    const { floor, store } = of;
+    const added = uuid();
+    const page = open(of);
+    set(page, "obstruction", added, floor, WALL);
+    await settled();
+    // The addition's reply is lost, and it is not made when the project is read: a new one is sent, with an edit.
+    await page.answer(0, refused("operation_expired"));
+    set(page, "obstruction", added, floor, { height: 4 });
+    page.readings.shift()!(page.found());
+    await settled();
+    remove(page, "obstruction", added, floor);
+    await page.answer(1, refused("operation_expired"));
+    page.pass();
+    await settled();
+    // The first addition arrives at last, and the reading finds it.
+    store.serve(page.sent[0]!.body.operationId, page.sent[0]!.body.changes[0]);
+    page.readings.shift()!(page.found());
+    await settled();
+    await page.saveAll();
+    expect(changesOf(page).slice(2)).toEqual([{ action: "delete", item: "obstruction", id: added, version: 1 }]);
+    expect(store.holds("obstruction", added)).toBeNull();
+    expect(page.rows()).toEqual([]);
   });
 });
 
