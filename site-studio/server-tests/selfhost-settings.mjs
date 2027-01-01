@@ -399,12 +399,12 @@ export async function checkSettings(kit) {
     check(refused.outcome === "not_reached", `A test message to another private address ended as ${refused.outcome}.`);
     check(control(otherServer, `sessions?port=${otherServer.port}`).length === 0, "The mail server at another private address saw a connection.");
     await until("the runtime's line that the other address is not allowed", () => logs(appName).split("\n").some((line) => line.includes(`${otherServer.address}:${otherServer.port} `) && line.includes("not allowed")), 10, () => logs(appName).slice(-1500));
-    async function arrives(what, messages) {
-      const sent = await test(await save(mailServer));
+    async function sends(version, what, messages) {
+      const sent = await test(version);
       check(sent.outcome === "accepted", `${what}: the test message ended as ${sent.outcome} at ${sent.step}.`);
       check(control(mailServer, `messages?recipient=${recipient}`).length === messages, `${what}: the message did not arrive.`);
     }
-    await arrives("The first start", 1);
+    await sends(await save(mailServer), "The first start", 1);
     passed("a test message arrives at the private mail server, signed in under its own authority, and another private address is not reached");
 
     // A mark on the volume where certificates from an authority are kept: with the operator's files nothing else
@@ -439,7 +439,9 @@ export async function checkSettings(kit) {
       const saved = need(await api("/api/v1/settings", { cookie }), "The settings read").email;
       check(JSON.stringify(saved).includes(mailServer.address), `${how}: the saved mail server is gone.`);
       check(output.includes(`may also connect to ${mailServer.address}`), `${how}: PRIVATE_MAIL_SERVER is not in use.`);
-      await arrives(how, messages);
+      // With nothing saved first, which would store the password anew: the one saved before the new image is used.
+      const held = need(await api("/api/v1/settings", { cookie }), "The settings read").email.version;
+      await sends(held, how, messages);
       const marked = docker(["exec", webName, "cat", mark], { mayFail: true });
       check(marked.status === 0 && marked.stdout === RUN, `${how}: what was written on the volume certificates-kept is gone.`);
       const now = await kept();

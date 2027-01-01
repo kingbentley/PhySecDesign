@@ -136,6 +136,16 @@ describe("whose records", () => {
     }
   });
 
+  test("the line about a record that cannot be read keeps the note that set-up was completed, in the README's words too", () => {
+    const line = LINES.records.record_unreadable();
+    const advice = line.slice(line.indexOf("Restore the file"));
+    assert.match(advice, /with "setUp":true when set-up was completed here/);
+    const [, example] = /here: (\{.*\})\./.exec(advice);
+    assert.deepEqual(parseRecord(example.replace("your host name", "a.example")), { host: "a.example", setUp: true });
+    const readme = readFileSync(fileURLToPath(new URL("../README.md", import.meta.url)), "utf8");
+    assert.ok(readme.replaceAll("`", "").includes(advice), "the README does not give the same words");
+  });
+
   test("the note that set-up was completed is read, kept by a change of name, and only ever true", () => {
     const noted = JSON.stringify({ host: "a.example", setUp: true });
     assert.deepEqual(parseRecord(noted), { host: "a.example", setUp: true });

@@ -1195,6 +1195,12 @@ describe("the certificate that the volume holds", { skip: noOpenssl }, () => {
     assert.deepEqual(readKept(volume(t, made.good), DIRECTORY, NAME, now), { state: "damaged" }, "another name's certificate");
   });
 
+  test("metadata that the library cannot decode makes it damaged, so that it is set aside; other fields are taken", (t) => {
+    const withMeta = (text) => readKept(volume(t, good, (name) => writeFileSync(name(META), text)), DIRECTORY, NAME, Date.now()).state;
+    for (const meta of ["[]", '[{"sans":["a"]}]', '{"sans":"a"}', '{"sans":{}}', '{"sans":[1]}', '{"sans":["a",null]}']) assert.equal(withMeta(meta), "damaged", meta);
+    for (const meta of ["{}", '{"sans":null}', '{"sans":[]}', '{"sans":["a.example"],"issuer_data":[1],"added_later":{"a":1}}']) assert.equal(withMeta(meta), "good", meta);
+  });
+
   test("one that cannot be read is named, with why", { skip: (process.platform === "win32" || process.getuid() === 0) && "needs a user that a file can be closed to" }, (t) => {
     const at = volume(t, good, (name) => chmodSync(name(CRT), 0));
     assert.deepEqual(readKept(at, DIRECTORY, NAME, Date.now()), { state: "unreadable", file: CRT, fault: "not_readable", code: undefined });
@@ -1314,6 +1320,14 @@ describe("the folders of the volume that are tried", () => {
     const line = LINES.keptUnwritable(account);
     assert.doesNotMatch(line, /a\.person/);
     assert.match(line, /cannot be written \(EACCES, the account's folder.*chown web -R 65532:65532 \/certificates-kept/);
+  });
+
+  test("a file among the accounts' folders is no account, and the volume counts as writable", (t) => {
+    const at = folder(t);
+    mkdirSync(path.join(at, `acme/${AUTHORITY}/users/${ADDRESS}`), { recursive: true });
+    writeFileSync(path.join(at, `acme/${AUTHORITY}/users/.DS_Store`), "x");
+    assert.equal(keptProblem(at, () => writtenFolders(at, DIRECTORY, NAME)), null);
+    assert.equal(writtenFolders(at, DIRECTORY, NAME).filter(({ folder: one }) => one.startsWith(`acme/${AUTHORITY}/users/`)).length, 1);
   });
 
   test("a folder that is not there yet is no problem, and a file in a folder's place is", (t) => {

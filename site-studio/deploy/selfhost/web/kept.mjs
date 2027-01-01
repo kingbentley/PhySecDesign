@@ -31,6 +31,12 @@ export function authorityFolder(directory) {
 /** The three files, by their paths inside the volume. */
 export const keptNames = (directory, host) => ENDINGS.map((ending) => path.posix.join("certificates", authorityFolder(directory), safe(host), `${safe(host)}.${ending}`));
 
+/**
+ * Whether the library can decode `about`, the certificate's .json: an object whose `sans`, where it is there, is
+ * null or a list of names (certmagic's `CertificateResource`). It takes any other field as it is.
+ */
+const decodes = (about) => typeof about === "object" && about !== null && !Array.isArray(about) && (about.sans === undefined || about.sans === null || (Array.isArray(about.sans) && about.sans.every((name) => typeof name === "string")));
+
 /** Whether the three belong together and serve `host`: `{ notBefore, notAfter }` or null. */
 function loaded([certificate, key, meta], host) {
   try {
@@ -38,8 +44,7 @@ function loaded([certificate, key, meta], host) {
     const [leaf] = chain;
     if (!leaf.checkPrivateKey(createPrivateKey(key))) return null;
     if (leaf.checkHost(host, { subject: "never", partialWildcards: false }) === undefined) return null;
-    const about = JSON.parse(meta.toString("utf8"));
-    if (typeof about !== "object" || about === null) return null;
+    if (!decodes(JSON.parse(meta.toString("utf8")))) return null;
     return { notBefore: leaf.validFromDate.getTime(), notAfter: leaf.validToDate.getTime() };
   } catch {
     return null;
@@ -74,7 +79,8 @@ export function writtenFolders(root, directory, host) {
   const folders = ["locks", "certificates", certificates, `${certificates}/${safe(host)}`, "acme", account, `${account}/challenge_tokens`, `${account}/users`].map((folder) => ({ folder, name: `${folder}/` }));
   let users = [];
   try {
-    users = readdirSync(path.join(root, account, "users"));
+    // Folders alone, as the library reads them: a file left there, such as .DS_Store, is no account.
+    users = readdirSync(path.join(root, account, "users"), { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => entry.name);
   } catch {
     // None yet, or a folder that cannot be listed, which cannot be written either.
   }

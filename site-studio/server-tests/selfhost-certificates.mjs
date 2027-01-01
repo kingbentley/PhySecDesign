@@ -596,9 +596,12 @@ async function main() {
 
   // The way to a new certificate before its time, as README.md gives it (a new root at the authority).
   const readme = readFileSync(path.join(site, "README.md"), "utf8");
-  const anew = /docker compose (run --rm --no-deps --entrypoint mv web \/certificates-kept\/certificates \/certificates-kept\/[a-z-]+)/.exec(readme)?.[1];
+  const anew = /docker compose (run --rm --no-deps --entrypoint mv web \/certificates-kept\/certificates \/certificates-kept\/[a-z-]+)\$\(date (\+[%A-Za-z-]+)\)/.exec(readme);
   check(anew, "README.md does not give the command for a new certificate.");
-  at.compose(anew.split(" "));
+  // What the operator's shell puts in the place of $(date ...): a folder of its own each time.
+  const dated = spawnSync("date", [anew[2]], { encoding: "utf8" }).stdout.trim();
+  check(dated, "date gave nothing.");
+  at.compose(`${anew[1]}${dated}`.split(" "));
   at.compose(["restart", "web"]);
   await until("a new certificate", async () => ((reply) => reply.status === 200 && reply.serial !== beforeClosed.serial)(await ask({ host: HOST_2 })), 90, webLog);
   passed("the README's command and a restart bring a new certificate");

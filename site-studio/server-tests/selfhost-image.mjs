@@ -620,8 +620,9 @@ async function start() {
   await checkRefusals();
 }
 
-/** What the group in selfhost-https.mjs uses of this file. */
-const kit = { RUN, check, fail, passed, sleep, docker, hidden, secrets, containers, volumes, images, temporaryFolder, site, root, PLATFORM, BUNDLE_FOLDER: process.env.SELFHOST_BUNDLE, PATIENCE, CODE_LINE, ADMIN };
+/** What the groups in selfhost-https.mjs and selfhost-settings.mjs use of this file. The bundle's folder is made
+ *  absolute: Compose reads a relative one from the folder of its project, not from here. */
+const kit = { RUN, check, fail, passed, sleep, docker, hidden, secrets, containers, volumes, images, temporaryFolder, site, root, PLATFORM, BUNDLE_FOLDER: process.env.SELFHOST_BUNDLE && path.resolve(process.env.SELFHOST_BUNDLE), PATIENCE, CODE_LINE, ADMIN };
 
 const GROUPS = { start, https: () => checkHttps(kit), settings: () => checkSettings(kit) };
 

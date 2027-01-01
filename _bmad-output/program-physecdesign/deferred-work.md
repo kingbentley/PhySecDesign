@@ -2603,3 +2603,10 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   summary: A volume that fills while the server runs does not surely keep the web server from ordering a certificate that it cannot keep (D-2, 24; the epic's limit 12), and each such order counts against the authority's limit. The start and the lines try the volume with 1 MiB; Caddy's own test before an order is 10 KiB. To be looked at with what a full disk loses.
   owner: story 2.26.
   Status: open, deferred (2027-01-01; Claude, accepted on the product owner's instruction).
+
+## Deferred from: story 2.21, review of the whole story (2027-01-01)
+
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-run-site-survey-design-on-your/tickets/story-an-operator-s-settings-outlive-a-new-image-and-the-manual-le-result.md`
+  summary: Two places still answer a change whose outcome is not known as a refusal. The Users page and a project's members say "Not saved" for a success whose reply is not the declared one. My account's name change shows `internal_error`'s own text, which says to try again.
+  owner: unassigned; for the product owner, by D-6, 8 of story 2.21.
+  Status: open, deferred (2027-01-01; Claude, accepted on the product owner's instruction).

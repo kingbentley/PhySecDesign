@@ -19,6 +19,8 @@ This document decides how Site Survey Design is built, hosted and updated so tha
 
 Versions 1.0 to 2.1 are in the repository history.
 
+**Records of 2027-01-01 (still version 3.5).** For AD-1, AD-16 and AD-20, story 2.21 (the self-hosted server over HTTPS) built: two images from one Dockerfile, `app` (the runtime, the Worker bundle and the configuration) and `web` (the bundled web server, which an operator can leave out); a Unix socket on a volume between them, so that the application listens on no network port at all; and the restart policy `unless-stopped` on both containers until story 9.7, whose updater takes that work over, as without one the installation stays down after the server restarts. Docker starts again only a container that ends, so a runtime that hangs is left `unhealthy`. These are records of what was built and shown, not a new decision.
+
 **Version 3.5 (2026-12-23).** A zone's result is given as the least and the most it can achieve (K27, one sentence in AD-9), and experiment R12 covers uploaded files as well as records. Kevin approved the change through the [sprint change proposal on fixes from review](../sprint-change-proposal-2026-12-23-fixes-from-review/sprint-change-proposal-2026-12-23-fixes-from-review.md).
 
 **Records of 2026-12-19 (still version 3.4).** AD-16, AD-18 and experiment R13 record the result of story 1.18 (email by SMTP on both hosts). They are records of what was built and shown, not a new decision.

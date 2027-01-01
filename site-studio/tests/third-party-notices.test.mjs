@@ -29,7 +29,13 @@ test("the packages used only to develop, build, test and deploy are the developm
 // The self-hosted images (story 2.21, E21-REQ-57): the versions their table names, and the licence texts beside it.
 test("the images' table names the pinned versions, and the licence texts are of those versions", () => {
   const dockerfile = read("../deploy/selfhost/Dockerfile");
-  const [, caddy, node] = /caddy (\d+\.\d+\.\d+), node (\d+\.\d+\.\d+)/.exec(dockerfile);
+  // From the FROM lines, which say what is built: one version of each, whatever a comment says.
+  const pinned = (image) => [...dockerfile.matchAll(new RegExp(`^FROM ${image}:(\\d+\\.\\d+\\.\\d+)\\S*`, "gm"))].map((found) => found[1]);
+  assert.equal(pinned("caddy").length, 1);
+  assert.equal(pinned("node").length, dockerfile.match(/^FROM node:/gm).length);
+  assert.equal(new Set(pinned("node")).size, 1, `the Node stages differ: ${pinned("node")}`);
+  const [caddy] = pinned("caddy");
+  const [node] = pinned("node");
   const { packages } = JSON.parse(read("../package-lock.json"));
   const table = tableUnder("In the self-hosted images", /^\| ([^|]+) \| ([^|]+) \|/gm);
   const rows = Object.keys(table).join("\n");

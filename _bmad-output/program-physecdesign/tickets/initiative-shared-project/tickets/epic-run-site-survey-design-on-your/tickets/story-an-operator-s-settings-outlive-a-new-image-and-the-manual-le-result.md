@@ -48,7 +48,7 @@ The web server's image held no list of certificate authorities in its file syste
 
 Runs: `npm run typecheck`; `npm test` 2,398 pass, 2 skipped; `npm run test:server -- host-config client-address` 52 pass; `smoke:selfhost`, `smoke:selfhost-email`, `test:sites` pass; `smoke:selfhost-certificates` pass (329 s); the image check, all three groups, amd64, finished bundle, pass (501 s); after the last edits of the `settings` group, that group again (63 s). One earlier full run failed in `https`: 1 of 2,036 requests during a renewal got `ECONNRESET`; the group then passed (`deferred-work.md`, 2.24). The browser suite was not run: no page changed.
 
-**Time in CI.** The x64 job runs the image check and the certificates check: about 14 minutes here with a finished bundle. In CI the images are also built from source, and again for `--no-cache`. Not measured there; the limit is 20 minutes and was not raised.
+**Time in CI.** Two jobs of `.github/workflows/selfhost-image.yml`, side by side: `check`, the image check, on x64 and on arm64, with a limit of 20 minutes; and `certificates`, the certificates check, on x64, with a limit of 18 minutes. Measured on the builder's machine (x64, a finished bundle), not in CI: the image check with all three groups 501 s, the certificates check 329 s. In CI the images are also built from source, and again for `--no-cache`. Not measured there; neither limit was raised.
 
 ## Faults put in and taken out again
 
@@ -125,3 +125,44 @@ A fresh agent reviewed part 4 on 2027-01-01. All nine findings were taken (Claud
 Runs: `npm run typecheck`; `npm test` 2,426 pass, 5 skipped; the image check, groups `start` and `settings`, amd64, finished bundle, pass (179 s, 64 s). The PDF was built again, 85 pages.
 
 Not verified: a real `sudo` (its prompt may take lines pasted after it, as in steps 4 and 7), "an address of its own" for two installations, Let's Encrypt, arm64, CI, SELinux.
+
+## Review of the whole story
+
+A fresh agent reviewed the whole of story 2.21 on 2027-01-01 (4964036 and the walk's record). What follows was ruled by the orchestrator (Claude, accepted on the product owner's instruction) and built in one round. The reviewer's verdict on the twelve source criteria was not handed to the builder of these fixes and is not recorded here.
+
+| ID | Finding | What was done | Shown by |
+| --- | --- | --- | --- |
+| W1, medium | A folder `authorities/` closed to user 65532 (a copy of the source made with `umask` 027 or 077) stopped the web server on the default way, and its line gave a command for a file that was not there | A closed folder is told apart, for `authorities/` and for `certificates/`: the line gives `chmod 755 <folder>` alone, and the start is still refused. Manual, Install step 3, and the README's first start open both folders | Unit tests "a closed folder certificates/ ...", "a folder authorities/ closed to the web server" (as root with a stand-in, and as user 65532); a clone made with `umask` 077, below |
+| W2 | AD-1, AD-16 and AD-20 did not say what was built | A dated record in the architecture | Read |
+| W3 | `accepted-limits.md`, Story 2.21, row 12, still put `ACME_EMAIL` in the log | Row corrected | Read |
+| W4 | The README lacked two refusals | Added; a test finds each refusal of both `lines.mjs` in the README's table | Unit test "names every refusal of both containers" |
+| W5 | Stale comments in `start-web.mjs` and `web/paths.mjs` | Corrected, with the exit code after a hung read | Read |
+| - | A runtime that hangs without ending stays `unhealthy` | Manual, "If it does not start"; README; `accepted-limits.md`, row 18 | Read |
+| P1 | The Users page and a project's members said "Not saved" for `internal_error`, which the router can answer after the work is done | Both now say it is not known whether it was saved, as Settings, projects and tokens do (D-6, 8) | Unit tests in `users-client` and `members-client` |
+
+**A clone made with `umask` 077** (folders 700, files 600, and a finished bundle with the same modes): both images build, and everything in them that they add under `/app` is readable by their user. With `docker compose up`: the application is healthy; the web server refuses the closed `authorities/`, then the closed `certificates/`, then the certificate and the key by name; following the lines, both are healthy and the page answers over HTTPS. The Compose files and `.env` are read by the Docker command of whoever runs it. The build's own stage (`npm ci`, `npm run build`) was not run from that clone; it runs as root, and the last stage sets the modes of what it takes.
+
+Runs: `npm run typecheck`; `npm test` 2,439 pass, 8 skipped; the selfhost unit files as user 65532, 189 pass, none skipped; `npm run build`; the image check, groups `https` and `settings`, amd64, finished bundle, pass (377 s); the browser specs of the Users page and the members (`user-detail`, `user-detail-security`, `users-links`, `project-members`, `user-tokens`), Chromium, 166 pass. The PDF was built again, 86 pages.
+
+Left: `deferred-work.md`, "story 2.21, review of the whole story".
+
+## CodeRabbit, fifth round
+
+On 4964036: nine findings in its comments and one in the review's own text. The orchestrator checked all ten and took them into this round (Claude, accepted on the product owner's instruction).
+
+| No. | Finding | What was done | Shown by |
+| --- | --- | --- | --- |
+| 1 | Manual, "A second installation": Install's step 3, done again, wiped the ports set before it | Install steps 1 to 3 first, then the ports or the address, then step 4 onwards | The steps walked as written, both ways, below |
+| 2 | `installation.json` written by hand as the line said dropped the note that set-up was completed | The line and the README give `"setUp":true` for an installation whose set-up was completed, in the same words | Unit test "the line about a record that cannot be read ..." |
+| 3 | A kept certificate's `.json` that the library cannot decode was taken for good | A top-level array, or `sans` that is neither null nor a list of names, is damaged and set aside; other fields are taken | Unit test "metadata that the library cannot decode ..." |
+| 4 | A stray file among the accounts' folders made the volume count as not writable | Folders alone are taken for accounts | Unit test "a file among the accounts' folders ..." |
+| 5 | The README's command for a new certificate used one destination for ever | Date and time in the name; the certificates check puts them in as a shell would | The certificates check |
+| 6 | For two names that make one Compose project, removing `COMPOSE_PROJECT_NAME` does not help | README, manual, Compose file's comment and the refusal's line: a `COMPOSE_PROJECT_NAME` of its own, or another name | Read |
+| 7 | A relative `SELFHOST_BUNDLE` failed in the two Compose groups | Made absolute where the kit is made | The image check run with a relative one |
+| 8 | The licences test read the versions from a comment | From the `FROM` lines, all Node stages alike | A changed Node stage fails it |
+| 9 | "Time in CI" named neither both jobs nor their limits | Rewritten above | Read |
+| 10 | After a new image the `settings` group saved the mail server again before sending, so it did not show that the saved password lasts | The test message is sent with the settings as saved; outcome and count are checked | Group `settings`; with another `DEPLOYMENT_KEY` after the new image it fails ("503 deployment_key_mismatch") |
+
+**The second installation, walked** with the manual's commands, on Linux x64 with certificate files made for the walk and a ready-made application (an editor's changes made by `sed`): by other ports, and by an address of its own (127.0.0.1 and 127.0.0.2). Each way both installations say `(healthy)` twice and answer at their own names.
+
+Runs after these: `npm run typecheck`; `npm test` 2,442 pass, 8 skipped; the selfhost unit files as user 65532, 192 pass, none skipped; the image check, groups `https` and `settings`, amd64, a relative `SELFHOST_BUNDLE`, pass (343 s); the certificates check, pass (339 s). The PDF was built again, 86 pages.

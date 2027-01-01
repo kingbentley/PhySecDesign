@@ -473,11 +473,12 @@ Each installation is separate: its own records, its own people and its own set-u
 
    If you copy the first installation's folder instead, open the copied `.env` and remove the lines `COMPOSE_PROJECT_NAME` and `SITE_HOST_BEFORE` before you start anything. With `COMPOSE_PROJECT_NAME` left in, the second folder takes over the first one's containers: its application says "These records belong to …", and the first installation is down. Its records are not changed. Remove the line, type `docker compose up -d` in the **first** installation's folder, and only then go on with the second. `cp` may say "Permission denied" for `certificates/private-key.pem`: that is right, as the second installation needs a certificate and key of its own.
 
-2. Give it a host name of its own, with its own DNS entry.
-3. Give it its own way in. Choose one:
+2. Give it a host name of its own, with its own DNS entry. If the new name and the first one differ only in where their dots stand (`ab.example.com` and `a.bexample.com`), Docker takes them for one installation: choose another name, or, after step 3, add the line `COMPOSE_PROJECT_NAME=site-survey-second` to the second `.env`, and keep it for good.
+3. Do steps 1 to 3 of [Install](#install) in the second copy's folder. Step 3 makes its `.env`. Do not start anything yet.
+4. Give it its own way in. Choose one:
    - **Other ports:** in the second `.env`, set `HTTP_PORT=8080` and `HTTPS_PORT=8443`. People type the port in the address, as in `https://plans.example.com:8443`. Let's Encrypt cannot be used on other ports: use your own certificate files (`CERTIFICATES=files`).
    - **An address of its own:** if the server has two IP addresses, set `LISTEN_ADDRESS` in **both** `.env` files, each to one of them. Then type `docker compose up -d` in the first installation's folder.
-4. Do [Install](#install) from step 3 on, in the second copy's folder, with a deployment key of its own. The commands of this chapter act on the installation whose folder you are in.
+5. Go on with [Install](#install) from step 4, in the second copy's folder, with a deployment key of its own. The commands of this chapter act on the installation whose folder you are in.
 
 **It worked when** `docker compose ps` says `(healthy)` twice in each of the two folders.
 
