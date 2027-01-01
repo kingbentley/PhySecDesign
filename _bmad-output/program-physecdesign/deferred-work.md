@@ -2217,9 +2217,10 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-keep-unsaved-edits-through/tickets/story-names-of-buildings-and-floors-are-saved-like-every-other-edit.md`
   summary: A name can be a conflict. A rename that someone else's change holds back shows the person's name on their page and nothing more of it is sent until a reload, where until story 8 a new form could rename it.
   owner: version 6 story 2.5.
-  Status: open, deferred (2026-12-28; Claude, accepted on the product owner's instruction).
+  Status: done (2027-01-01; Claude, accepted on the product owner's instruction).
   update (2026-12-31, story 2.5 refined): taken by story 2.5, stories 2 and 3 (E05-REQ-11, 24): Rename of a name in Conflict opens the comparison.
   update (2026-12-31, story 2.5, story 2, built; SCRUM-448): a name in Conflict has Compare in the list of floors, and Rename opens the comparison in place of the form. Until story 3 offers a side, only a reload ends it.
+  update (2027-01-01, story 2.5, story 3, built; SCRUM-449): a side is chosen in the comparison, and the name is sent on the version shown (E05-REQ-24).
 
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-keep-unsaved-edits-through/tickets/story-names-of-buildings-and-floors-are-saved-like-every-other-edit.md`
   summary: Deletion of buildings and floors. The queue never sends one for a name (`isKept` of `itemKinds.js`), and only an item the store has nothing of goes from the page. A new building found without its first floor has that floor taken off the page and nothing sent for it. Deleting will need a rule for what the page holds on a floor that goes, and for an open form on one. `mayHold` still answers the values of an addition without an answer after the item was deleted: only the forms of names ask it, so it has to be settled with their deletion.
@@ -2408,9 +2409,10 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-see-other-people-s-changes/epic-see-other-people-s-changes.md`
   summary: An edit whose item someone else changed or deleted is listed with that person's name, and the news stands beside it in the queue (E04-REQ-21, 34). It becomes a conflict. So does an edit finished on an item whose news waited (E04-REQ-25), which until then can only be copied or given up by a reload. A kept entry says "someone else" and holds no name.
   owner: version 6 story 2.5.
-  Status: open, deferred (2026-12-29; Claude, accepted on the product owner's instruction).
+  Status: done (2027-01-01; Claude, accepted on the product owner's instruction).
   update (2026-12-31, story 2.5 refined): taken by story 2.5, stories 2 and 3 (E05-REQ-08, 13, 21 to 34). A kept entry still holds no name: put back, it says "changed since your edit".
   update (2026-12-31, story 2.5, story 2, built; SCRUM-448): such an edit reads Conflict and can be compared. Choosing is story 3's.
+  update (2027-01-01, story 2.5, story 3, built; SCRUM-449): ended by the person's choice (E05-REQ-21 to 34). Kept edits are story 4's, under their own entries.
 
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-see-other-people-s-changes/epic-see-other-people-s-changes.md`
   summary: Nobody can delete a building or a floor yet, so the intake has the row and no case. Deleting needs a rule for the floor that is shown, has a form open, or holds unsaved edits when its deletion arrives. Once floors are loaded one at a time, a check still answers the changes of every floor: news for one that is not loaded must not be lost, nor be taken for all of what it holds.
@@ -2557,8 +2559,9 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-resolve-a-conflict-without/tickets/story-what-the-page-knows-of-the-saved-version-has-one-place-result.md`
   summary: What the comparison reads of the saved version has three shapes besides the full one. `theirs` of a check has `version`, `values`, `by`, `at`; of a reading `version` and `values` alone, and of an item that the reading found gone `values: null` alone; a reply that did not find the item gives `values: null` too. After a refusal as changed there is none until the next check (E05-REQ-17). A check that is older than what a reading found adds no name, so a row can say "someone else" where it named the colleague of an earlier version.
   owner: version 6 story 2.5 (story 3).
-  Status: open, deferred (2026-12-31; Claude, accepted on the product owner's instruction).
+  Status: done (2027-01-01; Claude, accepted on the product owner's instruction).
   update (2026-12-31, story 2.5, story 2, built; SCRUM-448): the comparison reads all three: with no `theirs` it says that the saved version is being loaded, without `by` that the item was changed or deleted since, and of a deletion it uses no version. What is left is story 3's: what it applies names a version, which a deletion may not have; and a choice can be offered on a reading's values, which name nobody.
+  update (2027-01-01, story 2.5, story 3, built; SCRUM-449): a press names the version and values shown; a deletion is shown once and there is one, as an identifier is never used again, so it is named by being a deletion; a choice is offered on a reading's values too, and says nobody.
 
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-resolve-a-conflict-without/tickets/story-what-the-page-knows-of-the-saved-version-has-one-place-result.md`
   summary: Five seeds of the queue's random runs failed when run with ten times the seeds, in the same words with the queue before story 2.5 and after it. All five were faults of the runs, none of the queue. `project-save-settles` seeds 339 and 1318: the run did not count the person's own later edit of a held wall as leave to send it (nothing was against E03-REQ-12). Seed 2628 of the same file: a refusal by design, in runs where most replies cannot be read. `news-runs` seeds 2910 and 8440: the run did not call `judgeNews` as a use ended with the role, which `App.jsx` does.
@@ -2570,4 +2573,12 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-resolve-a-conflict-without/tickets/story-a-clash-is-shown-side-by-side-result.md`
   summary: A text typed and kept since the right to edit was lost is no value of the page's, so the comparison of an item in Conflict does not show it under "Yours"; the list and Copy have it. Story 3 settles what choosing means for such an item: "Save again" or a new value takes the text up.
   owner: version 6 story 2.5 (story 3).
-  Status: open, deferred (2026-12-31; Claude, accepted on the product owner's instruction).
+  Status: done (2027-01-01; Claude, accepted on the product owner's instruction).
+  update (2027-01-01, story 2.5, story 3, built; SCRUM-449): such an item is in use (E05-REQ-32): no press does anything, and the panel says to choose "Save again" or type the value again, which makes it the person's value.
+
+## Deferred from: story 2.5, story 3 (2027-01-01)
+
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-resolve-a-conflict-without/tickets/story-i-choose-what-to-keep-and-nothing-is-written-over-unseen-result.md`
+  summary: A switch's copper ports and PoE ports are now one value of `together` (`itemKinds.js`), as the page cannot read a switch with more PoE ports than copper ports. E05-REQ-38 keeps all of such a value where a part of it was changed: a kept edit of one port count holds the other too, and putting it back must not make such a switch either. The epic's list under E05-REQ-15 does not name the ports.
+  owner: version 6 story 2.5 (story 4).
+  Status: open, deferred (2027-01-01; Claude, accepted on the product owner's instruction).

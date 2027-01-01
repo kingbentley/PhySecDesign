@@ -608,7 +608,8 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
       if (!use.keep && !(use.isDelete && now.isDeletedHere)) return { refused: 'changed' };
       const held = { version: now.saved.version, values: entry.theirs.values };
       // Of the person's values those they chose, and no other: not what was sent and refused, and has been set back since.
-      const values = { ...held.values, ...Object.fromEntries((use.keep ?? []).map(name => [name, now.mine[name]])) };
+      // A row may name a value that this item does not have, as a reader has no sensor width.
+      const values = { ...held.values, ...Object.fromEntries((use.keep ?? []).filter(name => Object.hasOwn(now.mine, name)).map(name => [name, now.mine[name]])) };
       const object = objectWith(entry, entry.id, values);
       settleAs(entry, held);
       if (use.isDelete) {

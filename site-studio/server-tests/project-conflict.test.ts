@@ -504,7 +504,7 @@ function kindPage(item: string, id: string, values: Obj) {
     id: PROJECT, name: "Plant", serverTime: SERVER_TIME,
     buildings: [{ id: BUILDING, version: 1, name: nameOf("Building A") }],
     floors: [{ id: FLOOR, version: 1, name: nameOf("Ground floor"), buildingId: BUILDING }],
-    items: [served("device", C1, 1, camera), served("device", C2, 1, { ...camera, name: "Door", ...POINT(2) }), ...(item === "device" || item === "building" || item === "floor" ? [] : [served(item, id, 1, values)])],
+    items: [served("device", C1, 1, item === "device" ? values : camera), served("device", C2, 1, { ...camera, name: "Door", ...POINT(2) }), ...(item === "device" || item === "building" || item === "floor" ? [] : [served(item, id, 1, values)])],
   };
   const sent: Obj[] = [];
   const answers: ((reply: unknown) => void)[] = [];
@@ -550,6 +550,8 @@ const KINDS: [string, string, Obj, Obj, Obj, string[], Obj][] = [
   ["a camera: its name as own, its height as saved", "device", camera, { name: "Mine", height: 4 }, { height: 7, bearing: 90 }, ["name"], { name: "Mine" }],
   ["a camera's position, of which the other changed one part: the whole as shown under Yours", "device", camera, { lat: POINT(5).lat, lng: POINT(5).lng - 0.001 }, { lat: POINT(7).lat }, ["lat", "lng"], { lat: POINT(5).lat, lng: POINT(5).lng - 0.001 }],
   ["a camera's lens", "device", camera, { lens: 8, fov: 40 }, { lens: 6 }, ["lens", "sensorWidth", "fov"], { lens: 8, fov: 40 }],
+  // A reader has a lens and no sensor width, which the row of its lens names all the same.
+  ["a reader's lens", "device", { type: "reader", name: "R", ...POINT(1), bearing: 180, height: 3, fov: 72, range: 28, lens: 4, catalogId: "", model: "Generic", mounting: "", requirement: "", notes: "", status: "proposed", networked: true, poeWatts: 5 }, { lens: 8, fov: 40 }, { lens: 6 }, ["lens", "sensorWidth", "fov"], { lens: 8, fov: 40 }],
   ["a wall", "obstruction", { type: "wall", name: "W", points: [POINT(1), POINT(2)], height: 3, blocksViews: true }, { height: 4, name: "Mine" }, { blocksViews: false }, ["height"], { height: 4 }],
   ["a route's path, of which the other changed a part", "route", { name: "R", fromDeviceId: C1, toDeviceId: C2, via: [], cableType: "cat6", slackPercent: 10 }, { via: [POINT(3)] }, { fromDeviceId: C2, toDeviceId: C1, slackPercent: 20 }, ["fromDeviceId", "toDeviceId", "via"], { fromDeviceId: C1, toDeviceId: C2, via: [POINT(3)] }],
   ["a zone", "zone", { name: "Z", type: "other", targetLevel: null, targetPercent: 80, points: ring(1) }, { targetPercent: 90, name: "Mine" }, { points: ring(2) }, ["targetPercent"], { targetPercent: 90 }],
@@ -583,6 +585,8 @@ describe("every kind of item (E05-REQ-23, 24)", () => {
       // The page has the saved values with the chosen own ones over them.
       const chosen = Object.fromEntries(keep.filter((name) => name in data.mine).map((name) => [name, data.mine[name]]));
       expect(other.values()).toEqual({ ...data.saved!.values, ...chosen });
+      // The queue holds no name that the kind does not have: with one, the item would never again be as the store has it.
+      expect(Object.entries(other.queue.unsaved({ item, id }).page).filter(([, value]) => value === undefined)).toEqual([]);
     });
   }
 
@@ -651,7 +655,7 @@ describe("the other cells of the table (E05-REQ-34)", () => {
 });
 
 describe("a route and a zone that were deleted are added again (E05-REQ-30)", () => {
-  for (const [what, item, values, mine] of [KINDS[4]!, KINDS[5]!].map(([what, item, values, mine]) => [what, item, values, mine] as const)) {
+  for (const [what, item, values, mine] of [KINDS[5]!, KINDS[6]!].map(([what, item, values, mine]) => [what, item, values, mine] as const)) {
     it(`${item}: ${what}`, async () => {
       const page = kindPage(item, ITEM, values);
       await page.edit(mine);
