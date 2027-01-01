@@ -165,7 +165,7 @@ test("values are shown whole, unrounded and as text (E05-REQ-12)", () => {
   assert.equal(textOf(row.saved), "left empty");
   const device = all("device", 0);
   const [height] = comparison("device", { base: device, mine: { ...device, height: 3.0000000001 }, saved: { version: 2, values: { ...device, height: 3.0000000002 } } }, page).own;
-  assert.deepEqual([textOf(height.mine), textOf(height.saved)], ["3.0000000001", "3.0000000002"]);
+  assert.deepEqual([textOf(height.mine), textOf(height.saved)], ["3.0000000001 m", "3.0000000002 m"]);
   const [anchor] = comparison("note", { base: note, mine: { ...note, anchor: { kind: "device", deviceId: "00000000-0000-4000-8000-000000000000" } }, saved: { version: 2, values: { ...note, anchor: { kind: "point", ...at(1) } } } }, page).own;
   assert.equal(textOf(anchor.mine), "device a device that is not on this page");
 });

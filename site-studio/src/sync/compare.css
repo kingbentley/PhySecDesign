@@ -31,10 +31,21 @@
 .compare-sketch path{fill:none;stroke-linejoin:round}
 path.compare-line-saved,.compare-line-saved path{stroke:var(--color-text);stroke-width:4px}
 path.compare-line-mine,.compare-line-mine path{stroke:var(--color-accent);stroke-width:2.5px;stroke-dasharray:6 4}
-.compare-done{align-self:flex-end;justify-content:center;min-height:var(--target-desktop);padding:0 18px}
+.compare-rows{display:flex;flex-direction:column;gap:12px}
+.compare-rows:empty{display:none}
+.compare-panel .compare-again{color:var(--color-warning-text);font-weight:700}
+.compare-choice{display:flex;align-items:center;gap:8px;min-height:var(--target-desktop);cursor:pointer}
+.compare-choice input{flex:none;width:20px;height:20px;margin:0;accent-color:var(--color-accent)}
+.compare-panel .compare-side-name:has(.compare-choice){padding-top:0}
+.compare-values{display:flex;flex-direction:column;gap:2px}
+.compare-refused:empty{position:absolute}
+.compare-panel .compare-refused p,.compare-panel .compare-viewer{padding:8px 10px;font-weight:600}
+.compare-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px}
+.compare-done,.compare-action{justify-content:center;min-height:var(--target-desktop);padding:0 18px}
+.compare-done{margin-right:auto}
 @media(max-width:850px){
   .compare-backdrop{padding:12px 8px}
   .compare-panel{padding:16px 12px}
   .compare-close{width:var(--target-field);min-height:var(--target-field)}
-  .compare-done{min-height:var(--target-field)}
+  .compare-done,.compare-action,.compare-choice{min-height:var(--target-field)}
 }

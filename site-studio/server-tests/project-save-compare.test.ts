@@ -116,7 +116,7 @@ describe("the four things are of one moment (E05-REQ-12, 17)", () => {
     let data = comparing(page)!;
     expect([data.by, data.at, data.sent]).toEqual([by, at, []]);
     const view = comparison("obstruction", data);
-    expect(view.own.map(({ key, whose, saved, mine }) => [key, whose, saved, mine])).toEqual([["height", "own", [{ label: null, text: "3" }], [{ label: null, text: "4" }]]]);
+    expect(view.own.map(({ key, whose, saved, mine }) => [key, whose, saved, mine])).toEqual([["height", "own", [{ label: null, text: "3 m" }], [{ label: null, text: "4 m" }]]]);
     expect(view.other.map(({ key, saved, mine }) => [key, saved, mine])).toEqual([["blocksViews", [{ label: null, text: "No" }], null]]);
     // What the page is told of the row changes with it, so that the comparison is drawn again.
     const told = () => (page.list()[0]!.row as unknown as { seen: string }).seen;
@@ -124,7 +124,7 @@ describe("the four things are of one moment (E05-REQ-12, 17)", () => {
     await news(page, operation([wall(WALL, 3, { blocksViews: false, height: 9 })]));
     expect(told()).not.toBe(before);
     data = comparing(page)!;
-    expect(comparison("obstruction", data).own.map(({ whose, saved }) => [whose, saved![0]!.text])).toEqual([["both", "9"]]);
+    expect(comparison("obstruction", data).own.map(({ whose, saved }) => [whose, saved![0]!.text])).toEqual([["both", "9 m"]]);
     expect([data.saved!.version, data.base, data.mine.height]).toEqual([3, expect.objectContaining({ height: 3 }), 4]);
   });
 

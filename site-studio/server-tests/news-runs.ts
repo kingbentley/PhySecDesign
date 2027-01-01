@@ -7,8 +7,9 @@ import type { ProjectRoom } from "../server/project-room/ProjectRoom";
 import { NO_ANSWER } from "../src/admin/postJson.js";
 import { createItemQueue } from "../src/projects/projectChanges.js";
 import { nameRemoved, sharedProjectModel, withAdded, withName } from "../src/projects/sharedProject.js";
+import { comparison, heldChoices } from "../src/sync/conflict.js";
 import { ITEM_KINDS, everyItemIn, objectOf, takeLabels, withItem, withNumbers, withPlaced, withPutBack, withTakenIn } from "../src/sync/itemKinds.js";
-import { itemKey, SAVING } from "../src/sync/saveState.js";
+import { CONFLICT, itemKey, SAVING } from "../src/sync/saveState.js";
 import { refused, settled, SERVER_TIME, uuid } from "./save-queue-helpers";
 
 // Others' changes at random (version 6 story 2.4, story 2; INV-1 to INV-3; E04-REQ-15 to 28), run by the two files
@@ -32,6 +33,13 @@ import { refused, settled, SERVER_TIME, uuid } from "./save-queue-helpers";
 // the end, with everything answered and nothing begun, each page shows each item as the store holds it or lists it, what it
 // lists was edited there and keeps something of the person's that the store does not have, `known` answers the store's
 // present, and none is being saved for ever.
+//
+// With `chooses` (version 6 story 2.5, story 3; project-conflict-random.test.ts) the person also opens the comparison of an
+// item in conflict, looks at it again, and presses one of its buttons, at random moments, also on what was drawn some steps
+// before. Checked besides: no value is sent that the person did not choose or edit since they chose; no change goes on
+// another version than the one compared; a press that is taken was for the values shown, and the page then has the saved
+// ones with the chosen own ones over them, so that nothing that only the other changed is taken back; and at the end every
+// conflict has its saved version, can be ended, and is.
 
 const tally: Record<string, number> = {};
 const count = (what: string, by = 1) => { tally[what] = (tally[what] ?? 0) + by; };
@@ -103,7 +111,7 @@ function seedIdentifiers(seed: number) {
   vi.spyOn(crypto, "randomUUID").mockImplementation(() => `${hex(8)}-${hex(4)}-4${hex(3)}-8${hex(3)}-${hex(12)}`);
 }
 
-async function run(seed: number, room: ProjectRoom, projectId: string) {
+async function run(seed: number, room: ProjectRoom, projectId: string, chooses = false) {
   serial = 0;
   const random = randomFrom(seed);
   const pick = <T>(of: T[]) => of[Math.floor(random() * of.length)]!;
@@ -195,6 +203,16 @@ async function run(seed: number, room: ProjectRoom, projectId: string) {
     const settled_ = new Set<string>();
     const edits = new Map<string, { fields: Obj | null; from: number }>();
     const wrong: string[] = [];
+    /** Of each item, the values that the person edited since the page was opened, or since they last chose, and chose then. */
+    const own = new Map<string, Set<string>>();
+    /** The version that a choice was made on, until its change is sent or the item is no longer on its way. */
+    const mustBe = new Map<string, number>();
+    /** The comparison that is open, with what it was last drawn with; and what has been chosen in it. */
+    let panel: { ref: Ref; data: Obj; memo: Obj } | null = null;
+    /** The items chosen in a comparison and not saved or in conflict again. */
+    const saving = new Set<string>();
+    /** How each item in conflict, or chosen and not saved yet, stood at the last step. */
+    const stood = new Map<string, string>();
     /** The latest version of each item that the queue was told of by a reply or a check, with its values. A reading is taken
      * for the items it was made for alone, so it counts for nothing here. */
     const told = new Map<string, { version: number; values: Obj | null }>();
@@ -214,7 +232,10 @@ async function run(seed: number, room: ProjectRoom, projectId: string) {
       contents: shared,
       accountId: who,
       mayEdit: () => mayEdit,
-      onStates: (states: Obj[]) => void (rows = states),
+      onStates: (states: Obj[]) => {
+        rows = states;
+        for (const kept of [mustBe, saving]) for (const key of [...kept.keys()]) if (!states.some((row) => itemKey(row as never) === key && row.state !== CONFLICT)) kept.delete(key);
+      },
       drawNow: () => { checkRule(); if (renders.length) render(); },
       // As the page does (flushSync): with what was set before it, in order.
       onTakeIn: (items: unknown) => { checkRule(); renders.push((now) => withTakenIn(now as never, items as never) as never); render(); },
@@ -240,6 +261,11 @@ async function run(seed: number, room: ProjectRoom, projectId: string) {
         if (!touched.has(key)) wrong.push(`${key} was sent and nobody edited it here`);
         if (change.action === "add" && told.get(key)?.values === null) wrong.push(`${key} is added again, though known to be deleted`);
         if (change.action === "delete" && !removed.has(key)) wrong.push(`${key} is deleted, which nobody did here`);
+        if (chooses && change.action === "change") for (const name of Object.keys(change.values)) if (!own.get(key)?.has(name)) wrong.push(`${key}: ${name} is sent, which was neither edited nor chosen`);
+        if (change.action !== "add" && mustBe.has(key)) {
+          if (change.version !== mustBe.get(key)) wrong.push(`${key}: chosen on version ${mustBe.get(key)}, and sent on ${change.version}`);
+          mustBe.delete(key);
+        }
         if (change.action !== "add") {
           const at = history.get(key)?.find((one) => one.version === change.version);
           const values = at?.values ?? null;
@@ -271,6 +297,8 @@ async function run(seed: number, room: ProjectRoom, projectId: string) {
       if (current && fields !== null && !added.has(key) && has(valuesOf(current.item, current.object), fields)) return;
       touched.add(key);
       settled_.delete(key);
+      if (fields !== null) own.set(key, new Set([...(own.get(key) ?? []), ...Object.keys(fields)]));
+      if (chooses && rows.some((row) => itemKey(row as never) === key && row.state === CONFLICT)) count(`own edit on ${standing(key)}`);
       if (fields === null) removed.add(key);
       const before = edits.get(key);
       const from = before?.from ?? Math.max(0, (history.get(key)?.length ?? 0) - 1);
@@ -283,6 +311,89 @@ async function run(seed: number, room: ProjectRoom, projectId: string) {
       else count("edit not drawn at once");
     };
     const isListed = (key: string) => rows.some((row) => itemKey(row as never) === key);
+    const refOf = (key: string): Ref => { const [item, id] = key.split(" ") as [string, string]; return { item, id, floorId: rows.find((row) => itemKey(row as never) === key)?.floorId ?? null }; };
+    const standing = (key: string) => {
+      const data = queue.comparing(refOf(key));
+      if (!data) return isListed(key) ? "not a conflict" : "over";
+      return data.saved === null ? "waiting" : data.saved.values === null ? "gone" : data.isDeletedHere ? "deleted here" : "both known";
+    };
+    /** The comparison is drawn, as the panel does it: what is chosen beforehand, and what no longer holds (conflict.js). */
+    const draw = (ref: Ref, memo: Obj) => {
+      const data = queue.comparing(ref);
+      if (!data) return null;
+      const view = comparison(ref.item, data);
+      const chosen = heldChoices(memo as never, data, view, mayEdit) as Obj;
+      // What the person has seen: a change may go on this version from now on.
+      if (data.saved?.values) shown.add(`${itemKey(ref as never)} ${text(data.saved.values)}`);
+      return { ref, data: data as Obj, memo: chosen, view: view as Obj };
+    };
+    /** A press in the comparison as it was last drawn, every value that has no side being given one. */
+    function press() {
+      const { ref, data, memo } = panel!;
+      const key = itemKey(ref as never);
+      const view = comparison(ref.item, data as never) as unknown as Obj;
+      if (view.state === "waiting") return;
+      const how = standing(key);
+      let use: Obj;
+      if (view.state === "gone") use = chance(0.5) && DELETABLE.includes(ref.item) ? { addAs: uuid() } : { isLetGo: true };
+      else if (data.isDeletedHere && chance(0.5)) use = { isDelete: true };
+      else {
+        const saved = chance(0.25);
+        use = { keep: (view.own as Obj[]).flatMap((row) => {
+          const side = saved ? "saved" : memo[row.key]?.side && chance(0.5) ? memo[row.key].side : chance(0.6) ? "mine" : "saved";
+          return side === "mine" ? row.names : [];
+        }) };
+      }
+      const what = use.addAs ? "add again" : use.isLetGo ? "let go" : use.isDelete ? "delete" : use.keep.length ? "own values" : "all saved";
+      const before = find(key);
+      const page_ = before ? text(valuesOf(before.item, before.object)) : null;
+      const sentBefore = sent.length;
+      const drawn = !renders.length;
+      const made = queue.choose(ref, data, use);
+      log.push(`${who} presses ${what} on ${ref.item} ${ref.id.slice(0, 4)}: ${made.refused ?? "taken"}`);
+      if (made.refused) {
+        count(`press refused ${made.refused}`);
+        const after = find(key);
+        if (drawn) expect([sent.length, after ? text(valuesOf(after.item, after.object)) : null], said(`${who}: a press that was refused`)).toEqual([sentBefore, page_]);
+        return;
+      }
+      panel = null;
+      count(`press ${how}: ${what}`);
+      count(`chosen ${ref.item}`);
+      const now = find(key);
+      const values = now ? valuesOf(now.item, now.object) : null;
+      // The values shown are the ones the store had at that version.
+      if (data.saved.values) {
+        const at = history.get(key)!.find((one) => one.version === data.saved.version);
+        expect(text(at?.values), said(`${who}: ${key} was shown with other values than version ${data.saved.version} has`)).toBe(text(data.saved.values));
+      }
+      if (drawn) expect(page_ === null ? null : page_, said(`${who}: ${key} was not as shown`)).toBe(text(data.mine));
+      const from = history.get(key)?.findIndex((one) => one.version === data.saved.version) ?? 0;
+      own.set(key, new Set(use.keep ?? []));
+      edits.delete(key);
+      if (use.keep) {
+        const chosen = Object.fromEntries((use.keep as string[]).map((name) => [name, data.mine[name]]));
+        // All that only the other changed is as the store has it.
+        expect(text(values), said(`${who}: ${key} is not the saved values with the chosen ones over them`)).toBe(text(JSON.parse(JSON.stringify({ ...data.saved.values, ...chosen }))));
+        removed.delete(key);
+        if (use.keep.length) edits.set(key, { fields: JSON.parse(JSON.stringify(chosen)), from });
+        if (made.isSent) { mustBe.set(key, data.saved.version); saving.add(key); }
+      } else {
+        expect(values, said(`${who}: ${key} stays on the page`)).toBeNull();
+        if (use.isDelete) { edits.set(key, { fields: null, from }); mustBe.set(key, data.saved.version); saving.add(key); }
+        else removed.add(key);
+      }
+      if (use.addAs) {
+        const added_ = `${ref.item} ${use.addAs}`;
+        added.add(added_);
+        touched.add(added_);
+        const again = find(added_);
+        expect(again ? text(valuesOf(again.item, again.object)) : null, said(`${who}: ${added_} is not added with the person's values`)).toBe(text(data.mine));
+        own.set(added_, new Set(Object.keys(data.mine)));
+        edits.set(added_, { fields: data.mine, from: 0 });
+      }
+      see();
+    }
     const items = () => everyItemIn(project as never) as unknown as (Ref & { object: Obj })[];
 
     /** What the queue answers that the store holds, or held: it was so at the version said. */
@@ -307,6 +418,47 @@ async function run(seed: number, room: ProjectRoom, projectId: string) {
       take: () => { if (!renders.length) return false; render(); return true; },
       isQuiet: () => !renders.length && !sent.some((one) => one.reply !== "gone") && !late.length && !readings.length && !clocks.length && !putOff.length && !check && !parts.length,
       /** A value of an item is changed, as a field or a handle does it: over what the page has as it draws it. */
+      open() {
+        const conflicts = rows.filter((row) => row.state === CONFLICT);
+        if (!conflicts.length) return;
+        const row = pick(conflicts) as unknown as Ref;
+        panel = draw({ item: row.item, id: row.id, floorId: row.floorId }, {});
+        count("opened");
+      },
+      /** The panel is drawn again, if it is open: what came meanwhile is on it. */
+      lookAt() {
+        if (panel) panel = draw(panel.ref, panel.memo);
+      },
+      choose() {
+        if (!panel) self.open();
+        if (panel) press();
+        if (panel && chance(0.5)) self.lookAt();
+      },
+      /** Every conflict is ended, as a person would who looks at each and presses. */
+      endConflicts() {
+        for (const row of rows.filter((each) => each.state === CONFLICT) as unknown as Ref[]) {
+          // The list may have lost it to an earlier press.
+          panel = draw({ item: row.item, id: row.id, floorId: row.floorId }, {});
+          if (!panel) continue;
+          expect(panel.data.saved, said(`${who}: ${row.item} ${row.id} is in conflict and its saved version is not known, with everything answered`)).not.toBeNull();
+          count("ended at the end");
+          press();
+        }
+      },
+      /** The keys of the items chosen and not sent yet, for the agent to change or delete under the choice. */
+      onItsWay: () => [...mustBe.keys()],
+      conflicts: () => rows.filter((row) => row.state === CONFLICT).length,
+      /** What became of each conflict, and of each choice, since the last step: a cell of the table of conflict.js each. */
+      tallyStates() {
+        const keys = new Set([...stood.keys(), ...saving, ...rows.filter((row) => row.state === CONFLICT).map((row) => itemKey(row as never))]);
+        for (const key of keys) {
+          const was = stood.get(key);
+          const now = saving.has(key) ? "being saved" : standing(key);
+          if (was && was !== now) count(`went ${was} -> ${now}`);
+          if (now === "over" || now === "not a conflict") stood.delete(key);
+          else stood.set(key, now);
+        }
+      },
       change() {
         if (!mayEdit) return;
         const one = pick(items().filter(({ item }) => SAVED.includes(item)));
@@ -538,6 +690,7 @@ async function run(seed: number, room: ProjectRoom, projectId: string) {
         const changeRole = async () => {
           if (!changed) return;
           log.push(`${who} may ${may}`);
+          if (!may && chooses) for (const row of rows) if (row.state === CONFLICT) count(`role lost on ${standing(itemKey(row as never))}`);
           if (may) queue.resume();
           else {
             inUse.clear();
@@ -689,6 +842,7 @@ async function run(seed: number, room: ProjectRoom, projectId: string) {
   const acts = [
     ["change", 16], ["add", 8], ["remove", 5], ["rename", 3], ["begin", 7], ["end", 5], ["process", 14], ["deliver", 13], ["arrive", 3], ["read", 4],
     ["send", 12], ["answer", 11], ["tell", 5], ["settings", 12], ["hide", 1], ["pass", 6], ["takeRole", 1], ["giveRole", 1], ["sendAgain", 1], ["resume", 2], ["take", 6],
+    ...(chooses ? [["open", 14], ["lookAt", 6], ["choose", 24]] as const : []),
   ] as const;
   const total = acts.reduce((sum, [, weight]) => sum + weight, 0);
   // Only a page that something happened to is looked at: a check is most of what a run costs.
@@ -697,18 +851,27 @@ async function run(seed: number, room: ProjectRoom, projectId: string) {
     for (const one of pages) if ((chance(0.65) && one.take()) || one === acted) one.check();
     // What a callback of either queue noted, at every step: it is cheap, and says which step did it (TESTING.md).
     for (const one of pages) expect(one.wrong, said("noted")).toEqual([]);
+    if (chooses) for (const one of pages) one.tallyStates();
   };
   for (let turn = 0; turn < STEPS; turn += 1) {
     let acted: (typeof pages)[number] | undefined;
     // Now and then the agent changes or deletes what a page added and has not heard of.
     const unheard = new Set(pages.flatMap((page) => page.unheard()));
     const fresh = unheard.size && chance(0.2) ? (contents().items as Obj[]).filter((each) => unheard.has(itemKey(each as never))) : [];
-    if (fresh.length) {
+    const under = chooses && chance(0.3) ? (contents().items as Obj[]).filter((each) => pages.some((page) => page.onItsWay().includes(itemKey(each as never)))) : [];
+    if (under.length) {
+      // Changed once more, after the press and before the store has the chosen values (E05-REQ-28).
+      const one = pick(under);
+      if (DELETABLE.includes(one.item) && chance(0.3)) await agent([{ action: "delete", item: one.item, id: one.id, version: one.version }]);
+      else await agent([{ action: "change", item: one.item, id: one.id, version: one.version, values: pick(CHANGES[one.item]!)(pick) }]);
+      count("changed under a choice");
+      log.push(`agent acts on ${one.item} ${one.id.slice(0, 4)}, just chosen`);
+    } else if (fresh.length) {
       const one = pick(fresh);
       if (DELETABLE.includes(one.item) && chance(0.6)) await agent([{ action: "delete", item: one.item, id: one.id, version: one.version }]);
       else await agent([{ action: "change", item: one.item, id: one.id, version: one.version, values: pick(CHANGES[one.item]!)(pick) }]);
       log.push(`agent acts on ${one.item} ${one.id.slice(0, 4)}, which a page has not heard of`);
-    } else if (chance(0.09)) {
+    } else if (chance(chooses ? 0.16 : 0.09)) {
       const store = contents();
       const items = store.items as Obj[];
       // More often one that a person is at.
@@ -741,7 +904,7 @@ async function run(seed: number, room: ProjectRoom, projectId: string) {
       const [act] = acts.find(([, weight]) => (at -= weight) < 0)!;
       acted = pick(pages);
       // What the person set before is drawn by the time they do the next thing.
-      if (["change", "add", "remove", "rename", "begin", "end", "settings", "sendAgain"].includes(act)) acted.take();
+      if (["change", "add", "remove", "rename", "begin", "end", "settings", "sendAgain", "open", "lookAt"].includes(act) || (act === "choose" && chance(0.5))) acted.take();
       await acted[act]();
     }
     await step(acted);
@@ -775,6 +938,13 @@ async function run(seed: number, room: ProjectRoom, projectId: string) {
   for (const one of pages) one.sendAgain();
   await step();
   await answerAll();
+  if (chooses) {
+    // Each round ends what is there; a choice can be refused by the store and be a conflict again, but not for ever.
+    for (let round = 0; round < 6 && pages.some((one) => one.conflicts()); round += 1) {
+      for (const one of pages) { one.endConflicts(); await step(one); await answerAll(); }
+    }
+    expect(pages.map((one) => one.conflicts()), said("a conflict cannot be ended")).toEqual([0, 0]);
+  }
   // An answer that was captured before, then one of everything since.
   for (const one of pages) { await one.answer(true); one.send(true); await one.answer(true); one.take(); one.check(); one.end_(); }
 }
@@ -799,6 +969,41 @@ function expectCounts() {
   // "edited: deleted -> wait", a deletion taken back and in use as another's comes, is too rare to be asked of each half of
   // the seeds: one half meets it some ten times and the other may not. tests/intake.test.mjs has it.
   cells(1, "own addition: changed -> restore", "own addition: deleted -> used", "own addition: deleted -> forget");
+}
+
+// Of the runs with choices: each outcome of a press, each state that an item in conflict was left from, and each kind of
+// item saved by a choice.
+function expectChoices() {
+  const at = (least: number, ...what: string[]) => { for (const one of what) expect(tally[one] ?? 0, one).toBeGreaterThanOrEqual(least); };
+  at(500, "opened", "press both known: own values", "press both known: all saved");
+  at(50, "press gone: let go", "press gone: add again", "press deleted here: delete", "press deleted here: all saved", "ended at the end");
+  at(20, "press refused inUse", "press refused viewer");
+  // A press on what was drawn before, and one of a deleted item's own values, are rarer.
+  at(5, "press deleted here: own values", "press refused changed");
+  at(1, "press refused over");
+  for (const kind of SAVED) at(20, `chosen ${kind}`);
+  at(5, "chosen building", "chosen floor");
+  at(20, "went waiting -> both known", "went both known -> over", "went gone -> over", "went deleted here -> over", "went being saved -> over", "went both known -> being saved",
+    "own edit on both known", "changed under a choice", "went being saved -> both known");
+  // Refused as changed with no news of it yet: a check mostly comes first, and the comparison then has it at once.
+  at(1, "went being saved -> waiting");
+  at(5, "went both known -> gone", "own edit on gone", "own edit on waiting", "own edit on deleted here", "role lost on both known");
+  at(1, "role lost on gone", "role lost on waiting");
+}
+
+/** The runs of the seeds `from` to `to`, with a person who chooses in each comparison. */
+export function conflictRuns(from: number, to: number, found: number[] = []) {
+  describe("choices at random in the comparisons of two people, with an agent, on the project's room (version 6 story 2.5; INV-1 to INV-4)", () => {
+    it(`runs ${from} to ${to}, of ${STEPS} steps`, async () => {
+      for (const seed of new Set([...Array.from({ length: to - from + 1 }, (_, n) => from + n), ...found])) {
+        seedIdentifiers(seed);
+        const id = uuid();
+        await runInDurableObject(env.PROJECT_ROOM.get(env.PROJECT_ROOM.idFromName(id)), (room) => run(seed, room as ProjectRoom, id, true));
+      }
+      console.log(JSON.stringify(Object.fromEntries(Object.entries(tally).sort())));
+      expectChoices();
+    }, 900_000);
+  });
 }
 
 /** The runs of the seeds `from` to `to`, and of those of `found`, as one test. */

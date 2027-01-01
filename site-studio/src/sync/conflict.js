@@ -1,6 +1,46 @@
 // The comparison of an item in conflict (version 6 story 2.5, E05-REQ-12 to 17): from what the edit was made on, the
-// person's values, the saved ones and which were sent, to one row for each value that is not the same on both sides.
-// No React, so that each can be tested alone. It writes nothing and chooses nothing.
+// person's values, the saved ones and which were sent, to one row for each value that is not the same on both sides; and
+// (story 3; E05-REQ-21 to 35) what is chosen in it, and whether a press is for what the panel showed. No React, so that each
+// can be tested alone. It writes nothing: the save queue acts on a press (`choose`, saveQueue.js).
+//
+// The states of one item in conflict, with the comparison open or not, and what comes to it. In each cell, what becomes of
+// it; "-" is that nothing comes of it. "Now" is a press that names the saved version and the person's values as they are.
+//
+// | State                 | Newer news:          | News, deleted        | Own edit            | Set to what is saved,   | A press, now           | A press for    | The role goes     |
+// |                       | changed              |                      |                     | or news of just the own |                        | others         |                   |
+// | changed, saved not    | both sides shown     | deleted              | own value, saved    | not known yet           | none is offered        | -              | no choice, shown  |
+// |   known yet           |                      |                      |   not known         |                         |                        |                |                   |
+// | changed, both known   | new saved values;    | deleted; all choices | new own value; its  | saved, the panel closes | all as saved: saved,   | -; shown as    | no choice, shown  |
+// |                       | choices between      |   go                 |   choice goes       |                         |   else being saved     |   it is        |                   |
+// |                       | changed values go    |                      |                     |                         |                        |                |                   |
+// | deleted by someone    | does not come: an    | says who, where      | new own value,      | the person deletes it   | let go: over. Add      | -              | no choice, shown  |
+// |   else                |   identifier is not  |   that was missing   |   stays deleted     |   too: over             |   again: over, and a   |                |                   |
+// |                       |   used again; -      |                      |                     |                         |   new item being saved |                |                   |
+// | deleted by the person,| new saved values     | over: both deleted it| an own value beside | over, only if the item  | keep: saved. Delete:   | -              | no choice, shown  |
+// |   changed by another  |                      |                      |   the deletion      |   is as saved and they  |   being deleted        |                |                   |
+// |                       |                      |                      |                     |   pressed "Keep it"     |                        |                |                   |
+// | being saved after a   | waits for the answer,| waits, then deleted  | waits, sent after it| as for every save       | there is no comparison | -              | as for every save |
+// |   choice              | then a new conflict  |                      |   on its version    |                         |                        |                |                   |
+//
+// | What else can come, in every state           |                                                                              |
+// | a press twice                                 | the second finds no conflict: nothing                                        |
+// | news that waits, also a deletion that waits   | a press does nothing and says that the item was changed in the meantime      |
+// |   for the item to be out of use               |                                                                              |
+// | something begun with the item and no edit: a  | a press does nothing and says what to finish. A text kept since the role was |
+// |   text that is no number, a note's form, its  |   lost is such a thing: "Save again" in the list takes it in as the person's |
+// |   outline or path being drawn, its drawing    |   value, or typing the value anew does                                       |
+// |   being aligned or imported, a kept text      |                                                                              |
+// | the change is refused as changed or not found | changed or deleted, the chosen values being the person's own; the saved one  |
+// |                                               |   not known until the check                                                  |
+// | refused for another reason                    | Unsaved with that reason, on the version compared; a newer change makes it a |
+// |                                               |   conflict again                                                             |
+// | added again to a full floor                   | the new item is Unsaved with that reason, and is sent when room is made      |
+// | no answer, no connection, an ended session    | as for every save; the state stays                                           |
+// | another account may be signed in              | the panel is not shown; the state stays                                      |
+// | the panel closed, or never opened             | the state stays; choices not applied are forgotten                           |
+// | a reload                                      | the browser asks; then what is saved                                         |
+// | the page fails                                | while it shows a choice's result, or before: nothing more is sent, the item  |
+// |                                               |   is listed as Unsaved with Copy, and there is no comparison (E05-REQ-06)    |
 import { planPointToLatLng } from '../alignment.js';
 import { who } from './colleagueLines.js';
 import { ITEM_KINDS } from './itemKinds.js';
@@ -24,6 +64,16 @@ function groups(item, sides) {
   }
   return [...found.values()];
 }
+
+/** What follows a number of each kind where the properties show one. A drawing's width, height and rotation are said by their lines. */
+const UNITS = {
+  device: { height: ' m', range: ' m', targetHeight: ' m', tilt: '\u00b0', bearing: '\u00b0', fov: '\u00b0', lens: ' mm', sensorWidth: ' mm', poeWatts: ' W', poeBudgetWatts: ' W', poePerPortWatts: ' W', bitrateMbps: ' Mbps', recordingPercent: '%' },
+  obstruction: { height: ' m' },
+  route: { slackPercent: '%' },
+  zone: { targetPercent: '%' },
+  analysis: { targetHeight: ' m' },
+  capacity: { retentionDays: ' days' },
+};
 
 /**
  * One row for each value to show, `{ key, called, names, whose }`, from what `comparing` of saveQueue.js answers. `whose`:
@@ -113,7 +163,7 @@ function outlineWords({ points, isClosed }) {
 
 /** The lines of one side of a row, `{ label, text }`, `label` being null for a value that the row's name says. */
 function lines(item, group, values, { device, place }) {
-  const words = name => valueWords(item, name, values[name], device);
+  const words = name => valueWords(item, name, values[name], device) + (typeof values[name] === 'number' ? UNITS[item]?.[name] ?? '' : '');
   const position = () => `${values.lat}, ${values.lng}`;
   const line = (label, text) => ({ label, text });
   if (group.isPosition) return [line(null, position())];
@@ -162,7 +212,7 @@ function sketchOf(shapes) {
 /**
  * The comparison as the panel draws it: `{ state, own, other }`. `state` is 'waiting' while the saved version is not
  * known, 'gone' for a deleted item, else 'sides'. `own` are the rows of the values that the person changed, `other` those
- * that only someone else did, each `{ key, called, whose, saved, mine, apart, sketch }`: a side is a list of lines, or null
+ * that only someone else did, each `{ key, called, names, whose, saved, mine, apart, sketch }`: a side is a list of lines, or null
  * where it is not shown (a deleted item has no saved side, and what only another changed no side of the person's, whose
  * page has only what it was before). `device(id)` answers a device's label or null, `place(id)` where it is or null.
  */
@@ -171,9 +221,9 @@ export function comparison(item, data, { device = () => null, place = () => null
   const state = saved === null ? 'waiting' : saved.values === null ? 'gone' : 'sides';
   const ask = { device, place };
   const rows = compare(item, data).map(row => {
-    const { key, called, whose } = row;
-    if (state === 'gone') return { key, called, whose, saved: null, mine: lines(item, row, mine, ask), apart: null, sketch: null };
-    const view = { key, called, whose, saved: lines(item, row, saved.values, ask), mine: whose === 'other' ? null : lines(item, row, mine, ask), apart: null, sketch: null };
+    const { key, called, names, whose } = row;
+    if (state === 'gone') return { key, called, names, whose, saved: null, mine: lines(item, row, mine, ask), apart: null, sketch: null };
+    const view = { key, called, names, whose, saved: lines(item, row, saved.values, ask), mine: whose === 'other' ? null : lines(item, row, mine, ask), apart: null, sketch: null };
     if (whose === 'other') return view;
     if (row.isPosition) {
       const [a, b] = flat([mine, saved.values], mine.lat);
@@ -211,4 +261,37 @@ export function newsOf(before, now, me, timeText) {
     return name ? capitalized(`${name}${name.includes(', ') ? ',' : ''} ${what}.`) : `This was ${isGone ? 'deleted' : 'changed again'}.`;
   }
   return JSON.stringify(before.mine) === JSON.stringify(now.mine) ? '' : 'Your values have changed.';
+}
+
+/**
+ * Whether what the queue has of an item now, `now` as `comparing` answers it, is what the panel showed, `shown`: the saved
+ * version with its values, and the person's own values (E05-REQ-26). A deletion has no version, and an identifier is never
+ * used again, so an item is deleted once: a deletion shown is the deletion there is, whoever it is said of by then.
+ */
+export function isAsShown(shown, now) {
+  const [was, is] = [shown.saved, now.saved];
+  if (!was || !is || shown.isDeletedHere !== now.isDeletedHere || !sameValue(shown.mine, now.mine)) return false;
+  if (is.values === null) return was.values === null;
+  return was.values !== null && was.version === is.version && sameValue(was.values, is.values);
+}
+
+/**
+ * What is chosen in the comparison (E05-REQ-21, 22, 27), after what is chosen now, `before`, and what is shown now, `view`
+ * of `data`: for each value that the person changed, by its row's key, `{ saved, mine, side, again }`, the two values the
+ * choice is between, `side` 'saved', 'mine' or null, and `again` when it was taken back as one of them changed. The
+ * person's own is chosen beforehand where the saved one is as it was. With `mayChoose` false, and for a deleted item,
+ * there is no choice, and nothing of the earlier ones is kept.
+ */
+export function heldChoices(before, data, view, mayChoose) {
+  if (!mayChoose || view.state === 'gone') return {};
+  // While the saved version is not known, what was chosen waits for it.
+  if (view.state === 'waiting') return before;
+  const held = { ...before };
+  for (const { key, names, whose } of view.own) {
+    const [saved, mine] = [data.saved.values, data.mine].map(values => Object.fromEntries(names.map(name => [name, values[name] ?? null])));
+    const was = before[key];
+    if (!was) held[key] = { saved, mine, side: whose === 'own' ? 'mine' : null, again: false };
+    else if (!sameValue(was.saved, saved) || !sameValue(was.mine, mine)) held[key] = { saved, mine, side: null, again: true };
+  }
+  return held;
 }

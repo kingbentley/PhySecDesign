@@ -115,14 +115,18 @@
 // `by` of `theirs`; `onWaiting` hears of the news that waits for an edit begun; and what `onTakeIn` hears of a check has
 // its `by` and `at`. News that is not newer still says who and when of what a reading or a reply found first.
 //
+// A person ends a conflict by choosing (version 6 story 2.5, story 3): `choose` below, by the table of conflict.js. A
+// choice is the one way a saved value of someone else's is written over, on the version whose values the person was shown.
+//
 // A deletion is sent only for what the person deleted. What a reading, a reply or news took off the page is not, nor is
 // one that may be in the store and went from the page with its floor.
 //
 // It tells the page which items are not saved, how each stands and why (`onStates`). It keeps nothing in the browser and
 // shows nothing.
 import { whatBecame } from './arrived.js';
+import { isAsShown } from './conflict.js';
 import { judge, latestOf } from './intake.js';
-import { ITEM_KINDS, isOnlyOne, itemsIn } from './itemKinds.js';
+import { ITEM_KINDS, isOnlyOne, itemsIn, objectOf } from './itemKinds.js';
 import { CONFLICT, SAVING, UNSAVED, itemKey } from './saveState.js';
 import { MAY_BE, REASONS, refusalReason, stopReason, waitingFor } from './unsavedReasons.js';
 import { createWait, waitAfter } from './waits.js';
@@ -527,6 +531,98 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
       ...(kept ? { deletionNotSaved: true } : {}),
       ...(floor ? { floor: { id: entry.floorId, name: floor.name } } : {}),
     };
+  }
+
+  /**
+   * What a comparison of an item in conflict shows (version 6 story 2.5, E05-REQ-12; conflict.js), or null for one that
+   * is not in conflict. All of one moment: `base`, the values of the version that the edit was made on, or null where it
+   * was made on none; `mine`, the person's; `saved`, `{ version, values }` of the saved version, `values` null for a
+   * deletion, or null while the page knows only that there is another; `by` and `at` of that version where a check told
+   * them; `sent`, the values of each sending that may have been saved; `stuck`, why it is in conflict; and
+   * `isDeletedHere` for a deletion of the person's that was taken back.
+   */
+  function comparing(item) {
+    const key = itemKey(item);
+    const entry = entries.get(key);
+    if (!entry || !unsettled.has(key) || stateOf(key, entry) !== CONFLICT) return null;
+    const { held, wanted, last, kept, stuck } = entry;
+    const said = saidOf(key, entry);
+    const isGone = GONE.includes(stuck) || said?.values === null;
+    // Copies: what the queue holds is not handed out.
+    return structuredClone({
+      stuck,
+      isDeletedHere: Boolean(kept),
+      base: held?.values ?? null,
+      mine: wanted ?? ITEM_KINDS[entry.item].values(last),
+      saved: isGone ? { values: null } : said ? { version: said.version, values: said.values } : null,
+      by: said?.by,
+      at: said?.at,
+      sent: [...unansweredOf(entry), ...additionsOf(entry)].filter(Boolean),
+    });
+  }
+
+  /** The page's object of the item of `entry`, under the identifier `id`, with `values`, all of them. */
+  const objectWith = (entry, id, values) => (ITEM_KINDS[entry.item].isName
+    ? ITEM_KINDS[entry.item].shown({ id, values: { name: { value: values.name }, buildingId: values.buildingId } })
+    : objectOf(entry.item, id, values, id === entry.id ? entry.object : undefined));
+
+  /**
+   * The person's press in a comparison (version 6 story 2.5, E05-REQ-24 to 32; the table of conflict.js). `shown` is what
+   * `comparing` answered for the panel as it was drawn, and `use` what was pressed: `{ keep }`, the names of the values of
+   * their own that they chose, every other being the saved one; `{ isDelete: true }`, to delete the item that they had
+   * deleted, as it is now; `{ isLetGo: true }`, to let go an item that someone else deleted; or `{ addAs }`, to add it
+   * again under that new identifier. Answers `{ refused }` and does nothing: 'over', it is in conflict no longer; 'viewer';
+   * 'inUse', something is begun with it that is no edit yet; 'changed', the saved version or the person's values are not
+   * those shown, or news waits. Else `{ isSent }`, whether something is left to send.
+   *
+   * A choice is an edit made on the saved version that was shown: the item is taken as saved at that, the page is given
+   * the values to show over it, and only what differs from it is sent, by the way of every other edit. All in one step, so
+   * it is called from a press, never from inside a React render or effect.
+   */
+  function choose(item, shown, use) {
+    if (!isOpen) return { refused: 'over' };
+    // An edit that is set and not yet drawn is one of the person's values.
+    drawNow();
+    const now = comparing(item);
+    if (!now) return { refused: 'over' };
+    if (!mayEdit() || isBarred()) return { refused: 'viewer' };
+    const key = itemKey(item);
+    const entry = entries.get(key);
+    if (isInUse(entry)) return { refused: 'inUse' };
+    if (newsKept.has(key) || looking.has(key) || entry === onItsWay || entry.comingBack) {
+      judgeSoon();
+      return { refused: 'changed' };
+    }
+    if (!isAsShown(shown, now)) return { refused: 'changed' };
+    const isGone = now.saved.values === null;
+    const was = { held: entry.held };
+    if (isGone) {
+      if (!use.isLetGo && !(use.addAs && ITEM_KINDS[entry.item].isDeletable)) return { refused: 'changed' };
+      // The new item on the page first and the old one let go second, so that a failure in between leaves two and never
+      // none. The queue hears of the new one as of any that the person adds, when the page has drawn it.
+      if (use.addAs) takenIn.push({ item: entry.item, id: use.addAs, floorId: entry.floorId, object: objectWith(entry, use.addAs, now.mine), before: undefined });
+      settleAs(entry, null);
+      show(entry, null, {}, null, was);
+    } else {
+      if (!use.keep && !(use.isDelete && now.isDeletedHere)) return { refused: 'changed' };
+      const held = { version: now.saved.version, values: entry.theirs.values };
+      // Of the person's values those they chose, and no other: not what was sent and refused, and has been set back since.
+      const values = { ...held.values, ...Object.fromEntries((use.keep ?? []).map(name => [name, now.mine[name]])) };
+      const object = objectWith(entry, entry.id, values);
+      settleAs(entry, held);
+      if (use.isDelete) {
+        show(entry, null, {}, held, was);
+        // A deletion that is refused gives the item back as it was saved: nothing of the person's that they gave up.
+        entry.last = object;
+      } else {
+        show(entry, object, {}, held, was);
+        entry.wanted = values;
+      }
+      if (changeOf(entry)) waiting.add(key);
+    }
+    goOn();
+    void start();
+    return { isSent: Boolean(use.addAs) || Boolean(changeOf(entry)) };
   }
 
   /** Tells the page how the items stand, when that has changed. */
@@ -1281,33 +1377,8 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
      * this file has it, or null. The page reads it with the rest of a comparison (`comparing`).
      */
     theirs: item => entries.get(itemKey(item))?.theirs ?? null,
-    /**
-     * What a comparison of an item in conflict shows (version 6 story 2.5, E05-REQ-12; conflict.js), or null for one that
-     * is not in conflict. All of one moment: `base`, the values of the version that the edit was made on, or null where it
-     * was made on none; `mine`, the person's; `saved`, `{ version, values }` of the saved version, `values` null for a
-     * deletion, or null while the page knows only that there is another; `by` and `at` of that version where a check told
-     * them; `sent`, the values of each sending that may have been saved; `stuck`, why it is in conflict; and
-     * `isDeletedHere` for a deletion of the person's that was taken back.
-     */
-    comparing(item) {
-      const key = itemKey(item);
-      const entry = entries.get(key);
-      if (!entry || !unsettled.has(key) || stateOf(key, entry) !== CONFLICT) return null;
-      const { held, wanted, last, kept, stuck } = entry;
-      const said = saidOf(key, entry);
-      const isGone = GONE.includes(stuck) || said?.values === null;
-      // Copies: what the queue holds is not handed out.
-      return structuredClone({
-        stuck,
-        isDeletedHere: Boolean(kept),
-        base: held?.values ?? null,
-        mine: wanted ?? ITEM_KINDS[entry.item].values(last),
-        saved: isGone ? { values: null } : said ? { version: said.version, values: said.values } : null,
-        by: said?.by,
-        at: said?.at,
-        sent: [...unansweredOf(entry), ...additionsOf(entry)].filter(Boolean),
-      });
-    },
+    comparing,
+    choose,
     /**
      * The person chooses to send what is marked (E03-REQ-13), each on the version it was made on. A deletion that was
      * refused for access has brought its item back: its line goes, and nothing is sent for it. One whose request has no

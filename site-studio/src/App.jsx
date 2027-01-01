@@ -1189,6 +1189,26 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, roleMark, bac
   // it is there again only for the person's own session, as the page is reloaded for another's.
   const compared=comparing&&!isBarred?queue.comparing(comparing):null;
   function openCompare(of,from){compareFrom.current=from;compareSeen.current=null;setComparing({item:of.item,id:of.id})}
+  // The comparison that a press has ended, so that the effect below says nothing of its own of it.
+  const chosenOf=useRef(null),[,drawAgain]=useState(0);
+  /**
+   * A press in the comparison (version 6 story 2.5, E05-REQ-24 to 35): the queue does it, or says why not. `shown` is what
+   * the panel was drawn with, and the press names that, not what the queue has by now.
+   */
+  function pressCompare(shown,use,{name,floorId}){
+    const of=comparing,added=use.addAgain?randomUuid():null;
+    chosenOf.current=of;
+    const made=queue.choose(of,shown,added?{addAs:added}:use);
+    if(made.refused){chosenOf.current=null;drawAgain(n=>n+1);return made.refused}
+    // Closed first: the focus then finds what is on the page without the conflict.
+    closeCompare();
+    toast(name+(added?' was added again.':use.isLetGo?' was let go.':use.isDelete?' is being deleted.':made.isSent?': your choices are being saved.':' is shown as saved.'));
+    // The new item is selected, on its floor; not over something that is being drawn, which choosing would drop.
+    if(added&&!historyLocked){
+      if(floorId!==floor.id)selectFloor(floorId);
+      choose(ITEM_KINDS[of.item].select(added));
+    }
+  }
   /** What a "Compare" of `of`, or of the item shown, does; null where that is not in conflict (CompareButton.jsx). */
   function compareOf(of=shownItem){
     return of&&unsavedItems.get(itemKey(of))?.state===CONFLICT?from=>openCompare(of,from):null;
@@ -1201,7 +1221,7 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, roleMark, bac
   function closeCompare(){flushSync(()=>setComparing(null));focusBack()}
   // The conflict is over: the panel is gone, and says why where the item is saved.
   useEffect(()=>{
-    if(!comparing||isBarred)return;
+    if(!comparing||isBarred||chosenOf.current===comparing)return;
     if(compared){compareSeen.current=compared;return}
     setComparing(null);
     if(!queue.isUnsaved(comparing)){
@@ -1247,7 +1267,10 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, roleMark, bac
   const deviceById=id=>project.floors.flatMap(each=>each.devices).find(each=>each.id===id)??null;
   const compareRow=compared&&listed(unsavedItems,project).find(row=>row.key===itemKey(comparing));
   const comparePanel=compareRow&&<ComparePanel key={compareRow.key} item={comparing.item} about={compareRow} data={compared} me={account?.accountId} timeText={dateTimeText}
-    device={labelInProject} place={deviceById} onClose={closeCompare}/>;
+    device={labelInProject} place={deviceById} mayChoose={mayEdit&&!queue.isStopped('access')} onClose={closeCompare}
+    // A text kept since the role was lost is no edit yet, and nothing takes it in by itself.
+    inUseLine={typedValues.typed().some(text=>text.isKept&&itemKey(text.of)===compareRow.key)?'First choose \u201cSave again\u201d in the list of unsaved items, or type the value again: a text that you typed is not taken in yet.':undefined}
+    onPress={(shown,use)=>pressCompare(shown,use,{name:compareRow.name,floorId:compareRow.row.floorId})}/>;
   function textOfUnsaved({row,kind,name,place,reasons}){
     const saved={...queue.unsaved(row),typed:typedValues.texts(row)};
     return unsavedText({item:row.item,kind,name,place,reasons,...saved},labelInProject);
