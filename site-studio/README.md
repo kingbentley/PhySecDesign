@@ -109,7 +109,7 @@ You need a Linux server (x64 or arm64) with Docker Engine and its Compose plugin
 - **Ports** 80 and 443 open to the people who use it (other ports: `HTTP_PORT`, `HTTPS_PORT`). With an automatic certificate from Let's Encrypt, 80 and 443 must be reachable from the internet. The server itself needs no inbound port besides these; for email it connects out to your mail service, and for certificates to the authority.
 - **Not rootless Docker**, which can hide the clients' addresses. Podman, Docker Desktop, Windows and macOS as the host are not checked, and neither is a server with SELinux enforcing (the folders `certificates/` and `authorities/` are mounted without a label).
 
-First start, in `deploy/selfhost/`: `cp .env.example .env`, `chmod 600 .env`, set `SITE_HOST` (and, before set-up, `DEPLOYMENT_KEY`), then `docker compose up -d`. `docker compose ps` shows both services, `docker compose logs app` and `docker compose logs web` what they said.
+First start, in `deploy/selfhost/`: `cp .env.example .env`, `chmod 600 .env`, `chmod 755 authorities certificates` (the containers' user must be able to open both folders, which a copy of the source files made with a strict `umask` does not allow), set `SITE_HOST` (and, before set-up, `DEPLOYMENT_KEY`), then `docker compose up -d`. `docker compose ps` shows both services, `docker compose logs app` and `docker compose logs web` what they said.
 
 **The set-up code** is printed in `docker compose logs app` while no administrator exists, and again at each start, with a new code; only the last one printed works. Once an administrator exists, no start makes one.
 
@@ -183,11 +183,13 @@ The line stands in `docker compose logs app` or `logs web`; Docker then tries ag
 | `DEPLOYMENT_KEY is not the key that these records were saved with.` (a warning; the server starts) | Set the original key. |
 | `authorities/mail-authority.pem …` (is not a file, is a link out of the folder, cannot be read or looked for, is too large, holds a private key, holds no certificate, holds one that cannot be read) | Mend the file or the folder as the line says. |
 | `authorities/mail-authority.pem is there and PRIVATE_MAIL_SERVER is not set.` | Set the address or remove the file. |
-| `certificates/certificate.pem …` or `certificates/private-key.pem …` (missing, unreadable by user 65532, a link out of the folder, too large, no certificate or key, wrong order, passphrase, unsupported kind, another key, not for the host name) | Mend the file named. The web server serves nothing until then. |
-| `authorities/acme-authority.pem …` and `authorities/acme-authority.pem is there and ACME_DIRECTORY is not set` | Put the authority's root there without any key, or set or remove as it says. |
+| `certificates/certificate.pem …` or `certificates/private-key.pem …` (missing, unreadable by user 65532, the folder closed to it, a link out of the folder, too large, no certificate or key, wrong order, passphrase, unsupported kind, another key, not for the host name) | Mend the file named. The web server serves nothing until then. |
+| `The files in certificates/ could not be read in 10 seconds.` (at a start) | Check the folder's disk or network mount. |
+| `authorities/acme-authority.pem …` and `authorities/acme-authority.pem is there and ACME_DIRECTORY is not set` | Put the authority's root there without any key, open the folder (`chmod 755 authorities`), or set or remove as it says. |
 | `The volume certificates-kept cannot be written` | Check the volume and the disk. The start is refused only when the volume holds no certificate that can still be served; otherwise it serves that one and says until when it is valid. |
 | `In the volume certificates-kept, … cannot be read by user 65532` | Run the command that the line gives. |
 | `The certificate kept for … was damaged` | Nothing: it was moved to `set-aside/` in the volume, and a new one is asked for. |
+| `The certificate kept for … is damaged and could not be moved aside (…)` | Move that name's folder under `certificates/` in the volume away, or give the volume's files to user 65532. |
 | `Its program did not take the settings of the authority.` | Check `ACME_DIRECTORY`, `ACME_EMAIL` and the root file. |
 | `These records belong to …` | The volume is another host name's. For a real change of name set `SITE_HOST_BEFORE`. In a second installation's folder, remove `COMPOSE_PROJECT_NAME` from its `.env` and run `docker compose up -d` there and then in the first one's folder. |
 | `No records … are here; nothing was changed.` | `SITE_HOST_BEFORE` is set and the volume is empty. Run `docker compose down`. For a change of host name set `COMPOSE_PROJECT_NAME` to the earlier project's name; for a new installation remove `SITE_HOST_BEFORE`. |
@@ -200,6 +202,8 @@ The line stands in `docker compose logs app` or `logs web`; Docker then tries ag
 | `The server did not say within 60 seconds …`, `The server ended before it said …` | Read the lines above it. |
 
 A web server with `automatic` and no certificate yet says `No certificate for … yet` with what to check (DNS, ports, the authority, its root, the disk), and keeps trying, at times hours or days apart; `docker compose restart web` tries at once. It refuses nothing else. A browser that asks for another host name gets an empty page (421). While the application is not running the web server answers 503 with one sentence.
+
+Docker starts again only a container that ends. One whose runtime hangs without ending stays as it is: if `docker compose ps` says `(unhealthy)` for more than a few minutes, run `docker compose restart app`, or `docker compose restart web`.
 
 The containers hold their licences in `/app/licenses/` (see `THIRD_PARTY_NOTICES.md` at the repository's root).
 

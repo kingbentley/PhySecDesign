@@ -170,11 +170,12 @@ Type each command, then press Enter. If a `docker` command answers "permission d
 
    Do every later command of this chapter in this folder.
 
-3. Make your settings file, readable by you alone:
+3. Make your settings file, readable by you alone, and let the server open the two folders beside it:
 
    ```
    cp .env.example .env
    chmod 600 .env
+   chmod 755 authorities certificates
    ```
 
 4. Make the **deployment key**. It protects two-step verification and the saved email password:
@@ -284,6 +285,7 @@ After you correct something, run `docker compose up -d` again.
 | "No records of … are here; nothing was changed. …" | `SITE_HOST_BEFORE` is set, and this installation has no records. Type `docker compose down`. For a change of the host name, add `COMPOSE_PROJECT_NAME` as under [Change the host name](#change-the-host-name). For a new installation, remove `SITE_HOST_BEFORE` from `.env`. The project of your records is the one named after the **earlier** host name. |
 | "Another container is using these records. …" | An installation with these records already runs. Stop it first. |
 | "Set-up was completed on this installation, and now the records say that there is no administrator …" | Records are missing. Do not go on: copy the volume as it is, and ask whoever knows Docker for help. |
+| `docker compose ps` says `(unhealthy)` for more than a few minutes | Type `docker compose restart app` for the line that ends in `-app-1`, or `docker compose restart web` for the one that ends in `-web-1`. A server that hangs does not start again by itself. |
 
 Another line that starts with "The server did not start." or "The web server did not start." names what is wrong. The product's `README.md`, under "Your own server with Docker", lists them all.
 

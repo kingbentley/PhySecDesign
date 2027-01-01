@@ -8,7 +8,7 @@ export const WEB_PATHS = Object.freeze({
   authorities: "/authorities",
   /** The volume certificates-kept: certificates, their keys and the authority's account. */
   kept: "/certificates-kept",
-  /** In memory: the copies the web server reads, and the file that names the present pair. */
+  /** In memory: the settings file that Caddy imports, its own folders, and a copy of a pair while it is checked. */
   work: "/tmp/site-studio-web",
   /** The application's socket, on the volume both containers mount. */
   socket: "/run/site-studio/app.sock",

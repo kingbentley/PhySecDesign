@@ -1,7 +1,9 @@
-// The web server's start (story 2.21): checks the settings and the operator's certificate files, gives Caddy its
-// own copy of them and looks at the files again while it serves. The rules are in web/.
+// The web server's start (story 2.21): checks the settings, then either the operator's certificate files or an
+// authority's root and what the volume certificates-kept holds, starts Caddy and looks on while it serves. Caddy
+// asks this process for the operator's pair at each greeting. The rules are in web/.
 //
-// Exit code: 0 after a stop that was asked for, 1 for every refusal and failure.
+// Exit code: 0 after a stop that was asked for, 1 for every refusal and failure. While a read of the operator's
+// files hangs, the process is killed at its end instead (SIGKILL, so 137), whatever the end was.
 import { caddy } from "./web/caddy.mjs";
 import { WEB_PATHS } from "./web/paths.mjs";
 import { runWeb } from "./web/run.mjs";

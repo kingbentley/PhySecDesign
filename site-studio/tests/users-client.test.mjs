@@ -424,8 +424,8 @@ describe("a change's reply (D-17, D-18)", () => {
     assert.deepEqual(changeOutcome(409, refusal("user_changed"), ENTRY_SCHEMA), { kind: "stale", message: `Not saved: ${REFUSALS.user_changed.message}` });
   });
 
-  test("last_administrator, account_not_found, updating and internal_error are refused with \"Not saved: \" and their message", () => {
-    for (const [status, code] of [[409, "last_administrator"], [404, "account_not_found"], [503, "updating"], [500, "internal_error"], [400, "invalid_input"]]) {
+  test("last_administrator, account_not_found and updating are refused with \"Not saved: \" and their message", () => {
+    for (const [status, code] of [[409, "last_administrator"], [404, "account_not_found"], [503, "updating"], [400, "invalid_input"]]) {
       assert.deepEqual(changeOutcome(status, refusal(code), ENTRY_SCHEMA), { kind: "refused", message: `Not saved: ${REFUSALS[code].message}` }, code);
     }
   });
@@ -456,6 +456,11 @@ describe("a change's reply (D-17, D-18)", () => {
     for (const [status, body] of [[502, null], [503, "Not available."], [520, "<html></html>"], [500, { error: { code: "no_such_code", message: "typed text" } }]]) {
       assert.deepEqual(changeOutcome(status, body, ENTRY_SCHEMA), { kind: "noAnswer", message: DETAIL_MESSAGES.noAnswer }, String(status));
     }
+  });
+
+  test("internal_error, which the router also answers after the work is done, is not known whether it was saved", () => {
+    assert.deepEqual(changeOutcome(500, refusal("internal_error"), ENTRY_SCHEMA), { kind: "noAnswer", message: DETAIL_MESSAGES.noAnswer });
+    assert.match(DETAIL_MESSAGES.noAnswer, /^Not known whether this was saved: /);
   });
 
   test("a 4xx with an unknown code or a body that is not JSON is a failure, with internal_error's message", () => {
@@ -692,6 +697,13 @@ describe("spec 5: the detail's link and two-step changes", () => {
   test("issuing answers whether an earlier link was replaced (D-2, D-20)", async () => {
     const outcome = await sendSecurityChange("resetLink", ALL_INPUT, { fetcher: answer(200, { ...LINK_REPLY, replaced: true }), loadHeaders: headers, loadRules: loadSecurityRules });
     assert.equal(outcome.replaced, true);
+  });
+
+  test("internal_error is not known whether it was saved, and a reset link then may have been made", async () => {
+    for (const change of Object.keys(SECURITY_CHANGE_URLS)) {
+      const outcome = await sendSecurityChange(change, ALL_INPUT, { fetcher: answer(500, { error: { code: "internal_error" } }), loadHeaders: headers, loadRules: loadSecurityRules });
+      assert.deepEqual(outcome, { kind: "noAnswer", message: change === "resetLink" ? SECURITY_MESSAGES.mayBeIssued : DETAIL_MESSAGES.noAnswer }, change);
+    }
   });
 
   test("a reply that is not the declared one is refused with internal_error's message", async () => {

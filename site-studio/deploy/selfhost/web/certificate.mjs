@@ -40,20 +40,33 @@ export function readOne(file) {
   }
 }
 
-/** `readOne` off the process's own thread, for the operator's folder, which may hang (a dead network mount). */
-async function readOneApart(file) {
+/** Whether an error of looking a name up says that a folder on the way is closed to this user. */
+export const closedFolder = (error) => error.code === "EACCES" || error.code === "EPERM";
+
+const DISK = { stat, readFile, lstat };
+
+/**
+ * `readOne` off the process's own thread, for the operator's folder, which may hang (a dead network mount). It
+ * tells a closed folder apart: whether the file is there is then not known, so no line may give a command for it.
+ */
+async function readOneApart(file, disk) {
   try {
-    return notAFile(await stat(file)) ?? { bytes: await readFile(file) };
+    return notAFile(await disk.stat(file)) ?? { bytes: await disk.readFile(file) };
   } catch (error) {
-    const found = await lstat(file).catch(() => null);
+    let found = null;
+    try {
+      found = await disk.lstat(file);
+    } catch (refusal) {
+      if (closedFolder(refusal)) return { fault: "closed_folder" };
+    }
     return faultOf(error, Boolean(found?.isSymbolicLink()));
   }
 }
 
 /** Both files as they are now, and a digest that changes whenever either of them, or its fault, does. */
-export async function readPair(folder) {
-  const certificate = await readOneApart(path.join(folder, CERTIFICATE_FILE));
-  const key = await readOneApart(path.join(folder, KEY_FILE));
+export async function readPair(folder, disk = DISK) {
+  const certificate = await readOneApart(path.join(folder, CERTIFICATE_FILE), disk);
+  const key = await readOneApart(path.join(folder, KEY_FILE), disk);
   const digest = createHash("sha256");
   for (const part of [certificate, key]) {
     digest.update(part.fault ? `fault:${part.fault}:${part.code ?? ""};` : `bytes:${part.bytes.length};`);

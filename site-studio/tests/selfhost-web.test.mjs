@@ -17,6 +17,7 @@ import { issuerText, keptProblem, LETS_ENCRYPT, PROBE_BYTES, privateName, readAu
 import { authorityFolder, keptNames, readKept, setAside, writtenFolders } from "../deploy/selfhost/web/kept.mjs";
 import { caddyEnvironment, OTHER_TLS_FILE, TLS_FILE, writeCandidate } from "../deploy/selfhost/web/caddy.mjs";
 import { checkPair, readPair } from "../deploy/selfhost/web/certificate.mjs";
+import { LINES as START_LINES } from "../deploy/selfhost/start/lines.mjs";
 import { fault, LINES } from "../deploy/selfhost/web/lines.mjs";
 import { servePair } from "../deploy/selfhost/web/pair-server.mjs";
 import { runWeb } from "../deploy/selfhost/web/run.mjs";
@@ -237,6 +238,29 @@ describe("the operator's files", { skip: noOpenssl }, () => {
     assert.match(key, /user 65532.*sudo chown 65532 certificates\/private-key\.pem && sudo chmod 400 certificates\/private-key\.pem/);
     assert.doesNotMatch(key, /chmod [0-7]*[0-7][4-7][0-7]? certificates\/private-key|chmod [0-7]*[0-7][0-7][4-7] certificates\/private-key|644|a\+r|o\+r/);
     assert.match(fault({ file: "certificate.pem", fault: "not_readable" }, HOST), /user 65532.*chmod 644 certificates\/certificate\.pem/);
+  });
+
+  const closed = async () => {
+    throw Object.assign(new Error("closed"), { code: "EACCES" });
+  };
+  const opens = "certificates/certificate.pem cannot be looked for: the folder certificates/ is closed to user 65532, which the web server runs as. Open it: chmod 755 certificates.";
+
+  test("a closed folder certificates/ is told apart, and its line gives no command for a file that may not be there", async (t) => {
+    const result = checkPair(await readPair(certificates(t, {}), { stat: closed, readFile: closed, lstat: closed }), HOST);
+    assert.equal(why(result), "certificate.pem: closed_folder");
+    assert.equal(fault(result, HOST), opens);
+  });
+
+  test("a folder certificates/ closed to the user is refused with that line, whether it is empty or not", { skip: (process.platform === "win32" || process.getuid() === 0) && "needs a user that a folder can be closed to" }, async (t) => {
+    for (const files of [{}, { certificate: "c", key: "k" }]) {
+      const at = certificates(t, files);
+      chmodSync(at, 0);
+      try {
+        assert.equal(fault(checkPair(await readPair(at), HOST), HOST), opens);
+      } finally {
+        chmodSync(at, 0o700);
+      }
+    }
   });
 
   test("the digest changes with either file, and with its fault", async (t) => {
@@ -943,6 +967,33 @@ describe("what is said about an authority's certificate", () => {
   });
 });
 
+const ROOT_CLOSED = "The web server did not start, and serves nothing. authorities/acme-authority.pem cannot be looked for: the folder authorities/ is closed to user 65532, which the web server runs as. Open it: chmod 755 authorities.";
+
+describe("a folder authorities/ closed to the web server", () => {
+  test("is told apart from a root that cannot be read, and is never taken for no root", (t) => {
+    const look = () => {
+      throw Object.assign(new Error("closed"), { code: "EACCES" });
+    };
+    const root = readAuthorityRoot(folder(t), look);
+    assert.deepEqual(root, { ok: false, fault: "closed_folder" });
+    assert.equal(LINES.rootRefused(root), ROOT_CLOSED);
+  });
+
+  test("ends the start with one line and one command, and asks no authority, with or without ACME_DIRECTORY", { ...LIMIT, skip: (process.platform === "win32" || process.getuid() === 0) && "needs a user that a folder can be closed to" }, async (t) => {
+    for (const env of [{}, { ACME_DIRECTORY: "https://ca.example.com/d" }]) {
+      let authorities;
+      const started = authority_(t, { env, lay: (paths) => chmodSync((authorities = paths.authorities), 0) });
+      try {
+        assert.equal(await started.done, 1);
+        assert.deepEqual(started.events, []);
+        assert.deepEqual(started.said, [ROOT_CLOSED]);
+      } finally {
+        chmodSync(authorities, 0o700);
+      }
+    }
+  });
+});
+
 /** The delivered files without their comments. */
 const delivered = (name) => readFileSync(path.join(selfhost, name), "utf8").split(/\r?\n/).filter((line) => !line.trim().startsWith("#")).join("\n");
 
@@ -1278,5 +1329,81 @@ describe("the folders of the volume that are tried", () => {
     assert.equal(await started.done, 1);
     assert.deepEqual(started.events, []);
     assert.deepEqual(started.said, [LINES.keptUnwritable({ code: "EACCES", where: "certificates/" })]);
+  });
+});
+
+// Each line that refuses a start, by its name in start/lines.mjs or web/lines.mjs, with words that both the line and
+// the README's table "When a start refuses" hold. A new refusal has no entry here, and fails.
+describe("the README's table of refused starts", () => {
+  const code = { code: "EIO", where: null };
+  const refusals = {
+    app: {
+      setting: "did not start.",
+      badKey: "DEPLOYMENT_KEY is not a deployment key.",
+      "bundle.unread": "The Worker bundle in the image",
+      "bundle.acceptance": "The Worker bundle in the image",
+      mailAuthority: "authorities/mail-authority.pem",
+      mailAuthorityAlone: "authorities/mail-authority.pem is there and PRIVATE_MAIL_SERVER is not set.",
+      mailConfiguration: "The configuration in the image",
+      inUse: "Another container is using",
+      noVolume: "No volume is mounted at",
+      folderMounted: "is mounted by itself",
+      temporary: "/tmp cannot be written",
+      lockFile: "is not a plain file",
+      socketInUse: "the socket folder.",
+      "records.no_records_here": "are here; nothing was changed.",
+      "records.record_unreadable": "installation.json on the records volume cannot be read",
+      "records.other_installation": "These records belong to",
+      "records.records_without_name": "but no installation.json",
+      "records.records_outside_folder": "but no installation.json",
+      records_missing: "Set-up was completed on this installation, and now the records say that there is no administrator",
+      volume: "cannot be used (",
+      no_answer: "The server did not say within 60 seconds",
+      ended_before_answer: "The server ended before it said",
+    },
+    web: {
+      setting: "did not start.",
+      rootRefused: "authorities/acme-authority.pem",
+      rootWithoutDirectory: "authorities/acme-authority.pem is there and ACME_DIRECTORY is not set",
+      keptUnwritable: "The volume certificates-kept cannot be written",
+      keptUnreadable: "In the volume certificates-kept,",
+      setAsideFailed: "could not be moved aside",
+      authorityNotTaken: "Its program did not take the settings of the authority.",
+      refused: "certificates/certificate.pem",
+      notReadAtStart: "could not be read in 10 seconds",
+    },
+  };
+  const arguments_ = {
+    mailAuthority: [{ fault: "holds_key" }],
+    "records.other_installation": ["a.example", "b.example"],
+    volume: ["records volume", "EIO"],
+    setting: ["SITE_HOST", "is wrong"],
+    rootRefused: [{ fault: "holds_key" }],
+    keptUnwritable: [code],
+    keptUnreadable: [{ file: "certificates/a.crt", fault: "not_readable" }],
+    setAsideFailed: ["a.example", "EIO"],
+    refused: [{ file: "certificate.pem", fault: "missing" }, "a.example"],
+    "records.no_records_here": ["a.example", "b.example"],
+  };
+  const flat = (lines, under = "") => Object.entries(lines).flatMap(([name, line]) => (typeof line === "object" ? flat(line, `${name}.`) : [[under + name, line]]));
+
+  test("names every refusal of both containers", () => {
+    const readme = readFileSync(path.join(selfhost, "../../README.md"), "utf8");
+    const table = readme.split("### When a start refuses")[1].split("\n## ")[0];
+    for (const [container, lines] of [["app", START_LINES], ["web", LINES]]) {
+      const found = [];
+      for (const [name, line] of flat(lines)) {
+        // By its source, so that only a refusal has to be given arguments.
+        if (!/NOT_STARTED\b|did not start/.test(String(line))) continue;
+        found.push(name);
+        const text = typeof line === "function" ? line(...(arguments_[name] ?? ["x", "x"])) : line;
+        assert.match(text, /(The server|The web server) did not start/, name);
+        const words = refusals[container][name];
+        assert.ok(words, `${container} ${name}: a refusal that this test does not know`);
+        assert.ok(text.includes(words), `${container} ${name}: the line no longer holds "${words}"`);
+        assert.ok(table.includes(words), `${container} ${name}: the README's table does not hold "${words}"`);
+      }
+      assert.deepEqual(found.sort(), Object.keys(refusals[container]).sort(), container);
+    }
   });
 });

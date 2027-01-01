@@ -3,9 +3,9 @@
 // volume can be written. What is done and said is in automatic-state.mjs; obtaining, renewing and keeping are
 // Caddy's own work.
 import { X509Certificate } from "node:crypto";
-import { rmSync, statSync, writeFileSync } from "node:fs";
+import { lstatSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { readOne } from "./certificate.mjs";
+import { closedFolder, readOne } from "./certificate.mjs";
 import { AUTHORITY_FILE } from "./lines.mjs";
 
 /** The one authority asked where the operator names none. */
@@ -21,10 +21,17 @@ const CERTIFICATE_BLOCK = /-----BEGIN CERTIFICATE-----[\s\S]*?-----END CERTIFICA
 
 /**
  * The root of a private authority in `folder`: `{ ok: true, file }`, with `file` null when there is none, or
- * `{ ok: false, fault }`.
+ * `{ ok: false, fault }`. A closed folder is a fault of its own, as the root may or may not be there; it is never
+ * taken for none, which would ask Let's Encrypt.
  */
-export function readAuthorityRoot(folder) {
+export function readAuthorityRoot(folder, look = lstatSync) {
   const file = path.join(folder, AUTHORITY_FILE);
+  try {
+    look(file);
+  } catch (error) {
+    // Any other error is readOne's to name.
+    if (closedFolder(error)) return { ok: false, fault: "closed_folder" };
+  }
   const read = readOne(file);
   if (read.fault === "missing") return { ok: true, file: null };
   if (read.fault) return { ok: false, fault: read.fault, code: read.code };

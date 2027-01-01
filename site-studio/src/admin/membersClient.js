@@ -177,9 +177,10 @@ const STALE_CODES = new Set(['member_exists', 'membership_changed', 'account_dea
  * stays); `{ kind: 'accountChanged', message }` (shown, then the session read); `{ kind: 'signedOut',
  * message }` (`not_signed_in`, `access_changed`: the session read and story 1.6's dialog, the
  * refusal's own message shown if that read cannot be checked); `{ kind: 'noAnswer', message }`
- * (`may_have_been_saved`, story 12.1, and a 5xx with no known code, as something between the page and
- * the server answers: as when no answer came); `{ kind: 'refused', message }` ("Not
- * saved: " and the message: `two_step_setup_required`, `invalid_input`, `updating`, `internal_error`
+ * (`may_have_been_saved`, story 12.1; `internal_error`, which the router also answers after the work is
+ * done; and a 5xx with no known code, as something between the page and the server answers: as when no
+ * answer came); `{ kind: 'refused', message }` ("Not
+ * saved: " and the message: `two_step_setup_required`, `invalid_input`, `updating`
  * and any other known code; `internal_error`'s for a success that is not the declared reply or a
  * 4xx with no known code).
  */
@@ -204,6 +205,7 @@ export function memberChangeOutcome(change, status, body, schema) {
     case 'access_changed':
       return { kind: 'signedOut', message: REFUSALS[code].message };
     case 'may_have_been_saved':
+    case 'internal_error':
       return { kind: 'noAnswer', message: MEMBERS_MESSAGES.noAnswer };
     default:
       return { kind: 'refused', message: notSaved(REFUSALS[code].message) };

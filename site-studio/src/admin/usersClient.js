@@ -375,10 +375,11 @@ export function readDetail(userId, { fetcher = fetch, timeoutMs = USERS_TIMEOUT_
  * its message, with Read again); `{ kind: 'accountChanged', message }` (shown, then the session read);
  * `{ kind: 'signedOut', message }` (`not_signed_in`, `access_changed`: story 1.9's D-10, the
  * refusal's own message shown when the session read cannot be checked); `{ kind: 'noAnswer', message }`
- * (`may_have_been_saved`, story 12.1, and a 5xx with no known code, as something between the page and
- * the server answers: as when no answer came); `{ kind: 'refused', message }`
- * ("Not saved: " and the refusal's message: `last_administrator`, `account_not_found`, `updating`,
- * `internal_error` and any other known code; `internal_error`'s for a reply that is not the declared
+ * (`may_have_been_saved`, story 12.1; `internal_error`, which the router also answers after the work is
+ * done; and a 5xx with no known code, as something between the page and the server answers: as when no
+ * answer came); `{ kind: 'refused', message }`
+ * ("Not saved: " and the refusal's message: `last_administrator`, `account_not_found`, `updating`
+ * and any other known code; `internal_error`'s for a reply that is not the declared
  * one or a 4xx that carries no known code). A refusal of the email (`account_email_taken`,
  * `account_email_invited`, or `invalid_input` naming the field `email`) adds `field: 'email'`, so the
  * page shows it on the Email field (D-18); `invalid_input` naming `name` adds `field: 'name'`, for the
@@ -410,6 +411,7 @@ export function changeOutcome(status, body, schema) {
     case 'access_changed':
       return { kind: 'signedOut', message: REFUSALS[code].message };
     case 'may_have_been_saved':
+    case 'internal_error':
       return { kind: 'noAnswer', message: DETAIL_MESSAGES.noAnswer };
     default:
       return { kind: 'refused', message: `${NOT_SAVED}${REFUSALS[code].message}` };
