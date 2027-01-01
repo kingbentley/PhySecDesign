@@ -440,7 +440,7 @@ for (const isTyped of [false, true]) test(isTyped
     if (turn === 3) await store(playwright, origin, project, ({ items: [note] }) => ({ action: "change", item: "note", id: note.id, version: note.version, values: { title: "Theirs" } }));
     await changes.held[turn](unreadable);
   }
-  await expect(status(page)).toHaveText(isTyped ? "Unsaved 1" : "Saved");
+  await expect(status(page)).toHaveText(isTyped ? "Conflict 1" : "Saved");
   await openProperties(page);
   if (!isTyped) {
     await expect(field(inspector(page), "Survey title")).toHaveValue("Theirs");

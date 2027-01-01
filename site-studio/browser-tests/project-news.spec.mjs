@@ -176,7 +176,7 @@ test("An edit that the store refused is not sent again for any number of checks,
   await chooseWall(page, "North");
   await other("North", { action: "change", values: { height: 6 } });
   await setHeight(page, "4");
-  await expect(status(page)).toHaveText("Unsaved 1");
+  await expect(status(page)).toHaveText("Conflict 1");
   const paths = sentFrom(page);
   let checks = 0;
   await page.route(at(NEWS_PATH), (route) => ((checks += 1) % 3 === 0 ? route.abort("connectionreset") : route.continue()));
@@ -184,7 +184,7 @@ test("An edit that the store refused is not sent again for any number of checks,
   while (checks < 10) await nextCheck(page);
   expect(changes.sent).toHaveLength(1);
   expect(paths.filter((path) => path !== NEWS_PATH && path !== "/api/v1/setup/state")).toEqual([]);
-  await expect(status(page)).toHaveText("Unsaved 1");
+  await expect(status(page)).toHaveText("Conflict 1");
 });
 
 test("Deactivated after many checks with an edit unsaved: the dialog by itself, with the edit to copy (E04-REQ-11)", async ({ page, playwright }, testInfo) => {

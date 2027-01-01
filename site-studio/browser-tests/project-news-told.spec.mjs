@@ -131,9 +131,9 @@ test("An Editor made a Viewer with an edit unsaved, a value half typed and an al
     return { action: "change", item: "placement", id, version, values: { lat: values.lat + 0.0002 } };
   });
   await other.change("obstruction", ids.south, { height: 8 });
-  await expect(status(page)).toHaveText("Unsaved 2", SOON);
   await openList(page);
   await expect(rows(page).filter({ hasText: "North" }).locator(".save-reason")).toContainText("someone else changed this", SOON);
+  await expect(status(page)).toHaveText("Conflict 1");
   // What was half typed is kept and listed, as the role had it listed.
   const typed = rows(page).filter({ hasText: "South" });
   await expect(typed).toContainText("Height above floor: “5”");
