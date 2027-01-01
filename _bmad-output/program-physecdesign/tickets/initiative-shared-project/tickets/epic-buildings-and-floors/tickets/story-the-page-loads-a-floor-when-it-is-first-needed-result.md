@@ -1,9 +1,9 @@
 ---
 title: "The page loads a floor when it is first needed"
 ticket: 2
-status: built
+status: done
 interactive: false
-review: "none by the builder beyond its own questions (no agent could be started); a separate bmad-code-review by a fresh agent is still to be done"
+review: "none by the builder beyond its own questions; a separate bmad-code-review at high depth by a fresh agent, and CodeRabbit; findings fixed"
 baseline_revision: "5b8fdb8a14aa6666c244d441291f4cb2de14b910"
 ---
 
@@ -124,7 +124,7 @@ A floor chosen while a typed value was in a field with the focus did not open (a
 - Ruling: "no such project" ends every wish for a floor - cost if wrong: one more press.
 - Ruling: a window ends its need at the first floor that cannot be loaded; "Put back" goes on, and leaves the edits of that floor - cost if wrong: one function each.
 - Ruling: floors without an answer count their own waits, apart from the checks', which go on between - else each answered check shortened them - cost if wrong: one counter.
-- Ruling: a row being opened says "Opening…" without its number of devices; at a narrow width the line is at the foot of the map - cost if wrong: one line each.
+- Ruling: a row being opened says "Opening…" without its number of devices; where the line stands is ruled below, after the reviews - cost if wrong: one line each.
 
 ## Tests run
 
@@ -143,4 +143,36 @@ Container, Chromium; on the built package and `workerd`. Nothing on Cloudflare.
 - The other browser files, `connection`, `copying` and `leaving` among them, are left to CI.
 - The epic's extra check of two people for ten minutes with a cut network.
 - A floor near 10 MB read by choosing it, and how long a window takes for a project of many floors (story 2.11 measures).
-- The separate review that the ticket asks for.
+
+## Review
+
+The separate `bmad-code-review` that the ticket asks for was done on 2027-01-01, at high depth, by a fresh agent. No high finding; one medium and six low, all fixed:
+
+- M1 (medium): with only a floor's reading cut, "Not connected" went at each answered check and came back, and the live region spoke each time. It now stays while a floor that is wanted had no answer, and goes with an answer to a floor's reading or with the last wish.
+- L1: a reply whose body stalled or broke off counted as one that cannot be used, so four of them gave the floor up. `readProject` now says `isCutOff`, and the line takes it as no answer. The other callers do as before: the opening and the reading for the role show that the project could not be loaded, or nothing; the queue's look treats it as a reading it could not use (it is about what was saved, and was not made to change here); the clock takes only a reading that was found; the members page shows its failure.
+- L2: "cannot be loaded" stayed after something else had loaded the floor, advised a reload, and could lie over the "Street" button. It shows only while the floor is not loaded, says "Choose it again to try again.", and lies under the bar of search and basemap. The other lines of this kind (the windows, the files, "Put back") advise no reload.
+- L3: a project file was made although the role was lost while the floors were read. The wait now ends with the role, and the file is made only by a page that still offers it.
+- L4: "Loading the floors of these edits…" stood without a reason without a connection. It has the windows' sentence under it.
+- L5: at 375 the line lay over the coverage card and touched "Import site plan". It is placed by measured boxes at 375 and 1280, with coverage shown.
+- L6: the project file's and the report's buttons lost the focus as they were disabled. While they wait they are `aria-disabled`, and a second press does nothing.
+- Also: after "no such project", one who ended their need as they heard of it could start one more reading. Fixed.
+- Tests added for the kept edits' panel closed while it loads floors, and for "Put back" with a floor that cannot be loaded. The test of a reading that says "Viewer" pressed a second time if the floor had not opened; it opens at the one press, and the test now says so.
+
+The review's answers: the claim that a check's old answer given again after a floor was read would bring a deleted item back is right, and the line cannot give one; the random run that gives an old answer again only where all of it was taken was narrowed rightly.
+
+CodeRabbit: four minor findings, all on tests, all fixed: checks are held off before the made-up refusals; the random runs drop the answer of a check that the line gave up; the report of the floor shown has to fail for want of a canvas and nothing else; a floor read twice is noted and asserted outside the callback.
+
+### Rulings after the reviews (Claude, accepted on the product owner's instruction, 2027-01-01)
+
+- Ruling: the line says "Choose it again to try again." - a press works, and a reload loses what is not saved - cost if wrong: one string.
+- Ruling: the line stands under the search and basemap bar. On a phone or in a narrow window it takes the map hint's place, stands beside an open side panel, and the coverage card is lower and scrolls while the line shows, as a short map has no other room - cost if wrong: style rules in `shared-project.css`.
+- Ruling: "Put back" without a connection uses the windows' sentence as it is ("This is shown once every floor is loaded.") - one sentence for one cause - cost if wrong: it speaks of showing where edits are put back; one string.
+
+### Tests run after the reviews' fixes
+
+- Type check: no error. Unit tests: 2,551 passed, 8 skipped, none failed.
+- Server: `project-floors-random project-news-random project-news-random-2 project-conflict-random` (they use `news-runs.ts` and the line), 4 files passed; the files that use `projectsClient.js` or `connection.js` (`may-have-been-saved-text project-changes-client project-conflict project-floor-reading project-kept-random project-save-* put-back*`), 21 files, 596 passed.
+- Browser, Chromium, on the last build: `project-floors` 27; `kept-offer project-capacity shared-project` 43; `put-back connection` 43; `view-only project-news project-data` 38; `leaving` 50; `copying project-devices` 38; all passed.
+- Each new or changed test was seen to fail with its fault put in.
+- Screenshots of the line at 1280 and 375 were looked at.
+- Not checked: WebKit; a real screen reader; a phone shorter than 812 in a browser test.

@@ -82,7 +82,12 @@
 // the answer is taken; another role is taken; "no such project" leaves the page as it is, view only, and ends every wish
 // for a floor, which then cannot be opened. A floor pressed again starts anew. A wish that ends, as when its window is
 // closed, abandons the reading that served it alone. The time limits of a floor's reading are the reading's own
-// (`readProject`), and a floor without an answer holds back the floors, not the checks.
+// (`readProject`), and a floor without an answer holds back the floors, not the checks. "No answer" of a floor is also a
+// reply that began and whose body stalled or broke off (`isCutOff`): neither is an answer that the page cannot use.
+//
+// The page is not connected while the last check got no answer, and also while a floor's reading got none and a floor is
+// still wanted: checks that are answered meanwhile do not unsay it, or the line would come and go with each. It ends with
+// any answer to a floor's reading, or with the last wish, of which `onWaitEnded` hears, as no check brings it.
 //
 // Whoever asks for floors hears once for each, loaded or not: `choose(id, onFailed)` and `need(ids, listener)`.
 import { createWait, waitAfter } from '../sync/waits.js';
@@ -103,13 +108,16 @@ export const UNUSABLE_MAX = 4;
  * show no more; or 'noAnswer'. One whose `accountId` is another's counts for nothing. `take(outcome)` hears of news, "not
  * found", an ended session and the own account's deactivation, and answers false for news that it did not take. `readSession(outcome)` has the page read its session. `onStatus` hears
  * `{ isGone, cannotLoad }` when that changes, `cannotLoad` being null, 'reload' or 'briefly'. `onNoAnswer` hears of a
- * check without an answer, and `onAnswer` of each that had one, as its reply begins. `later(run, ms)` is the clock.
+ * check or a reading without an answer, and `onAnswer` of each that had one, a check's as its reply begins; `onWaitEnded`
+ * of floors that are wanted no more while their last reading had no answer. `later(run, ms)` is the clock.
  */
-export function createNewsChecks({ accountId, since, ask, take, readSession, askFloor, takeFloor, onStatus = () => {}, onNoAnswer = () => {}, onAnswer = () => {}, later = (run, ms) => setTimeout(run, ms), now = () => Date.now() }) {
+export function createNewsChecks({ accountId, since, ask, take, readSession, askFloor, takeFloor, onStatus = () => {}, onNoAnswer = () => {}, onAnswer = () => {}, onWaitEnded = () => {}, later = (run, ms) => setTimeout(run, ms), now = () => Date.now() }) {
   let number = since;
   /** The operations of the parts read of a long answer whose last part has not been taken in. */
   let parts = [];
   let [started, left, hidden, barred, isReading, isUnheard] = [false, false, false, false, false, false];
+  /** Whether the last reading of a floor got no answer. A check's answer leaves it; `unheard`, the waits, is counted apart. */
+  let isFloorUnheard = false;
   /**
    * The request that is out, `{ controller, isAsked }`, `isAsked` when one was asked for meanwhile, and `floor` for a
    * reading of a floor; or null.
@@ -127,7 +135,7 @@ export function createNewsChecks({ accountId, since, ask, take, readSession, ask
   const needs = new Set();
   /** How many answers in a row that cannot be used each floor has had. */
   const unusableOf = new Map();
-  /** While the page is given a floor: what it then asks for or ends is acted on once the wish for that floor is ended. */
+  /** While the page is given a floor, or is told that none can be: what it then asks for or ends is acted on after. */
   let isTaking = false;
   /** Whether the floors wait, after a reading that brought none. */
   let isHeld = false;
@@ -203,6 +211,13 @@ export function createNewsChecks({ accountId, since, ask, take, readSession, ask
     if (out?.floor && out.floor !== chosen?.id && !isNeeded(out.floor)) abandon();
   }
 
+  /** No floor is wanted any more: a reading without an answer is waited for by nobody. */
+  function endFloorWait() {
+    if (!isFloorUnheard || isWanted()) return;
+    isFloorUnheard = false;
+    onWaitEnded();
+  }
+
   /** Each who asked for the floor `id` hears whether it is loaded, and their wish for it ends. */
   function endWish(id, isRead) {
     const asked = chosen?.id === id ? chosen : null;
@@ -237,9 +252,12 @@ export function createNewsChecks({ accountId, since, ask, take, readSession, ask
     out = null;
     mine.controller.abort();
     const id = mine.floor;
-    const isNone = outcome.kind === 'failed' && Boolean(outcome.noAnswer);
-    isUnheard = isNone;
-    if (!isNone) onAnswer();
+    const isNone = outcome.kind === 'failed' && Boolean(outcome.noAnswer || outcome.isCutOff);
+    isFloorUnheard = isNone;
+    if (!isNone) {
+      isUnheard = false;
+      onAnswer();
+    }
     const session = isFloorAnothers(outcome) ? { kind: 'otherAccount' }
       : outcome.kind === 'signedOut' ? { ...outcome, kind: outcome.deactivated ? 'deactivated' : 'signedOut' } : null;
     if (session) {
@@ -256,7 +274,10 @@ export function createNewsChecks({ accountId, since, ask, take, readSession, ask
     } else if (outcome.kind === 'notFound') {
       say({ isGone: true, cannotLoad: null });
       take({ kind: 'notFound' });
+      // One who ends their need as they hear would else have another's floor read, which nobody can open now.
+      isTaking = true;
       for (const wished of [chosen?.id, ...[...needs].flatMap(need => [...need.ids])]) if (wished) endWish(wished, false);
+      isTaking = false;
       isDue = true;
     } else if (outcome.setupRequired) {
       holdFloors(CHECK_EVERY_MS);
@@ -383,7 +404,10 @@ export function createNewsChecks({ accountId, since, ask, take, readSession, ask
           if (!out.floor) isDue = true;
           abandon();
         }
-      } else dropUnwanted();
+      } else {
+        dropUnwanted();
+        endFloorWait();
+      }
       next();
     },
     /**
@@ -401,6 +425,7 @@ export function createNewsChecks({ accountId, since, ask, take, readSession, ask
       return () => {
         if (!needs.delete(need)) return;
         dropUnwanted();
+        endFloorWait();
         next();
       };
     },
@@ -437,8 +462,8 @@ export function createNewsChecks({ accountId, since, ask, take, readSession, ask
       abandon();
       checkNow();
     },
-    /** Whether the last check got no answer. */
-    isUnanswered: () => !left && isUnheard,
+    /** Whether the last check got no answer, or a floor that is still wanted had none. */
+    isUnanswered: () => !left && (isUnheard || (isFloorUnheard && isWanted())),
     stop() {
       left = true;
       wait.drop();

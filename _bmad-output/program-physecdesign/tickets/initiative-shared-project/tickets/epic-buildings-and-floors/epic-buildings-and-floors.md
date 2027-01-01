@@ -327,7 +327,7 @@ The order of the line: the floor chosen last; then a check that is due; then the
 
 **Wording, for the product owner to change at will**
 
-- List of floors: "Not opened yet"; "Not opened yet · 12 devices"; "Opening…"; "Deleted". Above the map: "Opening ‹floor›…". Begun meanwhile: "‹floor› can be opened now." Cannot be used: "‹floor› cannot be loaded at the moment. Reload the page to try again."
+- List of floors: "Not opened yet"; "Not opened yet · 12 devices"; "Opening…"; "Deleted". Above the map: "Opening ‹floor›…". Begun meanwhile: "‹floor› can be opened now." Cannot be used: "‹floor› cannot be loaded at the moment. Choose it again to try again." (said only while the floor is not loaded; it was "Reload the page to try again." until the reviews of story 2: a press works, and a reload loses what is not saved. Claude, accepted on the product owner's instruction, 2027-01-01)
 - Windows and files: "Loading every floor: 3 of 12." Without a connection, under it, "Not connected. This is shown once every floor is loaded." After four answers: "Not every floor can be loaded at the moment, so this is not shown." for a file: "Nothing was exported: not every floor can be loaded at the moment." Overview: "Devices and cable routes are counted once every floor has been opened."
 - "Put back": "Loading the floors of these edits…"; of an edit whose floor could not be loaded: "not put back: its floor could not be loaded. Try again."
 - A floor that holds too much: "not saved: this floor’s items take more room than one floor can hold (10 MB)."

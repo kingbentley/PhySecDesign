@@ -6,7 +6,7 @@ import { test } from "node:test";
 import { forgetSessionRead, joinSessionRead, readSession } from "../src/admin/setupState.js";
 import { postJson } from "../src/admin/postJson.js";
 import { readProject, readProjectFor } from "../src/projects/projectsClient.js";
-import { createConnection, forgetAnswers, noteAnswered, noteCheckAnswered, noteNoAnswer, onBack, watchUnanswered } from "../src/sync/connection.js";
+import { createConnection, forgetAnswers, noteAnswered, noteCheckAnswered, noteNoAnswer, noteWaitEnded, onBack, watchUnanswered } from "../src/sync/connection.js";
 import { createWait, waitAfter } from "../src/sync/waits.js";
 
 /** A window with a network the test says it has, taking the events that the request layer raises. */
@@ -211,7 +211,7 @@ const stalled = async () => ({ status: 200, ok: true, headers: new Headers(), te
 test("a reply that began and did not end in time is an answer all the same", async (t) => {
   page(t);
   assert.deepEqual(await readSession(stalled, { timeoutMs: 20 }), { kind: "unknown" });
-  assert.deepEqual(await readProject("p", { fetcher: stalled, loadRules: rules, timeoutMs: 20, bodyTimeoutMs: 20 }), { kind: "failed" });
+  assert.deepEqual(await readProject("p", { fetcher: stalled, loadRules: rules, timeoutMs: 20, bodyTimeoutMs: 20 }), { kind: "failed", isCutOff: true });
 });
 
 test("a reading for the page's account says when the session got no answer", async () => {
@@ -219,4 +219,20 @@ test("a reading for the page's account says when the session got no answer", asy
   const read = async () => ({ kind: "notFound", message: "" });
   assert.deepEqual(await readProjectFor("p", "a", { read, session: async () => ({ kind: "unknown", noAnswer: true }) }), { kind: "failed", noAnswer: true });
   assert.deepEqual(await readProjectFor("p", "a", { read, session: async () => ({ kind: "unknown" }) }), { kind: "failed" });
+});
+
+test("a floor that is wanted no more is connected again, with no answer to say so, but not where the network is gone", (t) => {
+  const { connection, window } = connected(t);
+  let waiting = true;
+  t.after(watchUnanswered(() => waiting));
+  noteNoAnswer();
+  noteWaitEnded();
+  assert.equal(connection.isDown(), true, "another still waits");
+  waiting = false;
+  noteWaitEnded();
+  assert.equal(connection.isDown(), false);
+  window.navigator.onLine = false;
+  window.dispatchEvent(new Event("offline"));
+  noteWaitEnded();
+  assert.equal(connection.isDown(), true);
 });

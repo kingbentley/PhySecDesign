@@ -282,7 +282,7 @@ function isOfFloor({ floors, projectItems, floor: content }, floor) {
  * (`project_not_found`: the reply's message, else the code's), `{ kind: 'signedOut', message }`
  * (`not_signed_in`, story 1.6's E1, or `access_changed`) or `{ kind: 'failed' }` for anything else, with
  * `setupRequired: true` when the refusal was `two_step_setup_required`. `readProject` adds `noAnswer: true` to `failed`
- * when there was no answer at all.
+ * when there was no answer at all, and `isCutOff: true` when the reply began and its body did not come whole.
  *
  * A read answers a live account `project_not_found`, never `access_changed`, so here `access_changed`
  * can only mean a session ended by deactivation (story 1.9's D-10). A client of a project *change*
@@ -314,6 +314,7 @@ export async function readProject(id, { floor, signal, fetcher = fetch, timeoutM
   const limit = (ms) => {
     clearTimeout(timer);
     timer = setTimeout(() => {
+      isCutOff = answered;
       controller.abort();
       end(NO_ANSWER);
     }, ms);
@@ -322,6 +323,8 @@ export async function readProject(id, { floor, signal, fetcher = fetch, timeoutM
   // The caller gives the reading up: a floor chosen in its place, say.
   signal?.addEventListener('abort', () => { controller.abort(); end(NO_ANSWER); }, { once: true });
   let answered = false;
+  // Whether the reply's body stalled past its time or broke off: told apart from one that came whole and cannot be used.
+  let isCutOff = false;
   const attempt = (async () => {
     const [rules, response] = await Promise.all([
       loadRules(),
@@ -330,13 +333,18 @@ export async function readProject(id, { floor, signal, fetcher = fetch, timeoutM
         .then((reply) => { answered = true; noteAnswered(); if (!controller.signal.aborted) limit(bodyTimeoutMs); return reply; }),
     ]);
     const body = await readJson(response);
-    if (body === NO_ANSWER) return NO_ANSWER;
+    if (body === NO_ANSWER) {
+      isCutOff = true;
+      return NO_ANSWER;
+    }
     noteTwoStepSetupRequired(body);
     return recordOutcome(response.status, body, rules.projectReply, id, floor);
   })().catch(() => NO_ANSWER);
   try {
     const outcome = await Promise.race([attempt, deadline]);
-    return outcome === NO_ANSWER ? { kind: 'failed', ...(answered ? {} : { noAnswer: true }) } : outcome;
+    if (outcome !== NO_ANSWER) return outcome;
+    if (!answered) return { kind: 'failed', noAnswer: true };
+    return { kind: 'failed', ...(isCutOff ? { isCutOff: true } : {}) };
   } finally {
     clearTimeout(timer);
     // A request still out (its rules could not be loaded first) is abandoned, so none is left

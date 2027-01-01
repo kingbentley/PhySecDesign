@@ -62,7 +62,7 @@ describe("readProject", () => {
   });
   test("a failure to send, a body that cannot be read, or no answer in time is a failure", async () => {
     assert.deepEqual(await readProject(ID, { loadRules, fetcher: async () => { throw new TypeError("offline"); } }), { kind: "failed", noAnswer: true });
-    assert.deepEqual(await readProject(ID, { loadRules, fetcher: async () => ({ status: 200, text: async () => { throw new Error("cut"); } }) }), { kind: "failed" });
+    assert.deepEqual(await readProject(ID, { loadRules, fetcher: async () => ({ status: 200, text: async () => { throw new Error("cut"); } }) }), { kind: "failed", isCutOff: true });
     let signal;
     assert.deepEqual(await readProject(ID, { loadRules, timeoutMs: 20, fetcher: (url, init) => { signal = init.signal; return new Promise(() => {}); } }), { kind: "failed", noAnswer: true });
     assert.equal(signal.aborted, true, "the request is aborted at the deadline");
@@ -126,7 +126,7 @@ describe("a floor in a reading (version 6 story 2.6, E06-REQ-07)", () => {
     await settled();
     t.mock.timers.tick(60000);
     await settled();
-    assert.deepEqual(never, { kind: "failed" });
+    assert.deepEqual(never, { kind: "failed", isCutOff: true });
     let unanswered;
     void readProject(ID, { loadRules, fetcher: () => new Promise(() => {}) }).then((made) => { unanswered = made; });
     await settled();

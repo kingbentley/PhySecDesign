@@ -11,6 +11,7 @@ import { allText } from '../sync/unsavedText.js';
 import { noticeText } from './keptOffer.js';
 import { deviceNames, keptView } from './keptText.js';
 import { leftLine, rowId } from './putBack.js';
+import { SHARED_PROJECT_MESSAGES } from '../projects/sharedProject.js';
 import '../sync/save-state.css';
 
 const TEXT = {
@@ -36,7 +37,7 @@ const TEXT = {
  * while that reading is out, and `onTakeBack()` takes the press back, so that nothing is done when the answer comes. `said`
  * holds the lines on what "Put back" did, and `left` what it left, by `rowId` (putBack.js).
  */
-export default function KeptPanel({ notice, inProject, onClose, onDiscard, onPutBack, pressed, onTakeBack, said, left }) {
+export default function KeptPanel({ notice, inProject, onClose, onDiscard, onPutBack, pressed, onTakeBack, said, left, isDown = false }) {
   const id = useId();
   const heading = useRef(null);
   const copying = useCopying();
@@ -113,7 +114,8 @@ export default function KeptPanel({ notice, inProject, onClose, onDiscard, onPut
     <div className="kept-said" aria-live="polite">{said.map((line, at) => <p key={at}>{line}</p>)}</div>
     {onPutBack && !asked && <div className="kept-put">
       <button type="button" className="ui-button ui-button-primary ui-button-compact ui-button-busy-dim kept-put-back" aria-disabled={isPutting || isLoading || undefined} onClick={putBack}>{TEXT.putBack}</button>
-      <p className="kept-checking" aria-live="polite">{isLoading ? TEXT.loading : isPutting && TEXT.checking}</p>
+      {/* With why it stands still, as a window that waits for floors says it. */}
+      <p className="kept-checking" aria-live="polite">{isLoading ? <>{TEXT.loading}{isDown && <><br/>{SHARED_PROJECT_MESSAGES.loadingOffline}</>}</> : isPutting && TEXT.checking}</p>
       <p className="kept-unchecked" role="alert">{isPutBackUnchecked && TEXT.notPutBack}</p>
     </div>}
     {asked ? <div className="kept-ask" role="group" aria-labelledby={`${id}-ask`}>

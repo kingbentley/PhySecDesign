@@ -26,6 +26,7 @@ function page() {
   const sessions = [];
   const failed = [];
   const statuses = [];
+  let waitsEnded = 0;
   let [noAnswers, most, takes] = [0, 0, () => true];
   const out = () => asked.filter((one) => !one.isDone && !one.signal.aborted).length;
   const send = (what, signal) => {
@@ -54,6 +55,7 @@ function page() {
     },
     onStatus: (status) => statuses.push(status),
     onNoAnswer: () => { noAnswers += 1; },
+    onWaitEnded: () => { waitsEnded += 1; },
     later: (run, ms) => timers.push({ at: now + ms, run }),
     now: () => now,
   });
@@ -79,6 +81,7 @@ function page() {
     most: () => most,
     out,
     noAnswers: () => noAnswers,
+    waitsEnded: () => waitsEnded,
     takes: (run) => { takes = run; },
     choose: async (floorId) => { checks.choose(floorId, (id) => failed.push(id)); await flush(); },
     need(ids) {
@@ -96,6 +99,15 @@ async function reading() {
   await p.choose("f2");
   assert.deepEqual(p.sent(), ["f2"]);
   return p;
+}
+
+/** Answers the checks and lets time pass until a reading of `floorId` is out; a floor that is asked for no more fails here. */
+async function turnOfFloor(p, floorId) {
+  for (let n = 0; n < 200 && !(p.last().what === floorId && !p.last().isDone); n += 1) {
+    if (p.last().isDone) await p.advance(500);
+    else await p.answer(news());
+  }
+  assert.deepEqual([p.last().what, p.last().isDone], [floorId, false], "the floor is asked for again");
 }
 
 describe("a floor that is not loaded", () => {
@@ -243,9 +255,64 @@ describe("a floor being read", () => {
     assert.equal(p.noAnswers(), 5);
     assert.ok(p.sent().filter((what) => what === "check").length >= 5, "the checks went on");
     assert.deepEqual(p.failed, [], "a floor without an answer is never given up");
-    assert.equal(p.checks.isUnanswered(), false);
+    assert.equal(p.checks.isUnanswered(), true, "checks that are answered do not unsay that the floor is not");
+  });
+
+  test("not connected stays over answered checks while the floor is wanted, and ends with the floor read or a press of another", async () => {
+    for (const none of [NONE, { kind: "failed", isCutOff: true }]) {
+      const p = await reading();
+      assert.equal(p.checks.isUnanswered(), false);
+      await p.answer(none);
+      assert.equal(p.noAnswers(), 1);
+      for (let n = 0; n < 3; n += 1) {
+        await p.advance(3000);
+        while (!p.last().isDone) {
+          // The floor's turn can be between two checks: it hangs, and is cut again.
+          if (p.last().what === "check") await p.answer(news());
+          else await p.answer(none);
+          assert.equal(p.checks.isUnanswered(), true);
+        }
+      }
+      await turnOfFloor(p, "f2");
+      await p.answer(content("f2"));
+      assert.equal(p.checks.isUnanswered(), false);
+      assert.equal(p.waitsEnded(), 0, "an answer tells of itself");
+    }
+  });
+
+  test("not connected ends when the last wish for a floor ends, which is told, and not while one is left", async () => {
+    const p = await reading();
+    const window = p.need(["f3"]);
     await p.answer(NONE);
-    assert.equal(p.checks.isUnanswered(), true);
+    await p.choose(null);
+    assert.deepEqual([p.checks.isUnanswered(), p.waitsEnded()], [true, 0], "the window still wants one");
+    await window.end();
+    assert.deepEqual([p.checks.isUnanswered(), p.waitsEnded()], [false, 1]);
+
+    const q = await reading();
+    await q.answer(NONE);
+    await q.choose(null);
+    assert.deepEqual([q.checks.isUnanswered(), q.waitsEnded()], [false, 1]);
+    q.need(["f3"]);
+    assert.equal(q.checks.isUnanswered(), false, "a new wish says nothing before its answer");
+  });
+
+  test("a body that stalled or broke off is no answer, however often: the floor is never given up", async () => {
+    const p = await reading();
+    for (let n = 0; n < 6; n += 1) {
+      await turnOfFloor(p, "f2");
+      await p.answer({ kind: "failed", isCutOff: true });
+    }
+    assert.deepEqual([p.failed, p.noAnswers()], [[], 6]);
+  });
+
+  test("no such project, and one who ends their need as they hear of it: no reading of a floor follows", async () => {
+    const p = await reading();
+    let end = () => {};
+    end = p.checks.need(["f3", "f4"], () => end());
+    p.need(["f5"]);
+    await p.answer({ kind: "notFound" });
+    assert.deepEqual(p.sent(), ["f2", "check"]);
   });
 
   test("the page back asks for the floor at once, and anew where its network was gone", async () => {
@@ -466,7 +533,9 @@ test("any order of presses, windows, answers, hiding and dialogs: never two requ
     const loaded = new Set();
     const windows = [];
     let shape = { hidden: false, barred: false };
-    p.takes((id) => { assert.equal(loaded.has(id), false, `seed ${seed}: ${id} read twice`); loaded.add(id); counts.taken += 1; return true; });
+    // Noted and asserted outside: thrown inside `takes`, it is caught by the line as a floor that cannot be shown.
+    const wrong = [];
+    p.takes((id) => { if (loaded.has(id)) wrong.push(`${id} read twice`); loaded.add(id); counts.taken += 1; return true; });
     for (let step = 0; step < 80; step += 1) {
       const move = Math.floor(random() * 9);
       const open = floors.filter((id) => !loaded.has(id));
@@ -487,6 +556,7 @@ test("any order of presses, windows, answers, hiding and dialogs: never two requ
       else if (move === 6) { shape = { ...shape, barred: !shape.barred }; counts.barred += 1; await p.silence(shape); }
       else await p.advance(Math.floor(random() * 4000));
       assert.ok(p.most() <= 1, `seed ${seed}, step ${step}: two requests out: ${p.sent().slice(-6).join(", ")}`);
+      assert.deepEqual(wrong, [], `seed ${seed}, step ${step}`);
     }
     // Everything answered and the page shown: what is still wanted arrives.
     await p.silence({});
@@ -494,6 +564,7 @@ test("any order of presses, windows, answers, hiding and dialogs: never two requ
       if (p.out()) await p.answer(p.last().what === "check" ? news() : seed % 3 === 0 && p.last().what === "f4" ? UNUSABLE : content(p.last().what));
       else await p.advance(500);
     }
+    assert.deepEqual(wrong, [], `seed ${seed}, at the end`);
     counts.failed += p.failed.length;
     // A window still open has heard once of every floor it asked for, and of a loaded one only that it is.
     for (const window of windows) {

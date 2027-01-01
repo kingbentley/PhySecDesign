@@ -7,6 +7,7 @@ import { LoadingFloors } from './EveryFloor.jsx';
 import { SHARED_PROJECT_MESSAGES } from './projects/sharedProject.js';
 import './report-export.css';
 
+// A button that waits for a file takes `aria-disabled`, not `disabled`, so that it keeps the focus it was pressed with.
 // With `photos` false, as for a shared project, whose notes hold none yet, nothing is asked about survey photos.
 // A report of all floors and a project file are made from the whole project alone (version 6 story 2.6, E06-REQ-18):
 // `readEveryFloor(signal)` resolves to it, or to null where a floor cannot be loaded. The report of the floor shown needs
@@ -22,6 +23,8 @@ export default function ReportExportPanel({ project, floor, dori, photos = true,
   const [error, setError] = useState('');
   const [progress, setProgress] = useState(null);
   const job = useRef(null);
+  /** The whole project that a project file is to be made of, until the page has been drawn as it is then. */
+  const [toBackUp, setToBackUp] = useState(null);
   /** Which file waits for the floors, 'report' or 'backup', or null. */
   const [reading, setReading] = useState(null);
   const page = report?.pages[pageIndex];
@@ -50,11 +53,22 @@ export default function ReportExportPanel({ project, floor, dori, photos = true,
     setError('');
     try {
       const whole = await everyFloor('backup', controller.signal);
-      if (whole) await onBackup(whole);
+      if (whole) setToBackUp(whole);
     } finally {
       if (job.current === controller) job.current = null;
     }
   }
+  // The right to make the file is the page's now, not the one it had at the press: the reading of the last floor may have
+  // said that the role is another's. Drawn with what that reading said, so `onBackup` here is the page's latest.
+  useEffect(() => {
+    if (!toBackUp) return;
+    setToBackUp(null);
+    onBackup?.(toBackUp);
+  }, [toBackUp]);
+  // A role lost while the floors are read ends the wait for them.
+  useEffect(() => {
+    if (!onBackup && reading === 'backup') cancel();
+  }, [Boolean(onBackup), reading]);
   useEffect(() => {
     if (!page) return;
     const url = URL.createObjectURL(new Blob([page.jpeg], { type: 'image/jpeg' }));
@@ -140,7 +154,7 @@ export default function ReportExportPanel({ project, floor, dori, photos = true,
       </fieldset>
       <div className="report-export-actions">
         {report ? <button type="button" className="button primary" onClick={download}><DownloadSimple size={17}/>Download PDF</button>
-          : <button type="submit" className="button primary" disabled={busy || Boolean(reading) || Boolean(unfinished)}><FilePdf size={17}/>{busy ? 'Preparing PDF…' : 'Preview PDF'}</button>}
+          : <button type="submit" className="button primary" disabled={Boolean(unfinished)} aria-disabled={busy || Boolean(reading) || undefined}><FilePdf size={17}/>{busy ? 'Preparing PDF…' : 'Preview PDF'}</button>}
         {(busy || reading) && <button type="button" className="button secondary" onClick={cancel}>Cancel</button>}
       </div>
       {unfinished && <p className="report-error" role="status">{unfinished}</p>}
@@ -148,7 +162,7 @@ export default function ReportExportPanel({ project, floor, dori, photos = true,
       {busy && !reading && <p className="report-status" role="status">{progress ? progress + ' page(s) prepared' : 'Rendering floor plans…'}</p>}
       {error && <p className="report-error" role="alert">{error}</p>}
       {!!report?.warnings.length && <p className="report-error" role="status">{report.warnings.length} image(s) unavailable. The report marks missing images.</p>}
-      {onBackup && <button type="button" className="text-button report-backup" onClick={backup} disabled={busy || Boolean(reading) || Boolean(unfinished)}><FileCode size={16}/>Download editable project (JSON)</button>}
+      {onBackup && <button type="button" className="text-button report-backup" onClick={backup} disabled={Boolean(unfinished)} aria-disabled={busy || Boolean(reading) || undefined}><FileCode size={16}/>Download editable project (JSON)</button>}
     </form>
     <section className="report-preview" aria-label="PDF report preview">
       {report && page ? <>

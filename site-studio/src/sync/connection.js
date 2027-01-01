@@ -8,6 +8,7 @@
 const ANSWERED = 'site-survey-design:answered';
 const NO_ANSWER = 'site-survey-design:no-answer';
 const CHECK_ANSWERED = 'site-survey-design:check-answered';
+const WAIT_ENDED = 'site-survey-design:wait-ended';
 
 const note = (name) => {
   const target = globalThis.window;
@@ -33,6 +34,9 @@ export const noteCheckAnswered = () => { answered = true; note(CHECK_ANSWERED); 
 /** A request that the page repeats by itself got no answer. */
 export const noteNoAnswer = () => note(NO_ANSWER);
 
+/** A request without an answer is no longer repeated, with no answer to tell of it: a floor that is wanted no more. */
+export const noteWaitEnded = () => note(WAIT_ENDED);
+
 /** Each asks one who repeats requests whether it has one that is still without an answer. */
 const unanswered = new Set();
 export function watchUnanswered(isUnanswered) {
@@ -57,6 +61,8 @@ export function createConnection(page) {
     [NO_ANSWER]: () => set(true),
     offline: () => { forgetAnswers(); set(true); },
     online: isStillWaiting,
+    // No answer came: where the browser says that the network is gone, it still is.
+    [WAIT_ENDED]: () => { if (!saysOffline() || answered) isStillWaiting(); },
   };
   return {
     isDown: () => down,

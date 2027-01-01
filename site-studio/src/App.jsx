@@ -1538,9 +1538,9 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, roleMark, bac
   // The card over the middle of a floor with nothing to see: not over the walls that another member finds there.
   const isBlankFloor=!hasImage&&devices.length===0&&!(shared&&barriers.length)&&tool==='select'&&!routeDraft&&!barrierDraft&&!activeZone&&!currentSurvey&&coverageMode!=='combined';
   const toolText=tool==='survey'?'Pin a survey note · click the location on this floor':tool==='zone'?'Draw security zone · click each corner, then save':tool==='coverage-area'?'Draw analysis boundary · click each corner, then finish the area':tool==='wall'?'Draw wall · click each corner, then save':tool==='obstacle'?'Outline obstruction · click its corners, then save':tool==='route'?'Cable route · click the map to add path points':tool==='select'?(mayEdit&&selected.kind==='plan'&&!plan.locked&&plan.visible&&(!shared||hasImage)?'Align plan · drag the center or resize with the corners':isMissing&&!isBlankFloor?missingLine(plan):null):tool==='ruler'?'Measure · click two points on the map':('Place '+(TYPE_META[tool]?.singular||'device').toLowerCase()+' · click a location on the map');
-  // Untrue once the floor it names is shown, or gone from the page.
+  // Untrue once the floor it names is shown, or gone from the page; "cannot be loaded" once something else has loaded it.
   const wordOf=floorWord&&floorWord.floorId!==floor.id?project.floors.find(f=>f.id===floorWord.floorId):null;
-  const floorLineText=wordOf&&SHARED_PROJECT_MESSAGES[{opening:'openingFloor',openable:'canBeOpened',failed:'floorFailed'}[floorWord.kind]](wordOf.name);
+  const floorLineText=wordOf&&!(floorWord.kind==='failed'&&isLoaded(wordOf))&&SHARED_PROJECT_MESSAGES[{opening:'openingFloor',openable:'canBeOpened',failed:'floorFailed'}[floorWord.kind]](wordOf.name);
   if(!ready)return <div className="project-loading"><BrandMark size={72}/><h1>Opening your workspace</h1><p>Restoring your local project…</p></div>;
   // Keyed by message, so the same message again is a new card, which a screen reader announces again.
   const noticeCard=notice&&<div key={noticeCount} className="toast"><CheckCircle size={19}/><span>{notice}</span><IconButton label="Dismiss notification" onClick={dismissToast}><X size={15}/></IconButton></div>;
@@ -1564,7 +1564,7 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, roleMark, bac
         It is for whoever has entries: an Editor, and anyone with an edit not saved. */}
     {shared && <div className="connection-line" aria-live="polite">{keptUpLine&&<p className="ui-notice connection-banner">{keptUpLine}</p>}</div>}
     {account && pendingOffer && <PendingNotice onReview={pendingOffer.onReview} onDiscard={pendingOffer.onDiscard} inert={alignment?true:undefined}/>}
-    {shared && <KeptNotices where={{page:'project',projectId:shared.id}} inProject={labelInProject} inert={alignment?true:undefined} onPutBack={mayEdit&&!pageFailed?putBack:undefined} onLoadFloors={loadKeptFloors} judge={mayEdit&&!pageFailed?rows=>decidePutBack(rows,keptPage()):undefined} onNewsTaken={onNewsTaken}/>}
+    {shared && <KeptNotices where={{page:'project',projectId:shared.id}} isDown={isDown} inProject={labelInProject} inert={alignment?true:undefined} onPutBack={mayEdit&&!pageFailed?putBack:undefined} onLoadFloors={loadKeptFloors} judge={mayEdit&&!pageFailed?rows=>decidePutBack(rows,keptPage()):undefined} onNewsTaken={onNewsTaken}/>}
     {shared && <div className="shared-project-notice" role="note" aria-labelledby={sharedNoticeId}>
       <p id={sharedNoticeId} className="shared-project-notice-label"><WarningCircle size={16} weight="fill" aria-hidden="true"/>{SHARED_PROJECT_MESSAGES.noticeLabel}</p>
       <p>{mayEdit?SHARED_PROJECT_MESSAGES.notice:SHARED_PROJECT_MESSAGES.noticeViewOnly}</p>

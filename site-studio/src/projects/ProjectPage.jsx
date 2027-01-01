@@ -6,7 +6,7 @@ import { PROJECT_ID_PATTERN } from '../../shared/projects.ts';
 import { PROJECT_MESSAGES as TEXT, isAnothers, readFloors, readNews, readProject, readProjectFor } from './projectsClient.js';
 import { randomUuid } from '../projectModel.js';
 import { createNewsChecks } from './newsChecks.js';
-import { noteCheckAnswered, noteNoAnswer, watchUnanswered } from '../sync/connection.js';
+import { noteCheckAnswered, noteNoAnswer, noteWaitEnded, watchUnanswered } from '../sync/connection.js';
 import { REFUSALS } from '../../shared/refusal.ts';
 import { ITEM_SAVING } from './projectChanges.js';
 import { LIST_PATH, canonicalProjectPath, replaceAddress } from './projectAddress.js';
@@ -250,6 +250,7 @@ export default function ProjectPage({
       onStatus: setUpkeep,
       onNoAnswer: noteNoAnswer,
       onAnswer: noteCheckAnswered,
+      onWaitEnded: noteWaitEnded,
     });
     checks.current = made;
     silence();

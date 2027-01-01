@@ -157,7 +157,7 @@ describe('what needs every floor (E06-REQ-18; INV-1)', () => {
   test('no report is made of a floor that is not loaded; a report of the floor shown needs no other', async () => {
     await assert.rejects(buildDesignReport(part(), { floorIds: [ONE, TWO, THREE], paper: 'letter', coverage: 'none' }), /Not every floor of this report is loaded/);
     // Past the model's rules, the report is drawn on a canvas, which there is none of here.
-    await assert.rejects(buildDesignReport(part(), { floorIds: [ONE], paper: 'letter', coverage: 'none' }), error => !/loaded|Floor plan|missing/.test(error.message));
+    await assert.rejects(buildDesignReport(part(), { floorIds: [ONE], paper: 'letter', coverage: 'none' }), { name: 'ReferenceError', message: /document is not defined/ });
   });
 
   test('a guess of a number is only ever on a floor that the page has, so no other floor holds a file back', () => {

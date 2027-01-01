@@ -250,7 +250,7 @@ async function run(seed: number, room: ProjectRoom, projectId: string, chooses =
     const late: { body: Obj }[] = [];
     /** The readings of one floor each that are out: a reading of the queue's is one of each floor it wants. */
     let readings: { floor?: string; resolve: (value: unknown) => void }[] = [];
-    let check: { operations: Obj[]; sequence: number; role: string; isMore: boolean } | null = null;
+    let check: { operations: Obj[]; sequence: number; role: string; isMore: boolean; of?: AbortSignal } | null = null;
     /** The operations of the parts read of an answer whose last part has not been taken (newsChecks.js, story 2.27). */
     let parts: Obj[] = [];
     let putOff: (() => void)[] = [];
@@ -389,6 +389,11 @@ async function run(seed: number, room: ProjectRoom, projectId: string, chooses =
     const windows: (() => void)[] = [];
     const lineNow = () => {
       if (lineCheck?.signal.aborted) lineCheck = null;
+      // What the server answered to a check that the line gave up is lost with it, though the next may ask from the same number.
+      if (check?.of?.aborted) {
+        check = null;
+        count("check given up");
+      }
       if (floorReading && (floorReading.signal.aborted || floorReading.done)) floorReading = null;
     };
     const takeRole = (now: string) => {
@@ -916,7 +921,7 @@ async function run(seed: number, room: ProjectRoom, projectId: string, chooses =
           isMore = true;
           count("answer in parts");
         }
-        check = { operations: all, sequence, role, isMore };
+        check = { operations: all, sequence, role, isMore, of: line ? lineCheck!.signal : undefined };
       },
       async answer(calm = false) {
         if (line) {

@@ -208,6 +208,165 @@ test("A reading without an answer: the floor stays, the page says that it is not
   await of.other.dispose();
 });
 
+/** From here, every text that the line "Not connected" has had, the empty one too. */
+const connectionTexts = (page) => page.evaluate(() => {
+  const line = document.querySelector(".connection-line");
+  window.connectionTexts = [line.textContent];
+  new MutationObserver(() => window.connectionTexts.push(line.textContent)).observe(line, { childList: true, subtree: true, characterData: true });
+});
+
+test("A floor's reading alone is cut while checks are answered: the page goes on saying that it is not connected, until the floor is read (E06-REQ-25)", async ({ page, playwright }, testInfo) => {
+  const of = await threeFloors(page, playwright, testInfo, "cutfloor");
+  let isCut = true;
+  await readingsBy(page, (floor) => (isCut && floor === of.ids.floors[1] ? (route) => route.abort("connectionreset") : null));
+  await open(page, of.origin, of.project);
+  await choose(page, "First floor");
+  await expect(page.locator(".connection-banner")).toContainText("Not connected.");
+  await connectionTexts(page);
+  for (let n = 0; n < 2; n += 1) await checked(page);
+  const texts = await page.evaluate(() => window.connectionTexts);
+  expect(texts.filter((text) => !text.includes("Not connected.")), "the line never went between the checks").toEqual([]);
+  isCut = false;
+  await expect(walls(page)).toHaveText(["Wall 2"], { timeout: 45_000 });
+  await expect(page.locator(".connection-banner")).toHaveCount(0);
+  await of.other.dispose();
+});
+
+test("A window whose floor is cut is closed: the floor is wanted no more, and the page no longer says that it is not connected, before any check (E06-REQ-25)", async ({ page, playwright }, testInfo) => {
+  const of = await threeFloors(page, playwright, testInfo, "cutwindow");
+  await readingsBy(page, (floor) => (floor === of.ids.floors[1] ? (route) => route.abort("connectionreset") : null));
+  await open(page, of.origin, of.project);
+  await press(nav(page, "Materials"));
+  await expect(dialog(page).locator(".every-floor p")).toHaveText(["Loading every floor: 1 of 3.", "Not connected. This is shown once every floor is loaded."]);
+  await checked(page);
+  await expect(dialog(page).locator(".every-floor p")).toHaveCount(2);
+  // From here no check is answered, so that none can take the line away.
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  await page.route(at("/api/v1/project/news"), untilClosed(page, async (route) => { await held; await route.continue().catch(() => {}); }));
+  await expect(page.locator(".connection-banner")).toContainText("Not connected.");
+  await page.keyboard.press("Escape");
+  await expect(dialog(page)).toHaveCount(0);
+  await expect(page.locator(".connection-banner")).toHaveCount(0);
+  release();
+  await of.other.dispose();
+});
+
+/** The controls, and the coverage card, that the floor's line lies over: those whose box it crosses and that are on top there. */
+const coveredByLine = (page) => page.evaluate(() => {
+  const line = document.querySelector(".floor-line p").getBoundingClientRect();
+  const covered = [];
+  for (const element of document.querySelectorAll("button, input, select, textarea, a[href], .coverage-map-card")) {
+    const box = element.getBoundingClientRect();
+    const [left, right, top, bottom] = [Math.max(box.left, line.left), Math.min(box.right, line.right), Math.max(box.top, line.top), Math.min(box.bottom, line.bottom)];
+    if (right <= left || bottom <= top || !element.checkVisibility()) continue;
+    // The line takes no press, so what is found here lies under it.
+    const under = document.elementFromPoint((left + right) / 2, (top + bottom) / 2);
+    if (element === under || element.contains(under)) covered.push(element.getAttribute("aria-label") || element.textContent.trim().slice(0, 40) || element.className);
+  }
+  return covered;
+});
+
+for (const width of [1280, 375]) {
+  test(`The line of a floor being opened, or that cannot be loaded, ${width} wide with coverage shown, lies over no control; it goes once something else has loaded the floor (E06-REQ-12, 26)`, async ({ page, playwright }, testInfo) => {
+    await sized(page, width);
+    const of = await threeFloors(page, playwright, testInfo, `covers${width}`, { cameras: [1, 0, 0] });
+    let isBroken = true, release;
+    const held = new Promise((resolve) => { release = resolve; });
+    await readingsBy(page, (floor) => {
+      if (floor === of.ids.floors[1] && isBroken) return (route) => route.fulfill({ status: 500, contentType: "application/json", body: "{}" });
+      if (floor === of.ids.floors[2]) return async (route) => { await held; await route.continue().catch(() => {}); };
+      return null;
+    });
+    await open(page, of.origin, of.project);
+    const again = await withoutChecks(page);
+    await page.getByRole("combobox", { name: "Coverage view", includeHidden: true }).selectOption({ index: 0 });
+    /** Looks with the map alone, and on a phone also with each side panel over it. */
+    async function look(text, what) {
+      await expect(floorLine(page)).toHaveText(text, { timeout: 60_000 });
+      const panels = width < 800 ? ["Project & layers", "Properties", null] : [null];
+      for (const name of panels) {
+        const pressed = page.locator(".compact-panels button[aria-pressed=true]");
+        if (width < 800 && await pressed.count()) await pressed.click();
+        if (name) await page.locator(".compact-panels").getByRole("button", { name }).click();
+        else await expect(page.locator(".coverage-map-card")).toBeVisible();
+        expect(await coveredByLine(page), `${what}, ${name ?? "the map"}`).toEqual([]);
+        await shot(page, `line-${what}-${width}-${name ? name[0] : "map"}`);
+      }
+    }
+    await choose(page, "Second floor");
+    await look("Opening Second floor…", "opening");
+    release();
+    await expect(walls(page)).toHaveText(["Wall 3"]);
+    await page.getByRole("combobox", { name: "Coverage view", includeHidden: true }).selectOption({ index: 0 });
+    await choose(page, "First floor");
+    await look("First floor cannot be loaded at the moment. Choose it again to try again.", "failed");
+    // A window that needs every floor loads it, and what the line says of it stops being so.
+    isBroken = false;
+    await press(nav(page, "Materials"));
+    await expect(dialog(page).locator(".quantity-totals")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(floorLine(page)).toHaveText("");
+    await expect(walls(page)).toHaveText(["Wall 3"]);
+    await again();
+    await of.other.dispose();
+  });
+}
+
+test("A role lost while the floors are read for the project file: no file is made (E06-REQ-18, 24)", async ({ page, playwright }, testInfo) => {
+  const of = await threeFloors(page, playwright, testInfo, "norole");
+  const gate = await holding(page, of.ids.floors[2]);
+  await open(page, of.origin, of.project);
+  const files = [];
+  page.on("download", (download) => files.push(download));
+  await press(page.locator(".app-header").getByRole("button", { name: "Export", exact: true, includeHidden: true }));
+  await dialog(page).getByRole("button", { name: "Download editable project (JSON)" }).click();
+  await expect.poll(() => gate.seen.count).toBe(1);
+  // The reading of the last floor is out, so no check is: its answer is the first to say that the person is a Viewer.
+  await setRole(playwright, of.origin, of.project, of.member, "viewer");
+  gate.release();
+  await expect(page.locator(".view-only-mark")).toBeVisible();
+  await expect(dialog(page).locator(".every-floor")).toHaveCount(0);
+  await checked(page);
+  expect(files).toEqual([]);
+  await expect(dialog(page).getByRole("button", { name: "Download editable project (JSON)" })).toHaveCount(0);
+  await of.other.dispose();
+});
+
+test("A button that waits for the floors keeps the focus it was pressed with, and a second press does nothing", async ({ page, playwright }, testInfo) => {
+  const of = await threeFloors(page, playwright, testInfo, "keepfocus");
+  const asked = readingsOf(page);
+  for (const name of ["Download editable project (JSON)", "Preview PDF"]) {
+    await page.unroute(at(PROJECT_PATH));
+    const gate = await holding(page, of.ids.floors[2]);
+    await open(page, of.origin, of.project);
+    asked.length = 0;
+    const files = [];
+    page.on("download", (download) => files.push(download));
+    await press(page.locator(".app-header").getByRole("button", { name: "Export", exact: true, includeHidden: true }));
+    if (name === "Preview PDF") await field(dialog(page), "Floors").selectOption("project");
+    const button = dialog(page).getByRole("button", { name: name === "Preview PDF" ? /^(Preview|Preparing) PDF/ : name });
+    await button.focus();
+    await page.keyboard.press("Enter");
+    await expect.poll(() => gate.seen.count).toBe(1);
+    await expect(dialog(page).locator(".every-floor")).toBeVisible();
+    await expect(button).toBeFocused();
+    await expect(button).toHaveAttribute("aria-disabled", "true");
+    await page.keyboard.press("Enter");
+    await expect(button).toBeFocused();
+    gate.release();
+    if (name === "Preview PDF") await expect(dialog(page).getByLabel("Report page", { exact: true })).toBeVisible({ timeout: 40_000 });
+    else {
+      await expect.poll(() => files.length).toBe(1);
+      await checked(page);
+      expect(files.length).toBe(1);
+    }
+    expect(asked.filter(Boolean), name).toEqual([of.ids.floors[1], of.ids.floors[2]]);
+    page.removeAllListeners("download");
+  }
+  await of.other.dispose();
+});
+
 test("Four readings in a row that cannot be used: the floor is said not to be loadable, and pressing it again starts anew (E06-REQ-26)", async ({ page, playwright }, testInfo) => {
   const of = await threeFloors(page, playwright, testInfo, "unusable");
   const seen = { count: 0 };
@@ -218,13 +377,15 @@ test("Four readings in a row that cannot be used: the floor is said not to be lo
     else await route.continue();
   } : null));
   await open(page, of.origin, of.project);
+  const again = await withoutChecks(page);
   await choose(page, "First floor");
-  await expect(floorLine(page)).toHaveText("First floor cannot be loaded at the moment. Reload the page to try again.", { timeout: 60_000 });
+  await expect(floorLine(page)).toHaveText("First floor cannot be loaded at the moment. Choose it again to try again.", { timeout: 60_000 });
   expect(seen.count).toBe(4);
   await expect(walls(page)).toHaveText(["Wall 1"]);
   isBroken = false;
   await choose(page, "First floor");
   await expect(walls(page)).toHaveText(["Wall 2"]);
+  await again();
   await of.other.dispose();
 });
 
@@ -340,12 +501,14 @@ test("A project file of floors that cannot be loaded: nothing is exported, and i
   const of = await threeFloors(page, playwright, testInfo, "noexport");
   await readingsBy(page, (floor) => (floor === of.ids.floors[2] ? (route) => route.fulfill({ status: 500, contentType: "application/json", body: "{}" }) : null));
   await open(page, of.origin, of.project);
+  const again = await withoutChecks(page);
   const files = [];
   page.on("download", (download) => files.push(download));
   await press(page.locator(".app-header").getByRole("button", { name: "Export", exact: true, includeHidden: true }));
   await dialog(page).getByRole("button", { name: "Download editable project (JSON)" }).click();
   await expect(dialog(page).getByRole("alert")).toHaveText("Nothing was exported: not every floor can be loaded at the moment.", { timeout: 60_000 });
   expect(files).toEqual([]);
+  await again();
   await of.other.dispose();
 });
 
@@ -473,8 +636,7 @@ test("A reading of a floor says what a check would: a role that is a Viewer's no
   await setRole(playwright, of.origin, of.project, of.member, "viewer");
   await choose(page, "First floor");
   await expect(page.locator(".view-only-mark")).toBeVisible();
-  // A Viewer may open it: at once, or, where the change of role ended something on the page, at the next press.
-  if (!(await walls(page).filter({ hasText: "Wall 2" }).count())) await choose(page, "First floor");
+  // A Viewer may open it, and a change of role ends nothing that was begun here: the one press shows it.
   await expect(walls(page)).toHaveText(["Wall 2"]);
   await context.clearCookies();
   await choose(page, "Second floor");
@@ -505,6 +667,60 @@ test("A kept edit on a floor that is not loaded has its floor read first, and is
   await expect(status(page)).toHaveText("Saved");
   expect(asked.filter(Boolean)).toEqual([of.ids.floors[1]]);
   expect((await of.other.read()).items.find(({ id }) => id === of.ids.walls[1]).values.height).toBe(7);
+  await of.other.dispose();
+});
+
+/** A project opened with an edit of each of the floors `floors` kept in the browser, a wall's height of 7, and the panel of them open. */
+async function keptOn(page, playwright, testInfo, label, floors, readings) {
+  const of = await threeFloors(page, playwright, testInfo, label);
+  await open(page, of.origin, of.project);
+  const { accountId } = await page.evaluate(() => fetch("/api/v1/session", { headers: { "x-site-survey-design": "1" } }).then((reply) => reply.json()));
+  const names = ["Ground floor", "First floor", "Second floor"];
+  const edits = floors.map((n) => ({ item: "obstruction", id: of.ids.walls[n], floorId: of.ids.floors[n], kind: "Wall", name: `Wall ${n + 1}`, place: `Building A · ${names[n]}`, action: "change", version: 1, values: { height: 7 }, sent: [] }));
+  const key = `site-survey-design:unsaved:${accountId}:${crypto.randomUUID()}`;
+  await page.evaluate(([name, value]) => localStorage.setItem(name, value), [key, JSON.stringify({ v: 1, projectId: of.project.id, keptAt: Date.now() - 1000, edits })]);
+  await readings(of);
+  await open(page, of.origin, of.project);
+  const sent = [];
+  page.on("request", (request) => { if (new URL(request.url()).pathname === CHANGE_PATH) sent.push(request.postDataJSON()); });
+  await page.getByRole("button", { name: "Show them" }).click();
+  const panel = page.getByRole("dialog", { name: "Edits that may not be saved" });
+  await panel.getByRole("button", { name: "Put back" }).click();
+  await expect(panel.locator(".kept-checking").first()).toContainText("Loading the floors of these edits…");
+  return { of, panel, sent, entry: () => page.evaluate((name) => localStorage.getItem(name), key) };
+}
+
+test("The kept edits' panel says why it waits without a connection, and closed while it loads floors it sends nothing and the edits stay kept (E06-REQ-27)", async ({ page, playwright }, testInfo) => {
+  let isCut = true, release;
+  const held = new Promise((resolve) => { release = resolve; });
+  const { of, panel, sent, entry } = await keptOn(page, playwright, testInfo, "keptclosed", [1], (made) => readingsBy(page, (floor) => {
+    if (floor !== made.ids.floors[1]) return null;
+    return isCut ? (route) => route.abort("connectionreset") : async (route) => { await held; await route.continue().catch(() => {}); };
+  }));
+  const kept = await entry();
+  await expect(panel.locator(".kept-checking").first()).toContainText("Not connected. This is shown once every floor is loaded.");
+  isCut = false;
+  await panel.getByRole("button", { name: "Close" }).click();
+  await expect(panel).toHaveCount(0);
+  await expect(page.locator(".connection-banner")).toHaveCount(0);
+  release();
+  for (let n = 0; n < 2; n += 1) await checked(page);
+  expect(sent).toEqual([]);
+  expect(await entry()).toBe(kept);
+  await expect(page.getByRole("button", { name: "Show them" })).toBeVisible();
+  await of.other.dispose();
+});
+
+test("\"Put back\" with a floor that cannot be loaded saves the edits of the others, and that one stays with its reason (E06-REQ-26, 27)", async ({ page, playwright }, testInfo) => {
+  const { of, panel } = await keptOn(page, playwright, testInfo, "keptbroken", [0, 1], async (made) => {
+    await readingsBy(page, (floor) => (floor === made.ids.floors[1] ? (route) => route.fulfill({ status: 500, contentType: "application/json", body: "{}" }) : null));
+  });
+  await expect(panel.locator(".kept-list li")).toHaveCount(1, { timeout: 60_000 });
+  await expect(panel.locator(".kept-list li")).toContainText("Wall 2");
+  await expect(panel.locator(".kept-list li")).toContainText("not put back: its floor could not be loaded. Try again.");
+  await expect(status(page)).toHaveText("Saved");
+  const { items } = await of.other.read();
+  expect([0, 1].map((n) => items.find(({ id }) => id === of.ids.walls[n]).values.height)).toEqual([7, wall("Wall 2", 2).height]);
   await of.other.dispose();
 });
 

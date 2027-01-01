@@ -37,7 +37,7 @@ export const SHARED_PROJECT_MESSAGES = {
   opening: 'Opening\u2026',
   openingFloor: name => `Opening ${name}\u2026`,
   canBeOpened: name => `${name} can be opened now.`,
-  floorFailed: name => `${name} cannot be loaded at the moment. Reload the page to try again.`,
+  floorFailed: name => `${name} cannot be loaded at the moment. Choose it again to try again.`,
   loadingFloors: (read, floors) => `Loading every floor: ${read} of ${floors}.`,
   loadingOffline: 'Not connected. This is shown once every floor is loaded.',
   notEveryFloor: 'Not every floor can be loaded at the moment, so this is not shown.',

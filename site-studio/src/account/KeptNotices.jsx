@@ -30,7 +30,7 @@ const NO_LINE = ['put', 'saved', 'later', 'laterSaved'];
  * `onLoadFloors(rows)`, for a project opened floor by floor (version 6 story 2.6), answers null where the floors of the
  * rows are loaded, else `{ done, cancel }`: "Put back" waits for `done` before it asks for the browser's lock.
  */
-export default function KeptNotices({ where, inProject, inert, onPutBack, onLoadFloors, judge, onNewsTaken }) {
+export default function KeptNotices({ where, inProject, inert, isDown = false, onPutBack, onLoadFloors, judge, onNewsTaken }) {
   const kept = useContext(KeptOffers);
   useSyncExternalStore(kept?.watch.subscribe ?? NEVER_CHANGES, kept?.watch.version ?? NO_VERSION);
   const notices = kept?.isShown ? keptNotices({ groups: kept.watch.shown(kept.accountId), where }) : [];
@@ -232,6 +232,6 @@ export default function KeptNotices({ where, inProject, inert, onPutBack, onLoad
     </section>)}
     {open && createPortal(<KeptPanel key={open.projectId} notice={open} inProject={inProject} onClose={close}
       pressed={pressed?.what} onTakeBack={takeAllBack} onDiscard={discard} onPutBack={onPutBack ? putBack : undefined}
-      said={said} left={left}/>, document.body)}
+      said={said} left={left} isDown={isDown}/>, document.body)}
   </>;
 }
