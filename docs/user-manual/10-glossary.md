@@ -32,7 +32,7 @@
 | **Reset link** | A link that lets one person set a new password. |
 | **Revision** | A saved version of a design that you can compare with, or go back to. |
 | **Session** | One sign-in on one device, until you sign out or it ends. |
-| **Set-up code** | A code, shown at the end of a deployment, that proves you may create the first administrator. |
+| **Set-up code** | A code, shown at the end of a deployment or printed by your own server when it starts, that proves you may create the first administrator. |
 | **SMTP** | The usual way for programs to hand messages to a mail server. |
 | **Standard user** | A person who can open only the projects they are a member of. |
 | **Switch** | A box that connects network cables. |
@@ -48,6 +48,6 @@ These are planned. They are not in the version this manual describes:
 - Floor drawings and survey photos kept on the server
 - Undo, saved versions of a design, and costs
 - Links for people outside your organisation to review a design
-- A ready-made package, set-up and recovery for your own server
+- A ready-made package for your own server, and a way back in there for a locked-out administrator
 - Updates and backups managed from Administration
 - A ready-made connection (MCP) for AI assistants. Access tokens for them are already there

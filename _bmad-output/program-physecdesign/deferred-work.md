@@ -65,12 +65,14 @@
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-set-up-a-new-installation/tickets/story-routes-retry-and-deploy-command-plan.md`
   summary: Self-hosted, behind a web server that terminates TLS, the Worker may see `http://` and an internal host while the set-up page sends `Origin: https://<public address>`, so the origin rule (standing rule 13) would refuse every set-up and the recorded public address would be wrong.
   evidence: Unverified (maybe-false, medium if true). The set-up route compares `Origin` with the request URL's origin and records that origin (CA-57). Settle in stories 2.21/2.22: either the web server forwards the public host and scheme so the Worker's request URL is the public one, or the Worker takes them from a configured proxy only.
+  update (2026-12-31, story 2.21 part 2; Claude, accepted on the product owner's instruction): closed for the bundled web server: it sends the host name, the port and the scheme from its own settings, and set-up records the https address with its port (tested by `npm run smoke:selfhost-image -- https`). Stays open for an operator's own proxy (2.22).
 
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-set-up-a-new-installation/tickets/story-routes-retry-and-deploy-command-plan.md`
   summary: Self-hosted, a client can send its own `CF-Connecting-IP` header, and rotating it gives a fresh per-address wrong-code count for each value.
   evidence: Real if the bundled web server passes the header through. On Cloudflare the header is set by Cloudflare. The installation-wide cap of 100 per hour still holds, and self-hosted set-up is refused until story 2.21 issues a code. Stories 2.21/2.22 must make the web server set or strip the header (or add the configured-proxy rule).
   update (2026-11-26, story 1.6 spec, rulings applied, deferred-intake.md row 34): deferred again to stories 2.21 and 2.22, owner unchanged. Story 1.6 adds a second place the address is shown: My account's session list (in canonical form). Until 2.21 and 2.22 make the web server set or strip the header, a self-hosted client can choose the address its session lists; the limit is recorded in story 1.6's D-4.
   update (2026-12-25, checked in the code by the session of SCRUM-286, SCRUM-309, SCRUM-321 and SCRUM-322; Claude, accepted on the product owner's instruction): overtaken by story 1.19 (D-11): self-hosted, the address is the connection's own, or a listed proxy's word, and the header is not read; only a configuration whose `TRUSTED_PROXIES` line was deleted still believes it, and logs `trusted_proxies_missing` (`clientAddress` in `site-studio/server/api/clientAddress.ts`; `server-tests/client-address.test.ts`; `npm run smoke:selfhost-address`). Status: closed (2026-12-25).
+  update (2026-12-31, story 2.21 part 2; Claude, accepted on the product owner's instruction): the bundled web server drops the header too.
 
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-set-up-a-new-installation/tickets/story-routes-retry-and-deploy-command-plan.md`
   summary: The deploy command's own wiring (Wrangler's output file, `wrangler secret put SETUP_CODE --name <worker>` with the code on standard input, the `--url` option) runs in no automated test.
@@ -129,6 +131,8 @@
   Update (2026-11-20, second workstation run): WebKit resolved locally: `webkit-iphone` 17/17 (and `chromium` 17/17) on Kevin's workstation at `aaa0ab8`. Only the CI `browser` job (criterion 28) remains unrun.
   update (2026-11-20, Kevin's decision D-11, story 1.2): criterion 28 accepted by Kevin on the local pass for story 1.2's definition of done. Kept as future work: the first CI run of the `browser` job.
 - The set-up page and its refusal wording assume a Cloudflare deployment ("Shown once at the end of the Cloudflare deployment", "deploy again to get a fresh set-up code"), which is wrong for a self-hosted installation; reword in stories 2.21/2.22 with the self-hosted set-up code.
+  update (2026-12-31, story 2.21 part 1; Claude, accepted on the product owner's instruction): done for both hosts: the page and its refusals say "deployed or started" and name no host. Story 2.21 part 4 has the manual, whose chapter 3 still quotes the earlier words. Status: closed for the app.
+  update (2027-01-01, story 2.21 part 4; Claude, accepted on the product owner's instruction): the manual's chapter 3 has the new words. Status: closed.
 - The code review re-found four items already recorded above (self-hosted origin and public address behind a TLS proxy; a spoofable `CF-Connecting-IP` self-hosted; the deploy command's untested `main()` wiring; tables created before the data-format guard); they stay as recorded.
 
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-set-up-a-new-installation/tickets/story-code-review-fixes-plan.md`
@@ -189,11 +193,13 @@ Three independent reviews of the story 1.3 spec (`review-adversarial.md` finding
   update (2026-12-10, story 1.14 built; story 1.14 whole-story review #6, Claude, accepted on Kevin's instruction): built as taken by spec 2 (`0651db5`): a failure without a readable client address is grouped under `unknown`, its Who reads "Network address not known", and D-4's installation cap bounds a client that changes its header; tested by `server-tests/activity-signin.test.ts` "Unknown network address (I13)". Story 1.14's part is closed; stories 2.21, 2.22, 1.17 and 1.19 keep theirs, so the entry stays open.
   update (2026-12-19, story 1.19 spec, frozen; D-11, the product owner's): story 1.19's part is taken by its build 1: self-hosted, the address comes from the connection, and from `X-Forwarded-For` only behind a proxy listed in `TRUSTED_PROXIES`; `CF-Connecting-IP` is no longer believed there. Stories 2.21 and 2.22 fill the list. The entry stays open for them.
   update (2026-12-23, story 1.19 done, pull request 39 merged; Claude, accepted on the product owner's instruction): story 1.19's part is closed: self-hosted, the address comes from the connection, or from `X-Forwarded-For` behind a proxy listed in `TRUSTED_PROXIES` (D-11, build 1). The list is empty as delivered: stories 2.21 and 2.22 stay the owners.
+  update (2026-12-31, story 2.21 part 2; Claude, accepted on the product owner's instruction): taken for the bundled web server: a client from outside is counted and shown at its own address (tested by the image check, group `https`; IPv6 only where the machine has it). Stays open for story 2.22.
 
 - source_spec: `_bmad-output/program-physecdesign/archive-v6/specs/spec-story-1-3-sign-in-and-sign-out/SPEC.md` (CAP-3, CAP-10, D-1)
   summary: Installations on one host name with different ports are not cookie-isolated (E-3): browsers send every cookie for the host to every port, so one installation (or any service on another port) receives, and can set, another's `__Host-` session cookie, a login CSRF that the origin rule does not see. D-1's identifier separates cookie names only. Proposal: state in CAP-3 and CAP-10 that isolation needs separate host names, rename the two-port test to what it proves, and put the rule in the self-hosting notes.
   evidence: Later stories: story 2.21 (two installations from one image share no users, epics line 1348); story 9.1 (published installation instructions, whose installations share no users, epics line 4101), which should tell operators to give each installation its own host name. Status: accepted by Kevin, 2026-11-20, as D-12 in the story 1.3 spec: two installations on one host name are not isolated from each other's cookies, isolation needs separate host names, and the two-port test is named for what it proves. Story 2.21's self-hosting notes and story 9.1's published installation instructions must tell operators to give each installation its own host name (the story 1.3 spec edited no file outside its folder for this).
   update (2026-11-26, story 1.6 spec, rulings applied, deferred-intake.md row 35): not applicable, owner unchanged. Story 1.6 adds no cookie and no cookie name; the rotated session cookie and the marker keep story 1.3's names and attributes.
+  update (2027-01-01, story 2.21 part 4; Claude, accepted on the product owner's instruction): taken for the self-hosting notes: the README and the manual say that each installation needs its own host name. Stays open for the published instructions (9.1).
   update (2026-11-30, story 1.7 spec, draft, deferred-intake.md row 24): taken by story 1.7 spec 4: the two-installation browser test is named for what it proves (two installations of one build share no project), not cookie isolation.
 
 - source_spec: `_bmad-output/program-physecdesign/archive-v6/specs/spec-story-1-3-sign-in-and-sign-out/SPEC.md` (D-4 and its last-use assumption)
@@ -301,6 +307,7 @@ Three independent reviews of the story 1.3 spec (`review-adversarial.md` finding
   summary: The public address set-up records comes from the request's own URL, so a Worker that sees `http://` while the browser used `https://` records an `http://` address, and every invitation link built on it starts with `http://`.
   evidence: Seen in the browser tests: under `wrangler dev --local-protocol https` the recorded address is the server's `http://` origin, so the invite link is `http://127.0.0.1:…/invite#…` (spec 3's Build notes). A self-hosted installation behind a proxy that ends TLS could record `http://` the same way. Kevin agreed on 2026-11-21 that this is a follow-up in the server (`setupStore.createFirstAdministrator` records the address; spec 2 builds the link from it), not part of spec 3. Settle it where self-hosting's public address is configured (the story that lets the administrator set or confirm the public address, or self-hosting's proxy guidance), with a test that set-up behind an HTTPS proxy records an `https://` address.
   update (2026-12-10, story 1.15 spec, frozen, deferred-intake.md row I3): taken in part by spec 2, D-4 ruled (a) by Kevin, 2026-12-10: an administrator can correct the public address in Settings, and a new address must be `https:` except on a loopback host (a stored `http:` address can be kept unchanged and is marked); set-up behind an HTTPS proxy recording `https://` stays with stories 2.21 and 2.22 (story 1.15's limit 14).
+  update (2026-12-31, story 2.21 part 2; Claude, accepted on the product owner's instruction): closed for the bundled web server, with the test it asks for (the image check, group `https`). Stays open for an operator's own proxy (2.22).
 
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-two-step-verification/tickets/story-deploy-command-deployment-key-plan.md` (review finding 10)
   summary: Two deploys of one Worker at once can each find no deployment key, each generate one, and the second `wrangler secret put` silently replaces the first, so the operator of the first run keeps a key that never matches. Story 1.5 only tells the operator to run one deploy at a time.
@@ -343,6 +350,8 @@ Three independent reviews of the story 1.3 spec (`review-adversarial.md` finding
   summary: The self-hosted run instructions in `site-studio/README.md` do not say that `DEPLOYMENT_KEY` must be set in workerd's environment, so an installation started from them reports two-step verification `no_key` and refuses turning it on `deployment_key_missing`.
   evidence: Story 1.5 spec 5 review, verification-gap layer (other finding): spec 5 added the `fromEnvironment` binding and a line in `config.capnp`'s own run instructions, but the README is outside spec 5's three files. Story 2.21 (the Docker set-up and its instructions) or story 2.23 (the key file that replaces the variable) is the place to document how the key is supplied.
   update (2026-11-23, story 1.5 leftover notes, orchestrator's recommendation acted on at Kevin's instruction): taken for the README. `site-studio/README.md`, under the self-hosted run command in **Server build and hosts**, now says `DEPLOYMENT_KEY` must be set before `workerd` starts, that without it two-step verification cannot be turned on, that changing it makes authenticator codes fail (recovery codes still sign in) until the original is restored, and that story 2.23 replaces it with a key file. Remains: stories 2.21 and 2.23 document how the Docker set-up supplies the key and how an installation moves from the variable to the key file without changing it. Status: open, addressed to stories 2.21 and 2.23.
+  update (2026-12-31, story 2.21 part 1; Claude, accepted on the product owner's instruction): taken in part by part 1: the image takes `DEPLOYMENT_KEY` as a setting, says how to make one when it is missing, refuses one of a wrong form and says when it is not the records' own. Remains: the manual (story 2.21 part 4) and the move to the key file (story 2.23).
+  update (2027-01-01, story 2.21 part 4; Claude, accepted on the product owner's instruction): the manual and the README say how the key is made, given, kept and who can read it. Remains: the move to the key file (2.23).
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-two-step-verification/tickets/story-deploy-command-deployment-key-plan.md`
   summary: No operator documentation (`site-studio/README.md` or a deploy guide) describes the deploy command's deployment key: SITE_SURVEY_DEPLOYMENT_KEY, the key printed once on a first deploy, the one-deploy-at-a-time rule, the minute-long check of a restored key, and recovery after a failed put or a mismatch (including the manual `wrangler secret delete DEPLOYMENT_KEY --name <worker>`).
   evidence: Story 1.5 spec 6 review round 1, blind-hunter finding 11 (Review Triage Log row 16): the command's own lines are the only guidance; the README is outside spec 6's two files. Spec 9 (the Cloudflare acceptance run) or the story that writes the operator's deploy guide is the place for it.
@@ -1241,6 +1250,7 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   evidence: medium. Found by the seed guard's review (2026-12-10, a reviewer on opus at medium effort, by reading Wrangler 4.164.0, vite.config.mjs and the deploy script). The guard lives in the deploy command only; nothing else checks dist/. Options for later: warn after a seeded deploy that dist/ holds a seed build, a lock on the checkout, or a check in the self-hosted start-up.
   owner: story 9.2 (signed release bundles built in CI: check that a release bundle holds no seed route). A hand `wrangler deploy` of a seeded `dist/` stays a limit that matters only after the proof of concept. Added 2026-12-10 by story 1.14's whole-story review #7 (Claude, accepted on Kevin's instruction).
   update (2026-12-10, pull request 26 review round 1, the reviewer's major finding on `SPEC.md:68`; ruling Kevin's): the self-hosted path was confirmed. No fix was made: the repository has no self-hosted start or packaging step to add the bundle check to (`deploy/selfhost/config.capnp` documents a hand `npx workerd serve`; `npm run smoke:selfhost` is a test; no container image exists). Story 2.21 (Run Site Survey Design on your own server over HTTPS) builds that start: its entrypoint must refuse to start when `dist/worker/index.js` holds `/api/v1/acceptance/`, as `scripts/deploy-cloudflare.mjs` does, with a test. Story 9.2 keeps the release-bundle check.
+  update (2026-12-31, story 2.21 part 1; Claude, accepted on the product owner's instruction): the self-hosted path is taken: the image's build and its start refuse such a bundle and one that cannot be read, with tests (`tests/selfhost-start.test.mjs`, `npm run smoke:selfhost-image`). A hand `npx workerd serve` checks nothing. Remains: the release bundles (story 9.2).
   Status: open, deferred (2026-12-10; story 1.14 seed guard).
 
 ## Deferred from: story 1.14 whole-story review (2026-12-10)
@@ -1592,6 +1602,7 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   summary: The limit of 10 "Forgot password" requests an hour from one network address relies on a trustworthy client address, as the sign-in limit does (the entry at row 181 of this file): an unknown address has no address limit, and self-hosted a visitor can choose the address they are counted under.
   owner: stories 2.21 and 2.22.
   Status: open, deferred (2026-12-17; Claude, accepted on Kevin's instruction).
+  update (2026-12-31, story 2.21 part 2; Claude, accepted on the product owner's instruction): taken for the bundled web server (the client's own address reaches the server). Stays open for story 2.22.
 
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-optional-email-and-forgotten/decisions.md` (D-20; SPEC.md, Access and restore)
   summary: A revision restore leaves the email settings, waiting messages, counts and reset links unchanged (standing rule 9). No revision restore exists yet; story 4.2 tests it.
@@ -1754,6 +1765,8 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   summary: The image must let an operator fill in story 1.18's commented network block of `config.capnp` (one address, one certificate file) without rebuilding it, and set `HOST_KIND`. A bundled web server must wait at least 60 seconds for a reply. Only if SMTP is offered.
   owner: story 2.21.
   Status: open, deferred (2026-12-18; Claude, accepted on Kevin's instruction; D-15, D-16 the product owner's).
+  update (2026-12-31, story 2.21 part 2; Claude, accepted on the product owner's instruction): the waiting is done: the bundled web server waits 120 seconds. The network block and its certificate file are story 2.21 part 4's.
+  update (2027-01-01, story 2.21 part 4; Claude, accepted on the product owner's instruction): closed: the images take `PRIVATE_MAIL_SERVER` and `authorities/mail-authority.pem`, and each start turns the block on in a copy in memory; `HOST_KIND` needs no setting. Tested by `tests/selfhost-mail.test.mjs` and `npm run smoke:selfhost-image -- settings`. Status: closed.
 
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-experiment-r13-email-by-smtp/decisions.md` (D-20)
   summary: `server-tests/selfhost-email.mjs` (story 1.18, build 5) becomes one of the self-hosted suite's named cases.
@@ -1783,6 +1796,7 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   summary: A new release's `config.capnp` replaces the operator's copy, and with it the filled-in private mail server block. The release must keep that setting. Extends the entry on story 1.18's commented network block under "Deferred from: story 1.18 spec (2026-12-18)".
   owner: story 2.21.
   Status: open, deferred (2026-12-19; Claude, accepted on the product owner's instruction).
+  update (2027-01-01, story 2.21 part 4; Claude, accepted on the product owner's instruction): closed: the setting is `PRIVATE_MAIL_SERVER` in the operator's `.env`, outside the image; it holds after a newer image and after `docker compose build --no-cache` (image check, group `settings`). Status: closed.
 
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-experiment-r13-email-by-smtp/decisions.md` (whole-story review, finding 16)
   summary: With the `email_smtp` row damaged or missing, Settings can still say that email is working while every send is refused as off.
@@ -1856,6 +1870,7 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   owner: stories 2.21 and 2.22.
   Status: open, deferred (2026-12-19; D-11 and D-12 the product owner's).
   update (2026-12-23, story 1.19 done, pull request 39 merged; Claude, accepted on the product owner's instruction): as built, `TRUSTED_PROXIES` is in `deploy/selfhost/config.capnp`, empty. Without the line the server believes `CF-Connecting-IP`, and logs `trusted_proxies_missing` once.
+  update (2026-12-31, story 2.21 part 2; Claude, accepted on the product owner's instruction): done for the bundled web server: the delivered list is `unix`, the Unix socket that only it and the application mount, and the web server's log holds no query string. Stays open for story 2.22.
 
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-personal-access-tokens/decisions.md` (D-15)
   summary: Permanently deleting a project also deletes its rows in `access_token_projects`. A chosen list that becomes empty means no project, never all.
@@ -2597,4 +2612,85 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-resolve-a-conflict-without/epic-resolve-a-conflict-without.md`
   summary: Older than story 2.5: a deletion that is taken back can give the item as it was before the person's own earlier change. A height of 3 is changed to 4, with no answer; the wall is deleted; the first change arrives late, and a reading finds it while the deletion waits; the role goes and the deletion is taken back. The page shows 3 over a saved 4, and "Save again" sends 3. Only the person's own saved value is concerned, never a colleague's. A first fix in `decide` of `saveQueue.js` (d398dd1: `last` set to what was found) was taken out: it threw where `held` is null (an addition that arrived late), and the queue then sent nothing more; it lost a value that the person had set back before deleting; and it could mix a group of values that belong together into one that cannot be read. A right one has to get all three right.
   owner: the next story that changes how `saveQueue.js` keeps data.
+  Status: open, deferred (2027-01-01; Claude, accepted on the product owner's instruction).
+
+## Deferred from: story 2.21, part 1 (2026-12-31)
+
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-run-site-survey-design-on-your/decisions.md`
+  summary: Self-hosted, a start without a deployment key, or with another than the records', says so in one line and goes on; 2.23 decides about refusing. The words about the deployment key that say "deploy it again" (`shared/refusal.ts`, `deployment_key_mismatch`) are right on Cloudflare only.
+  owner: story 2.23.
+  Status: open, deferred (2026-12-31; Claude, accepted on the product owner's instruction).
+
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-run-site-survey-design-on-your/decisions.md`
+  summary: The records volume holds `installation.json`, `lock` and the folder `do/`. A volume with less than 1 MiB free refuses a start. Folders added beside `do/` must be among the names the start knows as its own (`deploy/selfhost/start/records.mjs`), or a volume without `installation.json` counts as holding records. Not shown: a disk that fills while the server runs, and the lock on a network disk (NFS), where `flock` may not hold between machines. The start also locks the folder `do/` itself; an NFS client may refuse an exclusive lock on a folder, which cannot be opened for writing, and the start would then refuse that disk (not tried).
+  owner: stories 2.25 and 2.26.
+  Status: open, deferred (2026-12-31; Claude, accepted on the product owner's instruction).
+
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-run-site-survey-design-on-your/decisions.md`
+  summary: The release packs the bundle it tested by `--build-context bundle=<folder>` (`bin/workerd`, `dist/client`, `dist/worker/index.js`; the start does not check that `workerd` is of the lock file's version, the image check does). The images do not yet hold the licence texts (story 2.21 part 4), and the pinned base images need newer digests over time.
+  update (2027-01-01, story 2.21 part 4; Claude, accepted on the product owner's instruction): the images hold them now, from `deploy/selfhost/licenses/`, made by `scripts/make-image-licenses.mjs`. Remains for 9.2: the licences of the code compiled into `workerd` (V8 and others), which its package does not carry; whether Debian's GPL and LGPL packages need their source offered by whoever publishes an image; and running the script again with each new version.
+  owner: story 9.2.
+  Status: open, deferred (2026-12-31; Claude, accepted on the product owner's instruction).
+
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-run-site-survey-design-on-your/decisions.md`
+  summary: The start takes only `open` or `closed` from the set-up state route, so an installation whose update is recorded (answering `updating`) would not start; the start has to tell that from a failure. The restart policy of story 2.21 (D-7) has to go when the updater takes over, and the updater needs its own way to an application with no network port.
+  owner: stories 9.3 and 9.7.
+  Status: open, deferred (2026-12-31; Claude, accepted on the product owner's instruction).
+
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-run-site-survey-design-on-your/decisions.md`
+  summary: Chapter 3 of the manual (`docs/user-manual/03-first-set-up.md`) quotes the set-up page's words from before story 2.21 part 1.
+  owner: story 2.21 part 4 (E21-REQ-56).
+  Status: closed, done 2027-01-01; deferred 2026-12-31 (Claude, accepted on the product owner's instruction).
+
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-run-site-survey-design-on-your/decisions.md`
+  summary: An operator's own proxy needs a listener on a network, its address beside `unix` in `TRUSTED_PROXIES`, `X-Forwarded-Proto` checked in the server (the runtime believes it on whatever socket has the option, so it cannot be turned on for a network socket), and a Compose file without `web`.
+  owner: story 2.22.
+  Status: open, deferred (2026-12-31; Claude, accepted on the product owner's instruction).
+
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-run-site-survey-design-on-your/decisions.md`
+  summary: The bundled web server sends `Expect: 100-continue` to the application for every body and passes the `100 Continue` on to a client that did not ask, HTTP/1.0 too (`decisions.md`, Limits 11). Without it some refusals are lost, small bodies' too; a proxy of the operator's own meets the same.
+  owner: story 2.22.
+  Status: open, deferred (2026-12-31; Claude, accepted on the product owner's instruction).
+
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-run-site-survey-design-on-your/decisions.md`
+  summary: My account's name change and "Sign out everywhere else" (`src/account/accountClient.js`) say "The server could not be reached" for a change that may have been saved only when the reply is a 5xx with no known code (such as an error page of Cloudflare or of an operator's own proxy, which story 2.22 makes possible) or a 2xx whose body cannot be read. `may_have_been_saved`, which the bundled web server answers a change with while the application gives none, is handled rightly (`changeRefusal` maps it to `noAnswer`). Story 2.21 did not change them: `src/account` was being changed by story 2.5.
+  owner: Epic 12 (fixes).
+  Status: open, deferred (2026-12-31; Claude, accepted on the product owner's instruction).
+
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-run-site-survey-design-on-your/decisions.md`
+  summary: The self-hosted smoke suite can start both images with the helpers of `server-tests/selfhost-image.mjs` and `selfhost-https.mjs` (an installation from the delivered Compose files, a test authority, a client from outside).
+  owner: story 2.24.
+  Status: open, deferred (2026-12-31; Claude, accepted on the product owner's instruction).
+
+## Deferred from: story 2.21, part 3 (2027-01-01)
+
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-run-site-survey-design-on-your/decisions.md`
+  summary: Certificates by themselves are shown with a private authority (`smallstep/step-ca`) and lifetimes of minutes: obtaining over TLS-ALPN, renewal over HTTP while requests run, trust by its root, keeping over new containers and a new image, and the refusals. Not shown: Let's Encrypt itself, its limits and its renewal information; validation from outside; DNS; a router or firewall in between; the renewal of a 90-day certificate at its real time; a browser's trust in the public root. Version 6 story 9.1's walk on a real server with a public name is the place for these, and for IPv6 with an outside client and the versions of Docker supported.
+  update (2027-01-01, story 2.21 retrospective): pull request 63 waits for a first test with a public authority. It needs a Linux server with Docker that the internet reaches on ports 80 and 443, a public host name whose A record points to it, no AAAA record, and `CERTIFICATES=automatic` without `ACME_DIRECTORY`. To see: the certificate comes, a browser trusts it, new containers keep it. Keep the volume `certificates-kept` between tries, as Let's Encrypt limits certificates for one name. The renewal at its real time stays with 9.1.
+  update (2027-01-01, the public test): done on 2027-01-01, on commit 8189119, a rented Linux server (x64, Ubuntu 24.04) with a public host name, set up by the product owner. With `SITE_HOST` alone set, Let's Encrypt checked the server over TLS-ALPN-01 from seven addresses and gave a certificate about five seconds after the start; the product owner's browser opened the site without a warning; after `docker compose down` and new containers the serial was the same and sign-in worked. Left: the renewal at its real time (Let's Encrypt named about 2027-03-01 for this one), its limits, a router in between, IPv6 with an outside client, and the versions of Docker supported.
+  owner: story 9.1.
+  Status: open, deferred (2027-01-01; Claude, accepted on the product owner's instruction).
+
+## Deferred from: story 2.21, part 4 (2027-01-01)
+
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-run-site-survey-design-on-your/decisions.md`
+  summary: An IPv6 `PRIVATE_MAIL_SERVER` needs `docker-compose.ipv6.yml`, which now gives the application's network IPv6 too. Never run: no machine of the build had IPv6. An IPv6 mail server is set up by its name, as Settings refuses an IPv6 number (story 1.18).
+  owner: story 9.1.
+  Status: open, deferred (2027-01-01; Claude, accepted on the product owner's instruction).
+
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-run-site-survey-design-on-your/decisions.md`
+  summary: Certificates by themselves offer no external account binding, which some certificate authorities require. The published instructions have to say that it is not offered.
+  owner: story 9.1.
+  Status: open, deferred (2027-01-01; Claude, accepted on the product owner's instruction).
+
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-run-site-survey-design-on-your/decisions.md`
+  summary: A volume that fills while the server runs does not surely keep the web server from ordering a certificate that it cannot keep (D-2, 24; the epic's limit 12), and each such order counts against the authority's limit. The start and the lines try the volume with 1 MiB; Caddy's own test before an order is 10 KiB. To be looked at with what a full disk loses.
+  owner: story 2.26.
+  Status: open, deferred (2027-01-01; Claude, accepted on the product owner's instruction).
+
+## Deferred from: story 2.21, review of the whole story (2027-01-01)
+
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-run-site-survey-design-on-your/tickets/story-an-operator-s-settings-outlive-a-new-image-and-the-manual-le-result.md`
+  summary: Some places still answer a change whose outcome is not known as a refusal. The Users page and a project's members say "Not saved" for a success whose reply is not the declared one. My account's name change shows `internal_error`'s own text, which says to try again; so do set-up, password change, "Sign out everywhere else", and two-step start, confirm and turn off, which answer `internal_error` as a refusal.
+  owner: Epic 12 (fixes), beside the entry on My account's name change; the rule is D-6, 8 of story 2.21 (Claude, accepted on the product owner's instruction).
   Status: open, deferred (2027-01-01; Claude, accepted on the product owner's instruction).

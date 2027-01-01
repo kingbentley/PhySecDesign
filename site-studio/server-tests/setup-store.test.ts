@@ -471,7 +471,7 @@ describe("wrong-code counts", () => {
       expect(refused.body.error.code).toBe("setup_wait");
       expect(refused.body.error.retryAfterSeconds).toBeGreaterThan(0);
       expect(refused.body.error.retryAfterSeconds).toBeLessThanOrEqual(60);
-      expect(refused.body.error.message).toMatch(/deploy again/i);
+      expect(refused.body.error.message).toMatch(/deploy or start Site Survey Design again/i);
     }
     expect((await countsOf(name)).byAddress[0]!.failures).toBe(5);
   });

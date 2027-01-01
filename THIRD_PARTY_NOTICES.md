@@ -44,6 +44,24 @@ The lockfile also records transitive packages, almost all of these tools' own; i
 
 BMAD framework code and generated skills are not included in this repository. Separately installed BMAD components retain their upstream terms.
 
+### In the self-hosted images
+
+The Docker set-up in `site-studio/deploy/selfhost/` builds two images on your own server: the application's and the web server's. Nobody publishes them. Whoever passes a built image on passes these on with it. Both also hold this file and the repository's `LICENSE` in `/app/licenses/`.
+
+| What | Licence | Which image | Where its text is in the image |
+| --- | --- | --- | --- |
+| Node.js 24.24.0, with the libraries built into it | MIT and the licences its file lists | both | `/usr/local/LICENSE` |
+| npm, Corepack and Yarn, which come with the Node.js base image and are not used | Artistic-2.0 (npm), MIT (Corepack), BSD-2-Clause (Yarn) | both | in their folders under `/usr/local/lib/node_modules/` and `/opt/` |
+| Debian trixie's packages of the base image (glibc among them) | each package's own, several of them GPL or LGPL | both | `/usr/share/doc/<package>/copyright`, with the common texts in `/usr/share/common-licenses/` |
+| `workerd` 1.20261117.1, Cloudflare's runtime | Apache-2.0 | application | `/app/licenses/workerd.txt` |
+| The packages in the built application (the table above) | as above | application | `/app/licenses/app-packages.txt` |
+| Caddy 2.11.9, the web server | Apache-2.0 | web server | `/app/licenses/caddy.txt` |
+| The Go modules built into Caddy, as `caddy build-info` names them | each module's own | web server | `/app/licenses/caddy.txt` |
+| Go standard library, built into Caddy | BSD-3-Clause | web server | `/app/licenses/caddy.txt` |
+| The list of certificate authorities (Mozilla's, from the Alpine package `ca-certificates` in the official Caddy image) | MPL-2.0 AND MIT, as the package declares | both | the list is `/etc/ssl/certs/ca-certificates.crt`; the MPL's text is `/usr/share/common-licenses/MPL-2.0` |
+
+Not checked: the licences of the code compiled into the `workerd` program (V8 and others), which its package does not carry and which are not collected here; and what Debian's and Node.js's own files leave out. The base images are pinned in `site-studio/deploy/selfhost/Dockerfile`.
+
 ## List of common passwords
 
 `site-studio/server/auth/common-passwords.txt` is in the server build, never in a file sent to the browser. The server refuses its entries as new passwords. `site-studio/scripts/make-common-passwords.mjs` made it from `Passwords/Common-Credentials/xato-net-10-million-passwords-1000000.txt` of [SecLists](https://github.com/danielmiessler/SecLists), release 2026.2, commit `145f1f45ba7bc5fd6b3966d3a79bf95654deb20e`: its entries of 12 to 128 characters, in small letters, without repeats, up to line 755,994. What follows that line, the source's last, least frequent group, cut off in the middle, is not used. Left out are entries with "@", web addresses, payment card numbers, and two runs of letters joined by one "." or "_" (the shape of a person's name or user name). These rules find shapes only, so an entry can still be personal. The passwords of that file were collected by Mark Burnett. Some are offensive.

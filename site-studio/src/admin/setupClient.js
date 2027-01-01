@@ -30,7 +30,7 @@ export const SETUP_TIMEOUT_MS = 30000;
 export const SETUP_FIELDS = ['code', 'installationName', 'name', 'email', 'password', 'passwordAgain'];
 
 export const FIELD_MESSAGES = {
-  code: 'Enter the set-up code from the end of the deployment. Letter case, spaces and dashes do not matter.',
+  code: 'Enter the set-up code that was printed when Site Survey Design was deployed or started. Letter case, spaces and dashes do not matter.',
   installationName: `Enter a name of 1 to ${INSTALLATION_NAME_MAX} characters.`,
   name: `Enter your name, 1 to ${PERSON_NAME_MAX} characters.`,
   email: `Enter an email address, such as name@example.com, of at most ${EMAIL_MAX} characters.`,
@@ -43,7 +43,7 @@ export const FIELD_MESSAGES = {
 };
 
 export const FIELD_HINTS = {
-  code: 'Shown once at the end of the Cloudflare deployment. It proves you are the person who installed Site Survey Design.',
+  code: 'Printed when Site Survey Design was deployed or started. It proves you are the person who installed it.',
   installationName: `Usually your organisation's name. 1 to ${INSTALLATION_NAME_MAX} characters.`,
   password: `${PASSWORD_MIN} to ${PASSWORD_MAX} characters, and not your email. A password that is easy to guess is refused.`,
 };
@@ -83,9 +83,9 @@ export function checkSetupFields(values) {
 export { waitWording };
 
 const GENERAL = {
-  setup_code_wrong: 'That set-up code is not correct. Check the code from the deployment output and try again.',
+  setup_code_wrong: 'That set-up code is not correct. Use the newest code that was printed, and check it for typing mistakes.',
   setup_code_not_configured:
-    'Set-up is not available yet: no set-up code has been issued for this installation. Deploy again to get one.',
+    'Set-up is not available yet: no set-up code has been issued for this installation. Deploy or start it again to get one.',
   origin_refused: "Set-up must be sent from this installation's own page. Open the set-up page from its address and try again.",
   updating: 'Site Survey Design is updating. Try again in a moment.',
   // Story 1.3, D-5 amended: the password hash queue is full; the same message as the sign-in page's
@@ -161,7 +161,7 @@ export async function submitSetup(input, fetcher = fetch, { timeoutMs = SETUP_TI
       const seconds = Number.isFinite(error.retryAfterSeconds) ? error.retryAfterSeconds : header === null ? undefined : Number(header);
       return {
         kind: 'refused',
-        message: `Too many wrong set-up codes. Wait ${waitWording(seconds)} before trying again, or deploy again to get a fresh set-up code, which starts the count again.`,
+        message: `Too many wrong set-up codes. Wait ${waitWording(seconds)} before trying again, or deploy or start Site Survey Design again to get a new set-up code, which starts the count again.`,
         focus: 'code',
       };
     }

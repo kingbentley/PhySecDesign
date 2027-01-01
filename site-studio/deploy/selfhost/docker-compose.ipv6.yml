@@ -1,0 +1,16 @@
+# IPv6 (story 2.21, D-3, 5), for a server that has it. Start with both files:
+#   docker compose -f docker-compose.yml -f docker-compose.ipv6.yml up -d
+# or set COMPOSE_FILE=docker-compose.yml:docker-compose.ipv6.yml in .env. Without this file no IPv6 port is
+# published, and an AAAA record for the host name must not exist.
+services:
+  web:
+    ports:
+      - "${LISTEN_ADDRESS_IPV6:-[::]}:${HTTP_PORT:-80}:8080"
+      - "${LISTEN_ADDRESS_IPV6:-[::]}:${HTTPS_PORT:-443}:8443"
+
+networks:
+  web:
+    enable_ipv6: true
+  # For an IPv6 PRIVATE_MAIL_SERVER: without this the application reaches no IPv6 address.
+  outgoing:
+    enable_ipv6: true

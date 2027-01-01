@@ -55,3 +55,15 @@ A ticket's Notes may say that something could be a problem from a certain point 
 Where a page or the server keeps state over several requests, look for a table of its states and events, in a module without React; ask for one where it is missing. Then question the table itself, as random orders only repeat what it says. For each request, are "sent" and "answered" two events, and what may happen in between: a sign-out, a sign-in of the same or another account, a second press? The same for "taken in" and "drawn on the page": can a press or a key come between them, and can the two be one step instead? For each cell, what does the person at the page see, and whose work is it? Can every state be left? Does each field mean the same in every state, for every reader? A case that needs another meaning gets a field of its own.
 
 *Found in story 2.3: whole-story review, F1, F2 and F5, and the check of their fixes; story 2.4: story 2, first review, F3 to F5, and second review, C1; story 2.5: story 4, "The mixed `held`".*
+
+## Can a fault look like a normal state?
+
+Lost records can look like a new installation, a server that stands still like a healthy one, and a change that was taken like one that never came. For each state the code tells apart, ask what else gives the same signs, and what is then offered, printed or sent again. Where two cannot be told apart, the answer must be right for both.
+
+*Found in story 2.21: story 1, F1 and G1; story 2, R1; story 3, second review, G2; story 4, R4-2.*
+
+## Does the advice work for the person who follows it?
+
+Take each line, error text and step of the manual that tells someone what to do, and do it as written: in its order, twice, as a person who is not root, and in each state in which it is shown. Does it undo an earlier step, overwrite the only copy, or leave out what the next start needs? For a promise such as "tries again by itself", look for every way it ends, in the library's source too.
+
+*Found in story 2.21: story 3, F1 and F4; story 4, R4-1 and R4-6, whole-story review, W1, and CodeRabbit's fifth round, 1, 2 and 5.*

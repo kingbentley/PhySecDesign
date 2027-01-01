@@ -33,10 +33,10 @@
 
 - Start new work from `develop`, which every story branch merges into by pull request. `main` was brought up to `develop` on 2026-12-26, for the first time since 2026-11-20; stories do not go to it.
 - Open items, in order:
-  1. Stories 2.6 to 2.26 are next, in order. (2.27 is built already.) Sofia (`bmad-agent-po`) refines a story before Amelia (`bmad-agent-dev`) builds it.
+  1. Stories 2.6 to 2.26 are next, in order. (2.21 and 2.27 are built already.) Sofia (`bmad-agent-po`) refines a story before Amelia (`bmad-agent-dev`) builds it.
   2. From story 2.13 on, the coverage overlay and zones use only the seven image-detail levels of IEC 62676-4:2025 (Kevin, 2026-12-27). The story's ticket has the values and what follows from them; the PRD, UX and manual still say "DORI" until it is refined.
   3. Kevin has said to ignore SonarCloud on this repository: make no changes for its quality gate and do not report its failures.
-- Built so far: Epic 1 (stories 1.1 to 1.21), stories 2.1 to 2.5 and 2.27, and stories 12.1 and 12.2. The ticket tree has the present state.
+- Built so far: Epic 1 (stories 1.1 to 1.21), stories 2.1 to 2.5, 2.21 and 2.27, and stories 12.1 and 12.2. The ticket tree has the present state.
 - Rulings marked "Claude, accepted on Kevin's instruction" (in repository records, "the product owner's instruction") are Claude's recommendations, not Kevin's item-by-item decisions, and he can overrule any.
 
 ### BMAD
@@ -56,7 +56,7 @@ All under `_bmad-output/program-physecdesign/`, each document in a folder of its
 - `program-physecdesign.md`: the program. Its requirements are R1 onward, each naming its FR.
 - `prd-PhySecDesign-2026-11-16/`: PRD 1.2 with amendments 1.3 (agent access) and 1.4 (external tickets). Before PRD work, read its `source-index.md` and `.memlog.md`, then check the cited sources for changes since. Keep existing capabilities, verified evidence and future requirements distinct.
 - `ux-PhySecDesign-2026-11-18/`: UX 0.6. Before architecture or UI work, read it and `design-canvas.md`, which links the Claude Design canvas and lists its screens.
-- `architecture-PhySecDesign-2026-11-18/`: architecture 3.5, with decisions K1 to K27. One server build (a Cloudflare Worker with Durable Objects) runs on Cloudflare or, self-hosted, under Cloudflare's open-source runtime in Docker on Linux. `cloudflare-limits.md` records the platform limits it relies on.
+- `architecture-PhySecDesign-2026-11-18/`: architecture 3.5, with decisions K1 to K27. One server build (a Cloudflare Worker with Durable Objects) runs on Cloudflare or, self-hosted, under Cloudflare's open-source runtime in Docker on Linux (`site-studio/deploy/selfhost/`, story 2.21). `cloudflare-limits.md` records the platform limits it relies on.
 - `deferred-work.md` and `accepted-limits.md`: work put off, with its owner, and limits accepted. Epic 12 in Jira (SCRUM-311) also holds the limits accepted until after the proof of concept, which are not stories.
 - `archive-v6/`: version 6 records. Do not edit them or regenerate from them.
 - `planning-history.md`: how the plan came to be, from 2026-11-18 to 2026-12-24. Read it only when you need the reason or date of an earlier decision.

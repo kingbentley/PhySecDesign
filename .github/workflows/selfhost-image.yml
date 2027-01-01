@@ -1,0 +1,53 @@
+name: selfhost-image
+
+# The self-hosted image, built as an operator builds it and checked on an x64 and on an arm64 machine (story 2.21,
+# D-11), and on x64, in a job of its own, its certificates from an authority. `test.yml` runs it where it runs the
+# browser tests; it can also be started by hand. A start by hand is offered only once this file is on the
+# repository's default branch.
+on:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: check (${{ matrix.runner }})
+    runs-on: ${{ matrix.runner }}
+    # About 12 minutes at the most is expected for each machine: two builds of the image from its source (npm
+    # and the app's build among them), then the check.
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-latest, ubuntu-24.04-arm]
+    defaults:
+      run:
+        working-directory: site-studio
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      # The check imports nothing but Node's own modules; the image installs what it builds from.
+      - name: Build the image and check it
+        run: npm run smoke:selfhost-image
+
+  certificates:
+    # Certificates by themselves, from a private authority made for the run; no public one is asked. About 9
+    # minutes is expected: a build of both images from their source, then about 6 minutes, most of them waiting
+    # for the web server to try again and to renew.
+    name: certificates (ubuntu-latest)
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    defaults:
+      run:
+        working-directory: site-studio
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Certificates check
+        run: npm run smoke:selfhost-certificates
