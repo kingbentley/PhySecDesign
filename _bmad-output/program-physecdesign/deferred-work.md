@@ -2573,3 +2573,11 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   summary: The self-hosted smoke suite can start both images with the helpers of `server-tests/selfhost-image.mjs` and `selfhost-https.mjs` (an installation from the delivered Compose files, a test authority, a client from outside).
   owner: story 2.24.
   Status: open, deferred (2026-12-31; Claude, accepted on the product owner's instruction).
+
+## Deferred from: story 2.21, part 3 (2027-01-01)
+
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-run-site-survey-design-on-your/decisions.md`
+  summary: Certificates by themselves are shown with a private authority (`smallstep/step-ca`) and lifetimes of minutes: obtaining over TLS-ALPN, renewal over HTTP while requests run, trust by its root, keeping over new containers and a new image, and the refusals. Not shown: Let's Encrypt itself, its limits, its staging rehearsal and its renewal information; validation from outside; DNS; a router or firewall in between; the renewal of a 90-day certificate at its real time; a browser's trust in the public root. Version 6 story 9.1's walk on a real server with a public name is the place for these, and for IPv6 with an outside client and the versions of Docker supported.
+  owner: story 9.1.
+  Status: open, deferred (2027-01-01; Claude, accepted on the product owner's instruction).
+

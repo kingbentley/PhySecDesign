@@ -43,6 +43,15 @@ Added after the separate review of part 1 (2026-12-31; Claude, accepted on the p
 9. **Shown, and not shown.** Shown with a private authority (`smallstep/step-ca`) and certificates of two minutes: obtaining, trust by its root, renewal while running, keeping. Not shown without a public server and name: Let's Encrypt's own service, limits and validation from outside; DNS; a router or firewall in between; the renewal of a 90-day certificate at its real time; a browser's trust in the public root. Version 6 story 9.1's walk on a real server is the place for these.
 10. In the test the authority reaches the web server through the ports published on the host, as Let's Encrypt would. Where 80 and 443 are taken on the machine, the authority's own flags for other ports are used (they need its `--insecure`; measured), and the run says so.
 
+Added by the build of part 3 (2026-12-31 and 2027-01-01; Claude, accepted on the product owner's instruction):
+
+16. **With Let's Encrypt, Caddy rehearses a retry at Let's Encrypt's staging directory** and then orders at the real one, so that failures do not use up the real limits. This is Caddy's own behaviour for its default authority and is kept. It is Let's Encrypt still, and no certificate of the staging directory is served. It was not run (no public authority is asked); read from Caddy's documented behaviour. With a named authority, that one alone is asked, retries too (measured). Naming the same address as `test_dir` was not taken: each successful retry then orders twice.
+17. **`authorities/acme-authority.pem` without `ACME_DIRECTORY` is refused:** a forgotten setting would ask Let's Encrypt. Refused too: a file that is not a certificate authority's certificate, or holds a key.
+18. **`RENEW_INTERVAL` takes 5s to 10m** and is empty as delivered (10 minutes). Caddy also renews, whatever the rule, when 5 such intervals are left; the check therefore asserts how much lifetime was left, not only that a renewal came.
+19. **What is said:** the web server looks every 5 seconds at the certificate it shows. It says each new one, after 30 seconds that there is none (then hourly), and, with a quarter of the lifetime left, that it has not been renewed (then daily). The authority's answer stands in Caddy's own lines above.
+20. **Caddy's `skip_install_trust` is taken out:** it made Caddy create a certificate authority of its own, with its key, in the kept volume.
+21. **While there is no certificate** the greeting over HTTPS fails (a TLS alert), plain HTTP redirects and refuses as ever, and the container is healthy, so nothing restarts it. A restart without a certificate tries once more; with one it orders nothing.
+
 Added by the build of part 2 (2026-12-31; Claude, accepted on the product owner's instruction):
 
 11. **The files are looked at every 30 seconds,** not each minute. A new pair that passes is taken at the first look that finds it; one that fails is named at the second look that finds the same files, so that a renewal half written makes no line, and the line still comes within about a minute.
