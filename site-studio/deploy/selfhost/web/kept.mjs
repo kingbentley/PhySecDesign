@@ -4,7 +4,7 @@
 //   certificates/<the authority>/<the name>/<the name>.crt, .key and .json
 // The authority's account (acme/) and other names' folders are never touched.
 import { createPrivateKey, X509Certificate } from "node:crypto";
-import { mkdirSync, renameSync } from "node:fs";
+import { mkdirSync, readdirSync, renameSync } from "node:fs";
 import path from "node:path";
 import { readOne } from "./certificate.mjs";
 
@@ -60,6 +60,25 @@ export function readKept(folder, directory, host, now) {
   const pair = loaded(files.map((file) => file.bytes), host);
   if (!pair) return { state: "damaged" };
   return { state: now >= pair.notBefore && now < pair.notAfter ? "good" : "out_of_time", notAfter: pair.notAfter };
+}
+
+/**
+ * The folders of the volume that Caddy writes in for this authority and name, each after the one it is in:
+ * `{ folder, name }`, where `name` is what a line may say. An account's folder is named after its e-mail address,
+ * which no line says.
+ */
+export function writtenFolders(root, directory, host) {
+  const authority = authorityFolder(directory);
+  const certificates = `certificates/${authority}`;
+  const account = `acme/${authority}`;
+  const folders = ["locks", "certificates", certificates, `${certificates}/${safe(host)}`, "acme", account, `${account}/challenge_tokens`, `${account}/users`].map((folder) => ({ folder, name: `${folder}/` }));
+  let users = [];
+  try {
+    users = readdirSync(path.join(root, account, "users"));
+  } catch {
+    // None yet, or a folder that cannot be listed, which cannot be written either.
+  }
+  return [...folders, ...users.map((user) => ({ folder: `${account}/users/${user}`, name: `the account's folder in ${account}/users/` }))];
 }
 
 /** Moves what is there of the three into a folder of its own, where nothing deletes it. Answers that folder's name. */

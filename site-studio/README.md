@@ -129,7 +129,7 @@ All in `.env` beside the Compose file, which Git ignores. Only `SITE_HOST` is re
 | `LISTEN_ADDRESS_IPV6` | `[::]` | With `docker-compose.ipv6.yml` only. |
 | `CERTIFICATES` | `automatic` | `automatic` or `files`. Never a silent change from one to the other. |
 | `ACME_DIRECTORY` | empty (Let's Encrypt) | The `https://` address of another authority's ACME directory. |
-| `ACME_EMAIL` | empty | An address the authority may write to. It is kept with the account at the authority, and stays there after the setting is removed. The web server leaves it out of its log. |
+| `ACME_EMAIL` | empty | An address the authority may write to. It is kept with the account at the authority, and stays there after the setting is removed. The web server leaves it out of its log, but for a line about a stale lock after a crash while the account was registered. |
 | `PRIVATE_MAIL_SERVER` | empty | One private mail server, by its IP address. See below. |
 | `RENEW_INTERVAL` | empty | For tests only. |
 | `COMPOSE_FILE`, `COMPOSE_PROJECT_NAME` | empty | Docker Compose's own: the IPv6 file, and the project's name after a change of host name. |

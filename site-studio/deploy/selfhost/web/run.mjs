@@ -8,7 +8,7 @@ import { atStart, watchAutomatic } from "./automatic-state.mjs";
 import { issuerText, keptProblem, LETS_ENCRYPT, readAuthorityRoot } from "./automatic.mjs";
 import { writeCandidate, writeIssuer, writeSource } from "./caddy.mjs";
 import { checkPair, readPair } from "./certificate.mjs";
-import { readKept, setAside } from "./kept.mjs";
+import { readKept, setAside, writtenFolders } from "./kept.mjs";
 import { LINES } from "./lines.mjs";
 import { servePair } from "./pair-server.mjs";
 import { readWebSettings } from "./settings.mjs";
@@ -18,13 +18,40 @@ import { watchCertificate } from "./watch.mjs";
 export const LOOK_EVERY_MS = 30_000;
 /** How often the certificate from an authority is looked at, which is only a greeting inside the container. */
 export const SHOWN_LOOK_EVERY_MS = 5_000;
+/** How long a look waits for the operator's files. */
+export const READ_WITHIN_MS = 10_000;
+
+/**
+ * `read()` answering within `within` ms, or null. A read that hangs holds a thread of Node's few, so no second one
+ * is begun while it does. `hung()` says whether one is still out.
+ */
+export function boundedRead(read, within) {
+  let pending = null;
+  const bounded = async () => {
+    pending ??= read().finally(() => {
+      pending = null;
+    });
+    let timer;
+    const late = new Promise((resolve) => {
+      timer = setTimeout(resolve, within, null);
+    });
+    try {
+      return await Promise.race([pending, late]);
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+  bounded.hung = () => pending !== null;
+  return bounded;
+}
 
 /**
  * Answers `{ stop, done }` as start/run.mjs does: `done` resolves to 0 after a stop that was asked for and to 1
  * for every refusal and failure. `program(settings)` is caddy.mjs's `caddy`.
  */
-export function runWeb({ env, paths, say, program, timing = {} }) {
-  const { every = LOOK_EVERY_MS, lookAt = SHOWN_LOOK_EVERY_MS, now = Date.now } = timing;
+export function runWeb({ env, paths, say, program, timing = {}, readFiles = readPair }) {
+  const { every = LOOK_EVERY_MS, lookAt = SHOWN_LOOK_EVERY_MS, readWithin = READ_WITHIN_MS, now = Date.now } = timing;
+  const look = boundedRead(() => readFiles(paths.certificates), readWithin);
   let stopRequested = false;
   let server = null;
   let timer = null;
@@ -82,7 +109,8 @@ export function runWeb({ env, paths, say, program, timing = {} }) {
     }
     const directory = settings.directory ?? LETS_ENCRYPT;
     const kept = readKept(paths.kept, directory, settings.host, now());
-    const unwritable = keptProblem(paths.kept);
+    const probe = () => keptProblem(paths.kept, () => writtenFolders(paths.kept, directory, settings.host));
+    const unwritable = probe();
     const start = atStart({ kept: kept.state, writable: !unwritable });
     if (start.refuse) {
       say(start.refuse === "unreadable" ? LINES.keptUnreadable(kept) : LINES.keptUnwritable(unwritable));
@@ -113,7 +141,7 @@ export function runWeb({ env, paths, say, program, timing = {} }) {
       named: settings.directory !== null,
       say,
       now,
-      probe: () => keptProblem(paths.kept),
+      probe,
       // Caddy reads its settings again, whether or not they changed, and so begins its asking anew.
       askAnew: () => web.reload(),
     });
@@ -122,9 +150,12 @@ export function runWeb({ env, paths, say, program, timing = {} }) {
 
   /** The operator's certificate files. */
   async function files(settings) {
-    const look = () => readPair(paths.certificates);
     const check = (pair) => checkPair(pair, settings.host);
-    const pair = look();
+    const pair = await look();
+    if (pair === null) {
+      say(LINES.notReadAtStart);
+      return 1;
+    }
     const first = check(pair);
     if (!first.ok) {
       say(LINES.refused(first, settings.host));
@@ -171,6 +202,8 @@ export function runWeb({ env, paths, say, program, timing = {} }) {
     return 1;
   });
   return {
+    /** Whether a read of the operator's files still hangs: the process then cannot end by itself. */
+    hung: () => look.hung(),
     stop() {
       stopRequested = true;
       clearTimeout(timer);

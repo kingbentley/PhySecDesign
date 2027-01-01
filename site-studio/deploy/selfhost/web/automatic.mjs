@@ -3,7 +3,7 @@
 // volume can be written. What is done and said is in automatic-state.mjs; obtaining, renewing and keeping are
 // Caddy's own work.
 import { X509Certificate } from "node:crypto";
-import { rmSync, writeFileSync } from "node:fs";
+import { rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { readOne } from "./certificate.mjs";
 import { AUTHORITY_FILE } from "./lines.mjs";
@@ -60,20 +60,42 @@ export function issuerText({ directory, email }, rootFile) {
  *  one byte and loses each certificate that is then obtained. */
 export const PROBE_BYTES = 1024 * 1024;
 
-/** Whether the volume that keeps certificates and keys can be written: null, or the error's code. */
-export function keptProblem(folder, write = writeFileSync) {
-  const probe = path.join(folder, ".probe");
-  let problem = null;
-  try {
-    write(probe, Buffer.alloc(PROBE_BYTES), { mode: 0o600 });
-  } catch (error) {
-    problem = error.code ?? "unknown error";
+/**
+ * Whether the volume that keeps certificates and keys can be written: null, or `{ code, where }`, with `where`
+ * null for the volume itself and the folder's name otherwise. `folders()` answers those Caddy writes in besides
+ * the top one (kept.mjs): a folder of another user, as a restore of a part leaves it, lets certificates be got
+ * and not kept. 1 MiB tries the room, at the top; in a folder one byte tries the right.
+ */
+export function keptProblem(root, folders = () => [], write = writeFileSync) {
+  const attempt = (folder, bytes) => {
+    const probe = path.join(folder, ".probe");
+    let code = null;
+    try {
+      write(probe, Buffer.alloc(bytes), { mode: 0o600 });
+    } catch (error) {
+      code = error.code ?? "unknown error";
+    }
+    try {
+      // Also after a failure, which may leave a part of it.
+      rmSync(probe, { force: true });
+    } catch {
+      // A folder that takes no change: the write has said so.
+    }
+    return code;
+  };
+  const top = attempt(root, PROBE_BYTES);
+  if (top) return { code: top, where: null };
+  for (const { folder, name } of folders()) {
+    const full = path.join(root, folder);
+    try {
+      statSync(full);
+    } catch (error) {
+      // Not there yet: Caddy makes it in a folder that was tried before.
+      if (error.code === "ENOENT") continue;
+      return { code: error.code ?? "unknown error", where: name };
+    }
+    const code = attempt(full, 1);
+    if (code) return { code, where: name };
   }
-  try {
-    // Also after a failure, which may leave a part of it.
-    rmSync(probe, { force: true });
-  } catch {
-    // A volume that takes no change: the write has said so.
-  }
-  return problem;
+  return null;
 }

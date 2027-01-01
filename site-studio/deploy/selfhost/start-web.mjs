@@ -15,4 +15,5 @@ process.umask(0o077);
 started = runWeb({ env: process.env, paths: WEB_PATHS, say, program: (settings) => caddy({ paths: WEB_PATHS, settings }) });
 
 // The exit waits until the last line has left this process: writes to a pipe are not at once on Linux.
-started.done.then((code) => process.stdout.write("", () => process.exit(code)));
+// With a read that hangs, `process.exit` waits for it for ever (libuv joins its threads), so the process is ended.
+started.done.then((code) => process.stdout.write("", () => (started.hung() ? process.kill(process.pid, "SIGKILL") : process.exit(code))));

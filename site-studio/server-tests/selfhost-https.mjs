@@ -712,6 +712,19 @@ export async function checkHttps(kit) {
     check(!output().includes("PRIVATE KEY-----"), "The web server's output holds a key.");
     passed(`a renewed pair is in use without a restart and no request lost (${asked.count} asked); one that does not fit is not`);
 
+    // The start script stands still, and Caddy goes on: the health check notices by its greeting.
+    const health = () => docker(["exec", containerOf(a, "web"), "node", "/app/deploy/selfhost/health-web.mjs"], { mayFail: true }).status;
+    const signal = (name) => docker(["exec", containerOf(a, "web"), "node", "-e", `const fs = require("fs"); const pid = fs.readdirSync("/proc").filter((one) => /^[0-9]+$/.test(one)).find((one) => { try { const line = fs.readFileSync("/proc/" + one + "/cmdline", "utf8").split("\\0"); return line[1]?.endsWith("start-web.mjs"); } catch { return false; } }); process.kill(Number(pid), "${name}");`]);
+    check(health() === 0, "The web server's health check fails while it serves.");
+    signal("SIGSTOP");
+    try {
+      check(health() === 1, "With the start script standing still, the web server counts as healthy.");
+    } finally {
+      signal("SIGCONT");
+    }
+    check(health() === 0, "The web server's health check fails after the start script goes on.");
+    passed("the web server's health check also greets over TLS with the operator's files");
+
     // -----------------------------------------------------------------------------------------------------
     // IPv6
 

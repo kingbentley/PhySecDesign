@@ -114,3 +114,18 @@ On 00facb7; both valid.
 - The statements that without the CA list no certificate would come are corrected (D-8, 10).
 - The CI job is split into `check` and `certificates`.
 
+## Second review
+
+Of 83c5f77, by a fresh agent (2027-01-01); the rulings are the orchestrator's, all taken. Claude, accepted on the product owner's instruction; `decisions.md`, D-2, 28 to 30, and D-9. Paths under `deploy/selfhost/`.
+
+| Finding | Done | Test that fails without it |
+| --- | --- | --- |
+| G1: only the volume's top folder was tried; with `certificates/` owned by root, certificates were issued and lost | Every folder Caddy writes in is tried, and named (`web/kept.mjs`, `web/automatic.mjs`) | Unit: the folders of the volume. Check: `certificates/` of another user refuses the start, and nothing is asked |
+| G2: a hanging operator's folder stopped HTTPS, with health green | Reads off the main thread with 10 s, no second one while one hangs, the pair from memory (`web/certificate.mjs`, `run.mjs`, `watch.mjs`); health greets over TLS (`health-web.mjs`) | Unit: files not read in time, at a look and at the start; the pair with every thread hanging. Image check `https`: the health check with the start script standing still |
+| G3: room hovering about 1 MiB asked anew 60 times in an hour | At most once in an hour (row L4) | Unit: L4, hovering |
+| G4: the address in a stale lock's line | Not filtered (plain text in the message): named in D-9, `.env.example`, `README.md` | - |
+| G5: the filter cuts any word with an `@` | Accepted; D-9 | - |
+| G6: two assertions missing | The check asserts the root file in the line; two starts use different paths | Check; unit |
+
+The certificates check takes `SELFHOST_OTHER_PORTS=1`, which leaves ports 80 and 443 alone on a machine where something else comes and goes on them.
+

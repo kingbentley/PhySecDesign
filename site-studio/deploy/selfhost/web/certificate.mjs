@@ -2,6 +2,7 @@
 // the web server is given them. No answer and no line here holds any of a file's content.
 import { createHash, createPrivateKey, X509Certificate } from "node:crypto";
 import { lstatSync, readFileSync, statSync } from "node:fs";
+import { lstat, readFile, stat } from "node:fs/promises";
 import path from "node:path";
 
 export const CERTIFICATE_FILE = "certificate.pem";
@@ -14,31 +15,45 @@ const CERTIFICATE_BLOCK = /-----BEGIN CERTIFICATE-----[\s\S]*?-----END CERTIFICA
 const KEY_BLOCK = /-----BEGIN ((?:[A-Z0-9]+ )*PRIVATE KEY)-----[\s\S]*?-----END \1-----/;
 const CURVES = new Set(["prime256v1", "secp384r1", "secp521r1"]);
 
+const notAFile = (found) => (!found.isFile() ? { fault: "not_a_file" } : found.size > FILE_MAX ? { fault: "too_large" } : null);
+
+/** What an error of reading says, where `isLink()` answers whether something by that name is a link. */
+function faultOf(error, isLink) {
+  if (error.code === "EACCES" || error.code === "EPERM") return { fault: "not_readable" };
+  // A link that leads out of the folder leads nowhere inside the container.
+  if (error.code === "ENOENT") return { fault: isLink ? "link_outside" : "missing" };
+  return { fault: "unreadable", code: error.code ?? "unknown error" };
+}
+
 /** `{ bytes }`, or `{ fault, code }` when the file cannot be had. */
 export function readOne(file) {
   try {
-    if (!statSync(file).isFile()) return { fault: "not_a_file" };
-    if (statSync(file).size > FILE_MAX) return { fault: "too_large" };
-    return { bytes: readFileSync(file) };
+    return notAFile(statSync(file)) ?? { bytes: readFileSync(file) };
   } catch (error) {
-    if (error.code === "EACCES" || error.code === "EPERM") return { fault: "not_readable" };
-    if (error.code === "ENOENT") {
-      try {
-        // A link that leads out of the folder leads nowhere inside the container.
-        if (lstatSync(file).isSymbolicLink()) return { fault: "link_outside" };
-      } catch {
-        // There is nothing by that name.
-      }
-      return { fault: "missing" };
+    let isLink = false;
+    try {
+      isLink = lstatSync(file).isSymbolicLink();
+    } catch {
+      // There is nothing by that name.
     }
-    return { fault: "unreadable", code: error.code ?? "unknown error" };
+    return faultOf(error, isLink);
+  }
+}
+
+/** `readOne` off the process's own thread, for the operator's folder, which may hang (a dead network mount). */
+async function readOneApart(file) {
+  try {
+    return notAFile(await stat(file)) ?? { bytes: await readFile(file) };
+  } catch (error) {
+    const found = await lstat(file).catch(() => null);
+    return faultOf(error, Boolean(found?.isSymbolicLink()));
   }
 }
 
 /** Both files as they are now, and a digest that changes whenever either of them, or its fault, does. */
-export function readPair(folder) {
-  const certificate = readOne(path.join(folder, CERTIFICATE_FILE));
-  const key = readOne(path.join(folder, KEY_FILE));
+export async function readPair(folder) {
+  const certificate = await readOneApart(path.join(folder, CERTIFICATE_FILE));
+  const key = await readOneApart(path.join(folder, KEY_FILE));
   const digest = createHash("sha256");
   for (const part of [certificate, key]) {
     digest.update(part.fault ? `fault:${part.fault}:${part.code ?? ""};` : `bytes:${part.bytes.length};`);

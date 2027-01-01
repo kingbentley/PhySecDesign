@@ -14,10 +14,11 @@ import { after, before, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { atStart, watchAutomatic } from "../deploy/selfhost/web/automatic-state.mjs";
 import { issuerText, keptProblem, LETS_ENCRYPT, PROBE_BYTES, privateName, readAuthorityRoot } from "../deploy/selfhost/web/automatic.mjs";
-import { authorityFolder, keptNames, readKept, setAside } from "../deploy/selfhost/web/kept.mjs";
+import { authorityFolder, keptNames, readKept, setAside, writtenFolders } from "../deploy/selfhost/web/kept.mjs";
 import { caddyEnvironment, OTHER_TLS_FILE, TLS_FILE, writeCandidate } from "../deploy/selfhost/web/caddy.mjs";
 import { checkPair, readPair } from "../deploy/selfhost/web/certificate.mjs";
 import { fault, LINES } from "../deploy/selfhost/web/lines.mjs";
+import { servePair } from "../deploy/selfhost/web/pair-server.mjs";
 import { runWeb } from "../deploy/selfhost/web/run.mjs";
 import { readWebSettings } from "../deploy/selfhost/web/settings.mjs";
 import { timeLine, watchCertificate } from "../deploy/selfhost/web/watch.mjs";
@@ -85,7 +86,7 @@ function certificates(t, { certificate, key }) {
   return at;
 }
 
-const judge = (t, files, host = HOST) => checkPair(readPair(certificates(t, files)), host);
+const judge = async (t, files, host = HOST) => checkPair(await readPair(certificates(t, files)), host);
 const why = (result) => `${result.ok ? "ok" : `${result.file}: ${result.fault}`}`;
 /** No line may hold a piece of a key: any 24 characters of its base64. */
 function holdsNoKey(text, key) {
@@ -155,29 +156,29 @@ describe("the web server's settings", () => {
 });
 
 describe("the operator's files", { skip: noOpenssl }, () => {
-  test("a pair for the host name is taken, with its chain, with each usual kind of key", (t) => {
+  test("a pair for the host name is taken, with its chain, with each usual kind of key", async (t) => {
     for (const name of ["good", "rsa", "p384", "wildcard"]) {
       const { certificate, key } = made[name];
-      const result = judge(t, { certificate: certificate + authority, key });
+      const result = await judge(t, { certificate: certificate + authority, key });
       assert.equal(why(result), "ok", name);
       assert.equal(result.leaf.serial, new X509Certificate(certificate).serialNumber);
     }
     // As openssl and others write them: the curve's parameters before the key, both in one file, CRLF.
     const parameters = "-----BEGIN EC PARAMETERS-----\nBggqhkjOPQMBBw==\n-----END EC PARAMETERS-----\n";
-    assert.equal(why(judge(t, { certificate: made.good.certificate, key: parameters + made.good.key })), "ok");
-    assert.equal(why(judge(t, { certificate: made.good.key + made.good.certificate, key: made.good.key + made.good.certificate })), "ok");
-    assert.equal(why(judge(t, { certificate: made.good.certificate.replace(/\n/g, "\r\n"), key: made.good.key.replace(/\n/g, "\r\n") })), "ok");
+    assert.equal(why(await judge(t, { certificate: made.good.certificate, key: parameters + made.good.key })), "ok");
+    assert.equal(why(await judge(t, { certificate: made.good.key + made.good.certificate, key: made.good.key + made.good.certificate })), "ok");
+    assert.equal(why(await judge(t, { certificate: made.good.certificate.replace(/\n/g, "\r\n"), key: made.good.key.replace(/\n/g, "\r\n") })), "ok");
   });
 
-  test("the name is read from the subject alternative names, and a wildcard stands for one label", (t) => {
-    assert.equal(why(judge(t, made.other)), "certificate.pem: another_name", "the common name alone does not count");
-    assert.equal(why(judge(t, made.nameOnly)), "certificate.pem: another_name");
-    assert.equal(why(judge(t, made.wildcard, "b.example.test")), "ok");
-    for (const host of ["example.test", "b.a.example.test"]) assert.equal(why(judge(t, made.wildcard, host)), "certificate.pem: another_name", host);
-    assert.equal(why(judge(t, made.partial, "ab.example.test")), "certificate.pem: another_name");
+  test("the name is read from the subject alternative names, and a wildcard stands for one label", async (t) => {
+    assert.equal(why(await judge(t, made.other)), "certificate.pem: another_name", "the common name alone does not count");
+    assert.equal(why(await judge(t, made.nameOnly)), "certificate.pem: another_name");
+    assert.equal(why(await judge(t, made.wildcard, "b.example.test")), "ok");
+    for (const host of ["example.test", "b.a.example.test"]) assert.equal(why(await judge(t, made.wildcard, host)), "certificate.pem: another_name", host);
+    assert.equal(why(await judge(t, made.partial, "ab.example.test")), "certificate.pem: another_name");
   });
 
-  test("each thing that does not fit names its file and its fault", (t) => {
+  test("each thing that does not fit names its file and its fault", async (t) => {
     const { certificate, key } = made.good;
     const encrypted = execFileSync("openssl", ["pkey", "-aes256", "-passout", "pass:for-this-run"], { input: key }).toString();
     const traditional = encrypted.replace("-----BEGIN ENCRYPTED PRIVATE KEY-----", "-----BEGIN EC PRIVATE KEY-----\nProc-Type: 4,ENCRYPTED").replace("END ENCRYPTED", "END EC");
@@ -201,33 +202,33 @@ describe("the operator's files", { skip: noOpenssl }, () => {
       [{ certificate: authority + certificate, key }, "certificate.pem: wrong_order"],
     ];
     for (const [files, expected] of cases) {
-      const result = judge(t, files);
+      const result = await judge(t, files);
       assert.equal(why(result), expected);
       const line = LINES.refused(result, HOST);
       assert.ok(line.startsWith(`The web server did not start, and serves nothing. certificates/${expected.split(":")[0]} `), line);
       for (const secret of [key, made.renewed.key, made.secp256k1.key, made.ed25519.key, encrypted]) holdsNoKey(line, secret);
       assert.doesNotMatch(line, /ed25519/i);
     }
-    assert.match(LINES.refused(judge(t, made.other), HOST), new RegExp(`certificate\\.pem is not for ${HOST.replace(/\./g, "\\.")}`));
+    assert.match(LINES.refused(await judge(t, made.other), HOST), new RegExp(`certificate\\.pem is not for ${HOST.replace(/\./g, "\\.")}`));
   });
 
-  test("a folder, a huge file and a link out of the folder are named as that", (t) => {
+  test("a folder, a huge file and a link out of the folder are named as that", async (t) => {
     const at = certificates(t, { key: made.good.key });
     mkdirSync(path.join(at, "certificate.pem"));
-    assert.equal(why(checkPair(readPair(at), HOST)), "certificate.pem: not_a_file");
+    assert.equal(why(checkPair(await readPair(at), HOST)), "certificate.pem: not_a_file");
     rmSync(path.join(at, "certificate.pem"), { recursive: true });
     writeFileSync(path.join(at, "certificate.pem"), Buffer.alloc(1024 * 1024 + 1, 65));
-    assert.equal(why(checkPair(readPair(at), HOST)), "certificate.pem: too_large");
+    assert.equal(why(checkPair(await readPair(at), HOST)), "certificate.pem: too_large");
     if (process.platform === "win32") return;
     rmSync(path.join(at, "certificate.pem"));
     symlinkSync("../nowhere/fullchain.pem", path.join(at, "certificate.pem"));
-    assert.equal(why(checkPair(readPair(at), HOST)), "certificate.pem: link_outside");
+    assert.equal(why(checkPair(await readPair(at), HOST)), "certificate.pem: link_outside");
   });
 
-  test("a file the user may not read says which user must, and never to open the key to everybody", { skip: (process.platform === "win32" || process.getuid() === 0) && "needs a user that a file can be closed to" }, (t) => {
+  test("a file the user may not read says which user must, and never to open the key to everybody", { skip: (process.platform === "win32" || process.getuid() === 0) && "needs a user that a file can be closed to" }, async (t) => {
     const at = certificates(t, made.good);
     chmodSync(path.join(at, "private-key.pem"), 0);
-    const result = checkPair(readPair(at), HOST);
+    const result = checkPair(await readPair(at), HOST);
     assert.equal(why(result), "private-key.pem: not_readable");
   });
 
@@ -238,14 +239,14 @@ describe("the operator's files", { skip: noOpenssl }, () => {
     assert.match(fault({ file: "certificate.pem", fault: "not_readable" }, HOST), /user 65532.*chmod 644 certificates\/certificate\.pem/);
   });
 
-  test("the digest changes with either file, and with its fault", (t) => {
+  test("the digest changes with either file, and with its fault", async (t) => {
     const at = certificates(t, made.good);
-    const first = readPair(at).digest;
-    assert.equal(readPair(at).digest, first);
+    const first = (await readPair(at)).digest;
+    assert.equal((await readPair(at)).digest, first);
     writeFileSync(path.join(at, "private-key.pem"), made.renewed.key);
-    const second = readPair(at).digest;
+    const second = (await readPair(at)).digest;
     rmSync(path.join(at, "private-key.pem"));
-    assert.equal(new Set([first, second, readPair(at).digest]).size, 3);
+    assert.equal(new Set([first, second, (await readPair(at)).digest]).size, 3);
   });
 });
 
@@ -389,7 +390,7 @@ async function asked(work) {
 }
 
 /** `runWeb` with a stand-in for Caddy. */
-function web(t, files, { env = {}, valid = () => true } = {}) {
+function web(t, files, { env = {}, valid = () => true, readFiles, readWithin } = {}) {
   const root = folder(t);
   const paths = { certificates: certificates(t, files), authorities: folder(t), kept: folder(t), work: path.join(root, "work"), socket: "/s/app.sock", pairPort: 0 };
   const said = [];
@@ -410,7 +411,7 @@ function web(t, files, { env = {}, valid = () => true } = {}) {
     },
     reload: () => events.push("reload"),
   });
-  const started = runWeb({ env: { SITE_HOST: HOST, CERTIFICATES: "files", ...env }, paths, say: (line) => said.push(line), program, timing: { every: 10 } });
+  const started = runWeb({ env: { SITE_HOST: HOST, CERTIFICATES: "files", ...env }, paths, say: (line) => said.push(line), program, timing: { every: 10, ...(readWithin ? { readWithin } : {}) }, readFiles });
   t.after(() => started.stop());
   const until = async (what, reached) => {
     for (let tries = 0; tries < 500; tries += 1) {
@@ -472,6 +473,71 @@ describe("the web server's start", { skip: noOpenssl }, () => {
     await assert.rejects(fetch(url));
   });
 
+  // A dead network mount: the read does not end, and holds a thread.
+  test("files that are not read in time: one line, the pair in use still given, no second read; read again, taken", LIMIT, async (t) => {
+    let hang = false;
+    let begun = 0;
+    let release;
+    const started = web(t, made.good, {
+      readWithin: 20,
+      readFiles: async (at) => {
+        begun += 1;
+        if (hang) await new Promise((resolve) => (release = resolve));
+        return readPair(at);
+      },
+    });
+    await started.until("the start", () => started.events.includes("start"));
+    hang = true;
+    await started.until("the line", () => started.said.includes(LINES.notRead));
+    const count = begun;
+    await new Promise((next) => setTimeout(next, 150));
+    assert.equal(begun, count, "a second read was begun while one hangs");
+    assert.deepEqual(started.said, [LINES.notRead]);
+    assert.equal(started.hung(), true);
+    assert.equal(await started.served(), both(made.good));
+    write(started.paths.certificates, made.renewed);
+    hang = false;
+    release();
+    await started.until("the new pair", () => started.said.some((line) => line.startsWith("The new certificate is in use")));
+    assert.equal(started.hung(), false);
+    started.stop();
+    assert.equal(await started.done, 0);
+  });
+
+  test("files that are not read in time at the start end it with a line", LIMIT, async (t) => {
+    const started = web(t, made.good, { readWithin: 20, readFiles: () => new Promise(() => {}) });
+    assert.equal(await started.done, 1);
+    assert.deepEqual([started.events, started.said, started.hung()], [[], [LINES.notReadAtStart], true]);
+  });
+
+  // Four reads that hang fill Node's threads: what Caddy asks must be answered all the same.
+  test("the pair is given while every thread for files hangs", { ...LIMIT, skip: process.platform === "win32" && "no pipes of files" }, (t) => {
+    const at = folder(t);
+    const pipes = [0, 1, 2, 3].map((number) => path.join(at, `pipe-${number}`));
+    for (const pipe of pipes) execFileSync("mkfifo", [pipe]);
+    const module = fileURLToPath(new URL("../deploy/selfhost/web/pair-server.mjs", import.meta.url));
+    const script = `
+      import { readFile } from "node:fs/promises";
+      import { get } from "node:http";
+      import { servePair } from ${JSON.stringify(module)};
+      const pair = { certificate: { bytes: Buffer.from(${JSON.stringify(made.good.certificate)}) }, key: { bytes: Buffer.from(${JSON.stringify(made.good.key)}) } };
+      const source = await servePair({ port: 0, current: () => pair });
+      for (const pipe of ${JSON.stringify(pipes)}) readFile(pipe);
+      get(source.url, (response) => { response.resume(); response.on("end", () => process.stdout.write("answered " + response.statusCode, () => process.kill(process.pid, "SIGKILL"))); });
+    `;
+    const done = spawnSync(process.execPath, ["--input-type=module", "-e", script], { encoding: "utf8", timeout: 10_000 });
+    assert.equal(done.stdout, "answered 200");
+  });
+
+  test("each start's pair is on a path of its own", async () => {
+    const one = await servePair({ port: 0, current: () => null });
+    const two = await servePair({ port: 0, current: () => null });
+    one.close();
+    two.close();
+    assert.match(new URL(one.url).pathname, /^\/[0-9a-f]{36}$/);
+    assert.notEqual(new URL(one.url).pathname, new URL(two.url).pathname);
+  });
+
   test("a renewed pair the program does not take leaves the earlier one served", LIMIT, async (t) => {
     let first = true;
     const started = web(t, made.good, { valid: () => first });
@@ -527,9 +593,9 @@ describe("the web server's start", { skip: noOpenssl }, () => {
     assert.equal(said.at(-1), LINES.ended);
   });
 
-  test("the copy that is checked is this user's alone", { ...LIMIT, skip: process.platform === "win32" && "no modes" }, (t) => {
+  test("the copy that is checked is this user's alone", { ...LIMIT, skip: process.platform === "win32" && "no modes" }, async (t) => {
     const at = folder(t);
-    const { folder: copy, file: named } = writeCandidate(at, readPair(certificates(t, made.good)));
+    const { folder: copy, file: named } = writeCandidate(at, await readPair(certificates(t, made.good)));
     assert.equal(statSync(named).mode & 0o777, 0o600);
     assert.deepEqual(readdirSync(copy).sort(), ["certificate.pem", "private-key.pem", "tls.caddy"]);
     for (const name of readdirSync(copy)) assert.equal(statSync(path.join(copy, name)).mode & 0o777, 0o600, name);
@@ -719,9 +785,9 @@ describe("what is said about an authority's certificate", () => {
   test("L3: none and the volume cannot be written: that is said in place of the DNS, at once when it starts", () => {
     const { at, look } = watched();
     look(null, 30_000);
-    at.problem = "ENOSPC";
+    at.problem = { code: "ENOSPC", where: null };
     look(null, 30_000);
-    assert.deepEqual(at.said, [NONE, LINES.noCertificateUnwritable(NAME, "ENOSPC")]);
+    assert.deepEqual(at.said, [NONE, LINES.noCertificateUnwritable(NAME, { code: "ENOSPC", where: null })]);
     assert.match(at.said[1], /cannot be written \(ENOSPC\).*disk is not full/);
     assert.doesNotMatch(at.said[1], /DNS/);
     look(null, HOUR - 30_000);
@@ -733,7 +799,7 @@ describe("what is said about an authority's certificate", () => {
 
   test("L3: the volume is tried for the line itself, so that a line true 20 seconds ago is not printed", () => {
     const { at, look } = watched();
-    at.problem = "ENOSPC";
+    at.problem = { code: "ENOSPC", where: null };
     look(null, 30_000);
     assert.equal(at.said.length, 1);
     at.now += HOUR - 10_000;
@@ -746,7 +812,7 @@ describe("what is said about an authority's certificate", () => {
 
   test("L4: writable again after it was not: the authority is asked anew at once, and once", () => {
     const { at, look } = watched();
-    at.problem = "ENOSPC";
+    at.problem = { code: "ENOSPC", where: null };
     look(null, 30_000);
     at.problem = null;
     look(null, 29_999);
@@ -756,6 +822,21 @@ describe("what is said about an authority's certificate", () => {
     assert.equal(at.said.at(-1), NONE);
     look(null, 30_000);
     assert.equal(at.anew, 1);
+  });
+
+  test("L4: free space that hovers about 1 MiB asks anew once in an hour, not each time", () => {
+    const { at, look } = watched();
+    look(null, 30_000);
+    const hover = (rounds) => {
+      for (let round = 0; round < rounds; round += 1) {
+        at.problem = round % 2 ? null : { code: "ENOSPC", where: null };
+        look(null, 30_000);
+      }
+    };
+    hover(120);
+    assert.equal(at.anew, 1);
+    hover(4);
+    assert.equal(at.anew, 2);
   });
 
   test("L5: none after 7 days, and each 7 days after: asked anew, before Caddy's 30 days end it", () => {
@@ -834,9 +915,9 @@ describe("what is said about an authority's certificate", () => {
     const { at, look } = watched();
     const one = leaf("AA", at.now - 70 * DAY, at.now + 10 * DAY);
     look(one);
-    at.problem = "EROFS";
+    at.problem = { code: "EROFS", where: null };
     look(one, 30_000);
-    assert.equal(at.said[1], LINES.notRenewedUnwritable(NAME, one.notAfter, false, "EROFS"));
+    assert.equal(at.said[1], LINES.notRenewedUnwritable(NAME, one.notAfter, false, { code: "EROFS", where: null }));
     assert.match(at.said[1], /expires at .*cannot be written \(EROFS\)/);
     at.problem = null;
     look(one, 30_000);
@@ -1117,7 +1198,7 @@ describe("the certificate that the volume holds", { skip: noOpenssl }, () => {
     assert.match(served.said[0], /cannot be written \(EACCES\)\. The certificate kept for survey\.example\.com is served; it is valid until 20/);
     const ended = closed(good, (name) => (writeFileSync(name(CRT), made.short.certificate), writeFileSync(name(KEY), made.short.key)));
     assert.equal(await ended.done, 1);
-    assert.deepEqual(ended.said, [LINES.keptUnwritable("EACCES")]);
+    assert.deepEqual(ended.said, [LINES.keptUnwritable({ code: "EACCES", where: null })]);
     assert.equal(readFileSync(path.join(ended.at, CRT), "utf8"), made.short.certificate);
   });
 
@@ -1133,7 +1214,7 @@ describe("the try of the volume", () => {
   test("writes 1 MiB, and leaves nothing, also after a failure that left a part", (t) => {
     const at = folder(t);
     let written = 0;
-    assert.equal(keptProblem(at, (file, data) => (written = data.length)), null);
+    assert.equal(keptProblem(at, undefined, (file, data) => (written = data.length)), null);
     assert.equal(written, PROBE_BYTES);
     assert.equal(PROBE_BYTES, 1024 * 1024);
     assert.equal(keptProblem(at), null);
@@ -1142,9 +1223,9 @@ describe("the try of the volume", () => {
       writeFileSync(file, "part of it");
       throw Object.assign(new Error("full"), { code: "ENOSPC" });
     };
-    assert.equal(keptProblem(at, full), "ENOSPC");
+    assert.deepEqual(keptProblem(at, undefined, full), { code: "ENOSPC", where: null });
     assert.deepEqual(readdirSync(at), []);
-    assert.equal(keptProblem(path.join(at, "none")), "ENOENT");
+    assert.deepEqual(keptProblem(path.join(at, "none")), { code: "ENOENT", where: null });
   });
 });
 
@@ -1152,5 +1233,50 @@ describe("the names that no public authority certifies", () => {
   test(".home, .corp and the bare home.arpa among them", () => {
     for (const name of ["survey.home", "survey.corp", "home.arpa", "a.home.arpa", "survey.internal", "survey"]) assert.ok(privateName(name), name);
     for (const name of ["survey.example.com", "home.arpa.example.com", "my-home.org", "arpa.net", "acorp.com"]) assert.ok(!privateName(name), name);
+  });
+});
+
+describe("the folders of the volume that are tried", () => {
+  const DIRECTORY = "https://ca.example.com/d";
+  const AUTHORITY = "ca.example.com-d";
+  const NAME = "survey.example.com";
+  const ADDRESS = "a.person@example.com";
+
+  function volume(t) {
+    const at = folder(t);
+    for (const one of ["locks", `certificates/${AUTHORITY}/${NAME}`, `acme/${AUTHORITY}/users/${ADDRESS}`, `acme/${AUTHORITY}/challenge_tokens`]) mkdirSync(path.join(at, one), { recursive: true });
+    return at;
+  }
+  const refusing = (part) => (file) => {
+    if (file.includes(part)) throw Object.assign(new Error("closed"), { code: "EACCES" });
+  };
+
+  test("each folder Caddy writes in is tried, and named without the account's address", (t) => {
+    const at = volume(t);
+    const folders = () => writtenFolders(at, DIRECTORY, NAME);
+    const tried = [];
+    assert.equal(keptProblem(at, folders, (file) => tried.push(path.posix.dirname(path.relative(at, file).split(path.sep).join("/")))), null);
+    assert.deepEqual(tried, [".", "locks", "certificates", `certificates/${AUTHORITY}`, `certificates/${AUTHORITY}/${NAME}`, "acme", `acme/${AUTHORITY}`, `acme/${AUTHORITY}/challenge_tokens`, `acme/${AUTHORITY}/users`, `acme/${AUTHORITY}/users/${ADDRESS}`]);
+    assert.deepEqual(keptProblem(at, folders, refusing(`${path.sep}certificates${path.sep}.probe`)), { code: "EACCES", where: "certificates/" });
+    const account = keptProblem(at, folders, refusing(ADDRESS));
+    assert.deepEqual(account, { code: "EACCES", where: `the account's folder in acme/${AUTHORITY}/users/` });
+    const line = LINES.keptUnwritable(account);
+    assert.doesNotMatch(line, /a\.person/);
+    assert.match(line, /cannot be written \(EACCES, the account's folder.*chown web -R 65532:65532 \/certificates-kept/);
+  });
+
+  test("a folder that is not there yet is no problem, and a file in a folder's place is", (t) => {
+    const at = folder(t);
+    const folders = () => writtenFolders(at, DIRECTORY, NAME);
+    assert.equal(keptProblem(at, folders), null);
+    writeFileSync(path.join(at, "certificates"), "in the way");
+    assert.deepEqual(keptProblem(at, folders), { code: "ENOTDIR", where: "certificates/" });
+  });
+
+  test("a start with certificates/ closed to it is refused, and asks nothing", { ...LIMIT, skip: (process.platform === "win32" || process.getuid() === 0) && "needs a user that a folder can be closed to" }, async (t) => {
+    const started = authority_(t, { env: { SITE_HOST: NAME, ACME_DIRECTORY: DIRECTORY }, lay: (paths) => mkdirSync(path.join(paths.kept, "certificates"), { mode: 0o500 }) });
+    assert.equal(await started.done, 1);
+    assert.deepEqual(started.events, []);
+    assert.deepEqual(started.said, [LINES.keptUnwritable({ code: "EACCES", where: "certificates/" })]);
   });
 });

@@ -18,7 +18,7 @@
 // | L1 | None yet | Either | Look in the first 30 s | Nothing |
 // | L2 | None yet, authority silent or refusing | Written | Look later | That there is none and what to check; again each hour |
 // | L3 | None yet | Not written | Look later | That there is none and that the volume cannot be written; again each hour |
-// | L4 | None yet | Written again | Look | The authority is asked anew at once, as a try that could not use the volume is not made again by itself |
+// | L4 | None yet | Written again | Look | The authority is asked anew, as a try that could not use the volume is not made again by itself; at most once in an hour, later where it is due sooner |
 // | L5 | None after 7 days, and each 7 days | Either | Look | The authority is asked anew: the asking ends for good after 30 days |
 // | L6 | One not seen before, however late | Either | Look | Its serial and end, once; seen again: nothing |
 // | L7 | Seen, more than a quarter of its lifetime left | Either, not looked at | Look | Nothing |
@@ -56,7 +56,7 @@ export function atStart({ kept, writable }) {
 }
 
 /**
- * Rows L1 to L12. `probe()` answers null or why the volume cannot be written; `askAnew()` has the program begin
+ * Rows L1 to L12. `probe()` answers null or why the volume cannot be written (keptProblem); `askAnew()` has the program begin
  * its asking again; `named` says that ACME_DIRECTORY names the authority.
  */
 export function watchAutomatic({ host, authority, named = false, say, now, probe, askAnew }) {
@@ -67,6 +67,8 @@ export function watchAutomatic({ host, authority, named = false, say, now, probe
   /** Whether the volume could not be written at a try since the authority was last asked anew. */
   let blocked = false;
   let askedAt = began;
+  /** When it was last asked anew because the volume was written again: with room hovering about 1 MiB, often. */
+  let mendedAt = null;
   /** The last line about a missing or late certificate: what it was about, and when. */
   let said = { about: null, at: null };
 
@@ -101,10 +103,11 @@ export function watchAutomatic({ host, authority, named = false, say, now, probe
       if (time - began < SAID_AFTER) return;
 
       if (!seen) {
-        const unwritable = (code) => (code ? "none, volume" : "none");
-        tell(time, HOUR, unwritable, (code) => (code ? LINES.noCertificateUnwritable(host, code) : LINES.noCertificate(host, authority, named)));
-        const mended = blocked && !problem;
+        const unwritable = (found) => (found ? "none, volume" : "none");
+        tell(time, HOUR, unwritable, (found) => (found ? LINES.noCertificateUnwritable(host, found) : LINES.noCertificate(host, authority, named)));
+        const mended = blocked && !problem && (mendedAt === null || time - mendedAt >= HOUR);
         if (mended || time - askedAt >= ASK_ANEW_AFTER) {
+          if (mended) mendedAt = time;
           blocked = false;
           askedAt = time;
           askAnew();
@@ -114,8 +117,8 @@ export function watchAutomatic({ host, authority, named = false, say, now, probe
       // Renewal begins with a third left, so a quarter left means that it has been failing for a while.
       if (seen.notAfter - time > (seen.notAfter - seen.notBefore) / 4) return;
       const ended = time >= seen.notAfter;
-      tell(time, DAY, (code) => `late ${ended} ${Boolean(code)}`, (code) =>
-        code ? LINES.notRenewedUnwritable(host, seen.notAfter, ended, code) : LINES.notRenewed(host, authority, seen.notAfter, ended, named),
+      tell(time, DAY, (found) => `late ${ended} ${Boolean(found)}`, (found) =>
+        found ? LINES.notRenewedUnwritable(host, seen.notAfter, ended, found) : LINES.notRenewed(host, authority, seen.notAfter, ended, named),
       );
     },
   };

@@ -117,6 +117,16 @@ export async function checkTroubles(kit) {
   check(shown(split, apart) === "none", "With two authorities a certificate came after all: this version of Caddy goes on asking, and D-2, 16 is to be looked at again.");
   passed("with a rehearsal authority of its own Caddy ends the asking; with the start's settings it asks on, and the certificate comes");
 
+  // A folder of another user, as a restore of a part leaves it: refused before anything is asked.
+  const restored = `restored.${TAG}.test`;
+  const restoredStore = volume("restored");
+  onVolume(restoredStore, `fs.chownSync("/v", 65532, 65532); fs.chmodSync("/v", 0o700); fs.mkdirSync("/v/certificates", 0o755);`);
+  const restoredWeb = web("restored", restored, keptOn(restoredStore));
+  await until("the refusal of a folder of another user", () => inspect(restoredWeb).State.Status === "exited", 60, () => logs(restoredWeb));
+  check(logs(restoredWeb).includes("cannot be written (EACCES, certificates/)") && !logs(restoredWeb).includes('"logger"'), `With certificates/ of another user: ${logs(restoredWeb)}`);
+  remove(restoredWeb);
+  passed("a folder of the volume that another user owns ends the start with its name, and nothing is asked");
+
   // ACME_EMAIL is not in the log, also once the setting is gone and the account is still used.
   await said(sameWeb, "is in use: serial", 20);
   const accounts = () => onVolume(sameStore, `process.stdout.write(fs.readdirSync("/v/acme", { recursive: true }).join("\\n"));`);

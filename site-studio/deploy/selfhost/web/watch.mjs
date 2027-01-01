@@ -8,6 +8,7 @@
 // | ... that the server does not take | The pair in use stays; one line |
 // | Another pair that fails the checks, or does not hold now | The pair in use stays; one line, at the second look that finds the same files, as a renewal may be half written |
 // | As at a failure already said | Nothing |
+// | Not read in time (a folder that hangs) | The pair in use stays and is served; one line, until they are read again |
 //
 // A pair that does not hold yet is judged again at each look, so it is taken once its time has come.
 import { LINES } from "./lines.mjs";
@@ -33,7 +34,7 @@ function tooEarlyOrLate(leaf, current, now) {
 
 /**
  * `first` is the pair the server started with, `{ digest, leaf }`. `read()` answers the files as they are
- * (`{ digest, ... }`), `check(pair)` judges them, `install(pair)` has the server serve them and answers
+ * (`{ digest, ... }`), or null where they were not read in time, `check(pair)` judges them, `install(pair)` has the server serve them and answers
  * `"taken"` or `"refused"`.
  */
 export function watchCertificate({ first, read, check, install, say, now, host }) {
@@ -42,6 +43,7 @@ export function watchCertificate({ first, read, check, install, say, now, host }
   let seen = first.digest;
   let said = null;
   let timeSaid = null;
+  let unreadSaid = false;
 
   function aboutTime() {
     const line = timeLine(current.leaf, now());
@@ -54,7 +56,14 @@ export function watchCertificate({ first, read, check, install, say, now, host }
 
   return {
     async look() {
-      const pair = read();
+      const pair = await read();
+      if (pair === null) {
+        if (!unreadSaid) say(LINES.notRead);
+        unreadSaid = true;
+        aboutTime();
+        return;
+      }
+      unreadSaid = false;
       const before = seen;
       seen = pair.digest;
       if (pair.digest === current.digest) {

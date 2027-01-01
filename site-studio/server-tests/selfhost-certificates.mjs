@@ -217,6 +217,7 @@ function operatorPair(host) {
 // ---------------------------------------------------------------------------------------------------------
 // The test authority
 
+/** With SELFHOST_OTHER_PORTS=1, ports 80 and 443 are left alone, for a machine on which something else comes and goes. */
 const freePort = () =>
   new Promise((resolve, reject) => {
     const server = createServer();
@@ -395,8 +396,8 @@ async function main() {
   build("app", APP);
   build("web", WEB);
 
-  const ports = (await unused(80)) && (await unused(443)) ? { http: 80, https: 443 } : { http: await freePort(), https: await freePort() };
-  if (ports.http !== 80) console.log(`Ports 80 and 443 are taken here: ${ports.http} and ${ports.https} are used, and the authority asks there (--insecure).`);
+  const ports = !process.env.SELFHOST_OTHER_PORTS && (await unused(80)) && (await unused(443)) ? { http: 80, https: 443 } : { http: await freePort(), https: await freePort() };
+  if (ports.http !== 80) console.log(`Ports 80 and 443 are taken or to be left alone: ${ports.http} and ${ports.https} are used, and the authority asks there (--insecure).`);
   const authority = await testAuthority(ports);
   const operator = operatorPair(HOST);
   secrets.add(operator.key.split("\n")[1]);
@@ -429,6 +430,7 @@ async function main() {
   await until("the line that there is no certificate", () => webLog().includes(`No certificate for ${HOST} yet`), 60, webLog);
   check(Date.now() - started >= 30_000, "The line about no certificate came at once.");
   check(/Check that the name's DNS entry points to this server, that ports 80 and 443 reach it/.test(webLog()), "The line does not say what to check.");
+  check(/that a private authority's root certificate is in authorities\/acme-authority\.pem/.test(webLog()), "With ACME_DIRECTORY named, the line does not say where the authority's root belongs.");
   check(webLog().includes("could not get certificate from issuer"), "The authority's error is not in the output.");
   passed("with the authority stopped: no certificate, a line that says what to check, plain HTTP answers, and the container is healthy");
 
