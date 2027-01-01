@@ -120,6 +120,7 @@ Select **Compare** in that list, under the heading of the item on the right, bes
 - Where the saved value is still as it was when you made your edit, **Yours** is already chosen, and the window says so.
 - Where it says "Changed on both sides.", or where the page does not know what the value was, nothing is chosen. Choose **Saved** or **Yours** for each such value.
 - **Also changed, and kept as saved** lists what only someone else changed. It stays as saved, and you are not asked.
+- After **Put back**, changes that someone made before you pressed it are not listed there: your page shows them as saved. Only later ones are. For a deletion that you put back, the window may say "What was changed is not known here. The page shows the item as it is saved."
 - Some values belong together and are chosen as one: a position; a camera's lens, sensor width and field of view; a switch's copper and PoE ports; a cable route's devices and path; and a drawing's file, PDF page, position, width, height and rotation.
 - A changed outline or path is also drawn as a sketch, north up, the saved one as a full line and yours as a broken line.
 

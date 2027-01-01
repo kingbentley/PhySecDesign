@@ -182,7 +182,7 @@ export function decidePutBack(rows, { project, known, busy, openedAt = Infinity,
    * The items of which a later edit is put back or saved, each with which, and those of which a later one stays for the
    * storage.
    */
-  const [claimed, held] = [new Map(), new Set()];
+  const [claimed, held] = [new Map(), new Map()];
   const decided = new Array(rows.length);
   function judge({ edit, keptAt, ...row }) {
     const { action, values, deletionNotSaved, why } = edit;
@@ -192,13 +192,17 @@ export function decidePutBack(rows, { project, known, busy, openedAt = Infinity,
     const now = known(of);
     const isUnsure = !now && (keptAt >= openedAt || mayArrive(of));
     const isSaved = isHeldAsMade(edit, now, isUnsure);
-    if (unavailable.has(rowId(row)) || unfit.has(rowId(row))) { held.add(itemKey(of)); return { outcome: unfit.has(rowId(row)) ? 'unfit' : 'left' }; }
+    if (unavailable.has(rowId(row)) || unfit.has(rowId(row))) {
+      const isUnfit = unfit.has(rowId(row));
+      held.set(itemKey(of), isUnfit ? 'laterUnfit' : 'left');
+      return { outcome: isUnfit ? 'unfit' : 'left' };
+    }
     if (isSaved) {
       if (!claimed.has(itemKey(of))) claimed.set(itemKey(of), 'laterSaved');
       return { outcome: 'saved' };
     }
     if (claimed.has(itemKey(of))) return { outcome: claimed.get(itemKey(of)) };
-    if (held.has(itemKey(of))) return { outcome: 'left' };
+    if (held.has(itemKey(of))) return { outcome: held.get(itemKey(of)) };
     // A page that was read before the item was deleted still has it: it is called deleted all the same.
     const isGone = why === 'deleted' || GONE_SINCE.includes(why);
     const isOutdated = OUTDATED.includes(why);
@@ -275,10 +279,13 @@ function withOne(project, { row: { edit }, action }, plan, taken) {
  * edits out of the browser and answers those it took (`takeKept` of keptEdits.js): the others stay in the offer, and
  * nothing is done with them. `plan` is a new floor's, and `taken` every label the store has named to the page.
  *
+ * `change` throws where the page could not draw the result. `hold(rows)`, asked before anything is taken, answers a
+ * function that writes the entries back as they were: it is called then, and where the queue says that the page failed.
+ *
  * Answers `{ saved, put, left }`: `{ name, isDeletion }` of each that was saved after all, how many were put back, and by
  * `rowId` the outcome of each that stays.
  */
-export function putBackKept({ rows, page, take, queue, change, plan, taken = [] }) {
+export function putBackKept({ rows, page, take, queue, change, plan, taken = [], hold = _rows => () => {} }) {
   const unavailable = new Set();
   const unfit = new Set();
   const [puts, saved] = [[], []];
@@ -290,6 +297,8 @@ export function putBackKept({ rows, page, take, queue, change, plan, taken = [] 
   for (const decision of decidePutBack(rows, page)) if (onPage(decision) && isShown(decision) && fails(decision)) unfit.add(rowId(decision.row));
   // Rank by rank, so that nothing is put back whose floor, building or device could not be taken out of the browser.
   const ranks = ranksOf(rows);
+  // Writes what is about to be taken back into the browser, should the page then fail to show it.
+  const giveBack = hold(rows);
   for (const rank of RANKS) {
     const now = decidePutBack(rows, page, { unavailable, unfit }).filter(each => ranks.get(itemKey(each.row.edit)) === rank && (onPage(each) || each.outcome === 'saved'));
     if (!now.length) continue;
@@ -304,14 +313,21 @@ export function putBackKept({ rows, page, take, queue, change, plan, taken = [] 
   // Judged as before the taking, so that each that stays has its reason.
   const left = new Map(decidePutBack(rows, page, { unavailable, unfit }).filter(({ row }) => !gone.has(rowId(row))).map(({ row, outcome }) => [rowId(row), outcome]));
   if (puts.length) {
-    // A conflict is one for the queue before the page shows the kept values: else they would be sent on what is saved.
-    for (const { row: { edit }, outcome, version } of puts) {
-      if (outcome === 'conflict') queue.enterConflict(edit, edit, version);
-      else queue.enter(edit, edit);
+    try {
+      // A conflict is one for the queue before the page shows the kept values: else they would be sent on what is saved.
+      for (const { row: { edit }, outcome, version } of puts) {
+        if (outcome === 'conflict') queue.enterConflict(edit, edit, version);
+        else queue.enter(edit, edit);
+      }
+      // Also where nothing of the project changes, so that the page draws how the items stand.
+      change(before => puts.filter(isShown).reduce((project, each) => withOne(project, each, plan, taken), { ...before }));
+    } catch (error) {
+      giveBack();
+      throw error;
     }
-    const shown = puts.filter(isShown);
-    if (shown.length) change(before => shown.reduce((project, each) => withOne(project, each, plan, taken), before));
     void queue.resume();
+    // The page could not show something, and nothing more is sent from it: a reload would lose what it lists.
+    if (queue.hasFailed?.()) giveBack();
   }
   return {
     saved: saved.map(({ row }) => ({ name: row.edit.name, isDeletion: row.edit.action === 'delete' })),
@@ -341,6 +357,7 @@ const NOT_PUT = {
   stale: 'this page is older than this edit. Reload the page.',
   absent: 'it is not in the project, so there is nothing to delete.',
   unfit: 'its values do not fit what is saved now.',
+  laterUnfit: 'a later edit of it does not fit what is saved now.',
 };
 
 /**

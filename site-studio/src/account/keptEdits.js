@@ -258,6 +258,34 @@ function restore(storage, key, before) {
   return storage.getItem(key) === before;
 }
 
+/**
+ * Reads the account's entries that `refs` name, and answers a function that writes them back as they were, for a page that
+ * has taken edits out of them and then cannot show them (putBack.js). Never throws.
+ */
+export function holdKept({ storage, accountId, refs }) {
+  const texts = new Map();
+  if (storage && accountId) {
+    for (const key of new Set(refs.map(ref => ref.key))) {
+      if (!key.startsWith(prefixOf(accountId))) continue;
+      try {
+        texts.set(key, storage.getItem(key));
+      } catch {
+        // One that cannot be read is not taken from either.
+      }
+    }
+  }
+  return () => {
+    for (const [key, text] of texts) {
+      if (text === null) continue;
+      try {
+        storage.setItem(key, text);
+      } catch {
+        // Nothing more can be done: what is on the page is then all there is of it.
+      }
+    }
+  };
+}
+
 /** Removes the account's entries, whatever they hold, and no other account's (E03-REQ-29). */
 export function removeKept({ storage, accountId }) {
   if (!storage) return;

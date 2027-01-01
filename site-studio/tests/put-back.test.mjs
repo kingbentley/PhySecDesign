@@ -229,6 +229,11 @@ test("An entry whose values the page cannot read back from the item it would mak
   const answer = putBackKept({ rows: rowsOf(broken), page: pageOf({ store: {} }), take: (refs) => (taken.push(...refs), refs), queue: { enter() {}, resume() {} }, change() {}, plan: {} });
   assert.deepEqual([answer.put, taken, [...answer.left.values()]], [0, [], ["unfit"]]);
   assert.deepEqual(leftLine(broken, "unfit"), ["not put back: its values do not fit what is saved now."]);
+  // An earlier edit of the same item says why it stays, and not that the browser kept it (version 6 story 2.5).
+  const fine = { ...broken, values: { ...broken.values, poePorts: 4 } };
+  const both = putBackKept({ rows: rowsOf(fine, broken), page: pageOf({ store: {} }), take: (refs) => refs, queue: { enter() {}, resume() {} }, change() {}, plan: {} });
+  assert.deepEqual([...both.left.values()], ["laterUnfit", "unfit"]);
+  assert.deepEqual(leftLine(fine, "laterUnfit"), ["not put back: a later edit of it does not fit what is saved now."]);
 });
 
 const randomFrom = (seed) => () => {

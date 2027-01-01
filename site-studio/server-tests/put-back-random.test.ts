@@ -217,6 +217,11 @@ async function run(seed: number, tally: Record<string, number>) {
       // The first floor of a building that is not saved has no addition to carry a new name, and no form (App.jsx).
       if (item === "floor" && !page.queue.isHeld({ item, id }) && !page.queue.isUnsaved({ item, id })) return;
       let [name, value] = newValue(item);
+      // Now and then a value that the item had before, as a person puts one back.
+      if (name !== "name" && name !== "title" && random() < 0.15) {
+        const past = [...versions].filter(([at]) => at.startsWith(`${key} `)).map(([, values]) => values[name]).filter((one) => one !== undefined);
+        if (past.length) value = pick(past);
+      }
       // Now and then back to what the store holds, where an earlier sending of another value may still arrive.
       const known = page.queue.known(target as never)?.values as Values | undefined;
       if (known && Object.hasOwn(known, name) && random() < 0.25) value = known[name];
@@ -413,7 +418,9 @@ async function run(seed: number, tally: Record<string, number>) {
       saw(deletedKey(key, who), shown.saved.version);
     } else {
       counted(shown.isDeletedHere ? "kept after a deletion" : keep.length ? "own values chosen" : "all shown as saved");
-      without((one) => one.kind === "deleted" || (one.kind === "value" && !keep.includes(one.name!)));
+      // Forgotten is what the person was offered and did not take, and what is saved: never a value that was not shown.
+      const offered = new Set(rows.filter((row) => row.whose !== "other").flatMap((row) => row.names));
+      without((one) => one.kind === "deleted" || (one.kind === "value" && !keep.includes(one.name!) && (offered.has(one.name!) || sameValue(shown.saved!.values![one.name!], one.value))));
       for (const name of keep) saw(valueKey(key, name, shown.mine[name]), shown.saved.version);
     }
   }
@@ -423,7 +430,7 @@ async function run(seed: number, tally: Record<string, number>) {
     const { item, id } = splitKey(key);
     const now = items.get(key);
     // A deletion that the page has not saved, or has taken back and says so.
-    if (kind === "deleted") return (!now && page.queue.isUnsaved({ item, id })) || page.edits().some((one) => one.item === item && one.id === id && Boolean(one.deletionNotSaved));
+    if (kind === "deleted") return (!now && page.queue.isUnsaved({ item, id })) || page.edits().some((one) => one.item === item && one.id === id && (one.action === "delete" || Boolean(one.deletionNotSaved)));
     if (!now) return false;
     if (kind === "exists") return true;
     const values = ITEM_KINDS[item as "zone"].values(now.object as never) as Values;

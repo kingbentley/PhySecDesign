@@ -239,6 +239,29 @@ for (const width of [1280, 375]) {
   });
 }
 
+test("A kept edit with a sending that had no answer, put back as a conflict: Compare says once that it may have been saved and was changed since, and a deletion without what its version had says that it is not known what was changed (version 6 story 2.5)", async ({ page, playwright }, testInfo) => {
+  const of = await opened(page, playwright, testInfo, "sending");
+  const [{ values }] = await of.read();
+  const base = { type: values.type, name: values.name.value, points: values.points, height: values.height, blocksViews: values.blocksViews };
+  await of.other("North", { action: "change", values: { height: 7 } });
+  await of.other("South", { action: "change", values: { height: 7 } });
+  await keep(page, of, [wallEdit(of, "North", 5, { sent: [{ height: 4 }], base }), wallEdit(of, "South", 3, { action: "delete", values: undefined })]);
+  await show(page);
+  await putBack(page).click();
+  await expect(status(page)).toHaveText("Conflict 2");
+  await openList(page);
+  await pressIn(listRows(page).filter({ hasText: "North" }), "Compare");
+  await expect(compared(page).locator(".compare-may-be")).toHaveText("This may have been saved, and was changed since.");
+  await expect(compared(page).locator(".compare-who")).toHaveCount(0);
+  await pressIn(compared(page), "Close");
+  if (!(await listRows(page).first().isVisible())) await openList(page);
+  await pressIn(listRows(page).filter({ hasText: "South" }), "Compare");
+  await expect(compared(page)).toContainText("You deleted this. It was changed since.");
+  await expect(compared(page)).toContainText("What was changed is not known here. The page shows the item as it is saved.");
+  await expectAccessible(page, ".compare-backdrop");
+  await shot(page, "put-back-deletion");
+});
+
 test("Two walls are kept as another member signs in; they change one of them and delete a third: Put back saves the other, the changed one is compared and saved, and the deleted one stays with its reason and Copy (E03-REQ-33, version 6 story 2.5's Verify; INV-3)", async ({ page, context, playwright }, testInfo) => {
   const of = await opened(page, playwright, testInfo, "real");
   const other = await person(playwright, of.origin, { email: emailFor("realother", testInfo, "putback"), name: "Another Other", projects: [{ projectId: of.project.id, role: "editor" }] });
@@ -507,6 +530,36 @@ test("The page fails while Put back waits for the sign-in: nothing is taken out 
   await show(page);
   await putBack(page).click();
   await expect.poll(async () => (await heights(of)).North).toBe(4);
+});
+
+test("The page fails while it draws what Put back put on it: the kept edit is in the browser still, and the reload offers it (version 6 story 2.5, E05-REQ-36; INV-2)", async ({ page, playwright }, testInfo) => {
+  const of = await opened(page, playwright, testInfo, "failsdrawing");
+  await keep(page, of, [wallEdit(of, "North", 4.25)]);
+  await show(page);
+  // A made-up fault, once: writing the new height into the page, which React does as it draws.
+  await page.evaluate(() => {
+    const real = Object.getOwnPropertyDescriptor(Node.prototype, "nodeValue");
+    window.failedDrawing = false;
+    Object.defineProperty(Node.prototype, "nodeValue", {
+      ...real,
+      set(value) {
+        if (!window.failedDrawing && String(value) === "4.25") {
+          window.failedDrawing = true;
+          throw new Error("made up: the height cannot be drawn");
+        }
+        real.set.call(this, value);
+      },
+    });
+  });
+  const sent = changesSent(page);
+  await putBack(page).click();
+  await expect.poll(() => page.evaluate(() => window.failedDrawing)).toBe(true);
+  await expect.poll(async () => (await entriesOf(page)).flatMap((entry) => entry.edits).length, "the edit is in the browser").toBe(1);
+  expect(sent).toEqual([]);
+  await open(page, of.origin, of.project);
+  await show(page);
+  await putBack(page).click();
+  await expect.poll(async () => (await heights(of)).North).toBe(4.25);
 });
 
 test("Where the browser gives no lock for tabs, the press ends, and the next one puts back (E03-REQ-31)", async ({ page, playwright }, testInfo) => {

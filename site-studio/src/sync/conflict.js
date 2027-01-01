@@ -35,9 +35,10 @@
 // | its item is deleted since               | none: it stays in the offer | -                                              |
 //
 // Of such a conflict, what a value was made from is known only where the kept entry says it (`base`, beside a sending
-// without an answer). A value that the person changed and that is not known so has nothing chosen beforehand. Every value
-// that the person did not change counts as made from the saved one that the page shows at the time, so a later change of
-// it is another's, and it is never offered as the person's own.
+// without an answer). A value that the entry sets is the person's and is offered wherever it differs from the saved one;
+// where what it was made from is not known, nothing is chosen beforehand. Every other value counts as made from the saved
+// one that the page shows at the time, so a later change of it is another's, and it is never offered as the person's own.
+// Of a deletion whose entry does not say what its version had, what was changed is not known, and the panel says so.
 //
 // | What else can come, in every state           |                                                                              |
 // | a press twice                                 | the second finds no conflict: nothing                                        |
@@ -96,10 +97,11 @@ const UNITS = {
  * One row for each value to show, `{ key, called, names, whose }`, from what `comparing` of saveQueue.js answers. `whose`:
  * 'own', the person changed it and the saved one is as it was; 'both', each changed it; 'unknown', the person changed it
  * and it is not known whether another did, as what it was made on is not known (`base` is null, or lacks its name), or the saved value is one that the person
- * sent and may be their own save; 'other', only someone else changed it. A row that is the same on both sides is left out.
+ * sent and may be their own save; 'other', only someone else changed it. A value that `own` names is the person's, as one
+ * that a kept edit set, also where it is as the version had it. A row that is the same on both sides is left out.
  * For a deleted item every value of the person's, as 'own'.
  */
-export function compare(item, { base, mine, saved, sent = [] }) {
+export function compare(item, { base, mine, saved, sent = [], own = [] }) {
   if (saved && saved.values === null) return groups(item, [mine]).map(group => ({ ...group, whose: 'own' }));
   if (!saved) return [];
   const theirs = saved.values;
@@ -111,7 +113,7 @@ export function compare(item, { base, mine, saved, sent = [] }) {
     if (!base || names.some(name => !Object.hasOwn(base, name) && sides.some(values => values[name] !== undefined))) return [{ ...group, whose: 'unknown' }];
     // Changed by the person also where it was sent, may have been saved, and was set back since.
     const sentHere = sent.filter(values => names.some(name => Object.hasOwn(values, name) && !sameValue(values[name], base[name])));
-    if (!differs(mine, base) && sentHere.length === 0) return [{ ...group, whose: 'other' }];
+    if (!differs(mine, base) && sentHere.length === 0 && !names.some(name => own.includes(name))) return [{ ...group, whose: 'other' }];
     if (!differs(theirs, base)) return [{ ...group, whose: 'own' }];
     const changed = names.filter(name => !sameValue(theirs[name], base[name]));
     const maybeOwn = sentHere.some(values => changed.every(name => Object.hasOwn(values, name) && sameValue(values[name], theirs[name])));

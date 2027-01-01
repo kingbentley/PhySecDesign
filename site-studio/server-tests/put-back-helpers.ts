@@ -216,6 +216,8 @@ export function openPage(store: Store, projectId: string, uuid: () => string) {
   let waits: (() => void)[] = [];
   let rows: Row[] = [];
   const editing = { may: true };
+  /** Whether the page fails as it is given what to show. */
+  const showing = { fails: false };
   let project = sharedProjectModel(contents as never) as unknown as Model;
   const change = (update: (before: Model) => unknown) => {
     project = update(project) as Model;
@@ -230,7 +232,7 @@ export function openPage(store: Store, projectId: string, uuid: () => string) {
     onRole: () => {},
     onStates: (states: Row[]) => void (rows = states),
     onPutBack: (back: never) => change((before) => withPutBack(before as never, back)),
-    onTakeIn: (taken: never) => change((before) => withTakenIn(before as never, taken)),
+    onTakeIn: (taken: never) => { if (showing.fails) throw new Error("made up: the page cannot show it"); change((before) => withTakenIn(before as never, taken)); },
     onNumbered: (devices: never) => { takeLabels(labels, devices); change((before) => withNumbers(before as never, devices, [...labels.values()])); },
     later: (run: () => void) => void waits.push(run),
     look: () => new Promise((resolve) => void readings.push(resolve)),
@@ -256,6 +258,7 @@ export function openPage(store: Store, projectId: string, uuid: () => string) {
       await settled();
     },
     editing,
+    showing,
     change,
     project: () => project,
     rows: () => rows,

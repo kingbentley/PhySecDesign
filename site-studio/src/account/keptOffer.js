@@ -22,7 +22,7 @@
 // sign-in, Administration. What makes a notice untrue takes it away: a discard here or in another tab, a sign-out, the 7
 // days (at the next load or showing of a page), another account.
 
-import { KEPT_MAX_AGE_MS, KEPT_PREFIX, readKept, takeKept } from './keptEdits.js';
+import { KEPT_MAX_AGE_MS, KEPT_PREFIX, holdKept, readKept, takeKept } from './keptEdits.js';
 
 /**
  * The entries of `readKept` by project, the project whose edits go first at the front: `{ projectId, count, until, rows }`.
@@ -148,6 +148,14 @@ export function createKeptWatch({ storage, now = Date.now, confirm }) {
       if (key !== null && !String(key).startsWith(KEPT_PREFIX)) return;
       changed();
       if (accountId !== null) recheck(accountId);
+    },
+    /** As `holdKept` of keptEdits.js: the offer is worked out again where the entries are written back. */
+    hold(accountId, rows) {
+      const giveBack = holdKept({ storage, accountId, refs: rows });
+      return () => {
+        giveBack();
+        changed();
+      };
     },
     /** Takes the rows out of the account's entries (E03-REQ-27), and answers those that it took out. */
     discard(accountId, rows) {

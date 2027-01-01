@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { parseKept, writeKept } from "../src/account/keptEdits.js";
+import { holdKept, parseKept, takeKept, writeKept } from "../src/account/keptEdits.js";
+import { putBackKept, putBackPage } from "../src/account/putBack.js";
 import { NO_ANSWER } from "../src/admin/postJson.js";
 import { compare } from "../src/sync/conflict.js";
 import { ITEM_KINDS } from "../src/sync/itemKinds.js";
 import { REASONS } from "../src/sync/unsavedReasons.js";
 import {
-  ACCOUNT, browserStorage, count, keptRows, memoryStore, objectOf, openPage, settled, tick, withItem,
+  ACCOUNT, PLAN, browserStorage, count, keptRows, memoryStore, objectOf, openPage, refused, settled, tick, withItem,
   type Kept, type Page, type Storage, type Values,
 } from "./put-back-helpers";
 
@@ -236,15 +237,15 @@ describe("A kept edit whose item was changed since", () => {
     const again = rowsNow(of, storage);
     expect(again).toMatchObject([
       { item: "obstruction", action: "change", version: 1, values: { height: 5 }, why: "changed", sent: [] },
-      { item: "device", action: "delete", version: 1, deletionNotSaved: true, why: "changed" },
+      { item: "device", action: "delete", version: 1, why: "changed" },
     ]);
+    // The deletion still waits for the choice, and goes back into the browser as one that can be put back.
+    expect(again[1]).not.toHaveProperty("deletionNotSaved");
     expect(Object.keys(again[0]!.values!)).toEqual(["height"]);
-    // The deletion that is not saved is only copied, as any that was taken back (story 2.3).
-    const third = open(of);
-    const answer = third.putBack(storage);
-    await settled();
-    expect([answer.put, answer.compared, [...answer.left.values()]]).toEqual([1, 1, ["copy"]]);
-    expect(third.sent).toEqual([]);
+    const third = await putBack(of, storage, 2);
+    expect(comparing(third, "device", gate)).toMatchObject({ isDeletedHere: true });
+    // Nobody is named: it may have been the person.
+    expect(third.rows().map(({ reason }) => reason)).toEqual([REASONS.changedSinceEdit, REASONS.changedSinceEdit]);
     expect(store.holds("obstruction", wall)!.values).toMatchObject({ height: 3, name: "East" });
   });
 
@@ -280,6 +281,169 @@ describe("A kept edit whose item was changed since", () => {
     expect([...page.putBack(storage, () => false).left.values()]).toEqual(["changed"]);
     expect(page.sent).toEqual([]);
   });
+});
+
+describe("What a kept edit set is the person's, whatever its version had (INV-2, INV-5)", () => {
+  /** A height sent without an answer and another typed, kept with what the version had. */
+  async function sentAndKept(of: Seeded, storage: Storage, then: (page: Page) => void = () => {}) {
+    const first = open(of);
+    set(first, "obstruction", of.wall, of.floor, { height: 4 });
+    await settled();
+    await first.answer(0, NO_ANSWER);
+    set(first, "obstruction", of.wall, of.floor, { height: 5 });
+    then(first);
+    first.keep(storage);
+  }
+
+  it("a name that the person set back to what it was is offered over the colleague's, also after it was kept again", async () => {
+    const of = seeded();
+    const { floor, wall, store } = of;
+    const storage = browserStorage();
+    await sentAndKept(of, storage);
+    theirs(of, "obstruction", wall, { name: "East" });
+    const page = await putBack(of, storage);
+    set(page, "obstruction", wall, floor, { name: "North" });
+    await settled();
+    page.queue.close();
+    page.keep(storage);
+    expect(rowsNow(of, storage)).toMatchObject([{ version: 1, values: { name: "North", height: 5 }, base: { name: "North", height: 3 } }]);
+    const again = await putBack(of, storage);
+    expect(rows(again, "obstruction", wall)).toEqual([["name", "both"], ["height", "own"]]);
+    expect(choose(again, "obstruction", wall, { keep: ["name", "height"] })).toEqual({ isSent: true });
+    await again.saveAll();
+    expect(store.holds("obstruction", wall)!.values).toMatchObject({ name: "North", height: 5 });
+  });
+
+  it("a kept value that is what is saved is written again, and offered once that changes", async () => {
+    const of = seeded();
+    const { floor, wall } = of;
+    const storage = kept(of, (page) => set(page, "obstruction", wall, floor, { height: 5, name: "Mine" }));
+    theirs(of, "obstruction", wall, { height: 5 });
+    const page = await putBack(of, storage);
+    expect(page.queue.unsaved({ item: "obstruction", id: wall })).toMatchObject({ values: { height: 5, name: "Mine" } });
+    theirs(of, "obstruction", wall, { height: 7 });
+    await page.check();
+    expect(rows(page, "obstruction", wall)).toEqual([["name", "unknown"], ["height", "unknown"]]);
+  });
+
+  it("a page that fails as it shows a choice keeps the edit on the version that it was made on, never the saved one", async () => {
+    const of = seeded();
+    const { floor, wall } = of;
+    const storage = kept(of, (page) => set(page, "obstruction", wall, floor, { height: 5, name: "Mine" }));
+    theirs(of, "obstruction", wall, { height: 4 });
+    const page = await putBack(of, storage);
+    page.showing.fails = true;
+    expect(choose(page, "obstruction", wall, { keep: ["name"] })).toEqual({ isFailed: true });
+    expect(page.edits()).toMatchObject([{ version: 1, values: { height: 5, name: "Mine" }, why: "changed" }]);
+  });
+
+  it("set to what is saved, it is over, and nothing is sent", async () => {
+    const of = seeded();
+    const { floor, wall } = of;
+    const storage = kept(of, (page) => set(page, "obstruction", wall, floor, { height: 5 }));
+    theirs(of, "obstruction", wall, { height: 4 });
+    const page = await putBack(of, storage);
+    set(page, "obstruction", wall, floor, { height: 4 });
+    await settled();
+    expect([page.rows(), page.sent, page.edits()]).toEqual([[], [], []]);
+  });
+
+  it("a conflict that was settled leaves nothing of the kept edit to the next one", async () => {
+    const of = seeded();
+    const { floor, wall } = of;
+    const storage = kept(of, (page) => set(page, "obstruction", wall, floor, { height: 5 }));
+    theirs(of, "obstruction", wall, { height: 4 });
+    const page = await putBack(of, storage);
+    expect(choose(page, "obstruction", wall, { keep: [] })).toEqual({ isSent: false });
+    set(page, "obstruction", wall, floor, { name: "Mine" });
+    await settled();
+    theirs(of, "obstruction", wall, { height: 8 });
+    await page.answer(0, of.store.serve(page.sent[0]!.body.operationId, page.sent[0]!.body.changes[0]));
+    await page.check();
+    expect(page.rows().map(({ reason }) => reason)).toEqual([REASONS.changed]);
+    expect(rows(page, "obstruction", wall)).toEqual([["name", "own"], ["height", "other"]]);
+    expect(page.edits()).toMatchObject([{ version: 2, values: { name: "Mine" } }]);
+  });
+
+  it("a deletion kept with a sending: what the other changes afterwards is theirs; the entry keeps the sending, and no empty one", async () => {
+    const of = seeded();
+    const { floor, wall } = of;
+    const storage = browserStorage();
+    await sentAndKept(of, storage, (page) => remove(page, "obstruction", wall, floor));
+    theirs(of, "obstruction", wall, { name: "East" });
+    const page = await putBack(of, storage);
+    // The entry says what its version had: what was changed since is shown.
+    expect(rows(page, "obstruction", wall)).toEqual([["name", "other"]]);
+    expect(comparing(page, "obstruction", wall)).toMatchObject({ isNotKnown: false });
+    theirs(of, "obstruction", wall, { height: 6 });
+    await page.check();
+    expect(rows(page, "obstruction", wall)).toEqual([["name", "other"], ["height", "other"]]);
+    expect(page.edits()).toMatchObject([{ action: "delete", version: 1, sent: [{ height: 4 }], base: { height: 3, name: "North" } }]);
+  });
+
+  it("a deletion of which the entry says nothing of its version: what was changed is not known", async () => {
+    const of = seeded();
+    const { floor, wall } = of;
+    const storage = kept(of, (page) => remove(page, "obstruction", wall, floor));
+    theirs(of, "obstruction", wall, { name: "East" });
+    const page = await putBack(of, storage);
+    expect(rows(page, "obstruction", wall)).toEqual([]);
+    expect(comparing(page, "obstruction", wall)).toMatchObject({ isNotKnown: true });
+  });
+
+  it("an entry that says it may have been saved, without a sending, is still said so", async () => {
+    const of = seeded();
+    const { floor, wall, project } = of;
+    const storage = browserStorage();
+    const edit = { item: "obstruction", id: wall, floorId: floor, kind: "Wall", name: "North", place: "", action: "change", version: 1, values: { height: 5 }, sent: [], why: "changedSince" };
+    expect(writeKept({ storage, accountId: ACCOUNT, entry: { v: 1, projectId: project, keptAt: tick(), edits: [edit] } as never })).toBe(true);
+    theirs(of, "obstruction", wall, { height: 4 });
+    const page = await putBack(of, storage);
+    expect(page.rows().map(({ reason }) => reason)).toEqual([REASONS.changedSince]);
+  });
+
+  it("settings added too are not taken by a later reading for an addition of the page's that arrived", async () => {
+    const of = seeded();
+    const { floor, wall, store, project } = of;
+    const storage = browserStorage();
+    const edit = { item: "analysis", id: floor, floorId: floor, kind: "Analysis settings", name: "Analysis settings", place: "", action: "add", version: null, values: { area: null, targetHeight: 2 }, sent: [{ area: null, targetHeight: 1 }] };
+    expect(writeKept({ storage, accountId: ACCOUNT, entry: { v: 1, projectId: project, keptAt: tick(), edits: [edit] } as never })).toBe(true);
+    store.apply({ action: "add", item: "analysis", id: floor, floorId: floor, values: { area: null, targetHeight: 0.5 } });
+    const page = await putBack(of, storage);
+    // Another item's request is too old to be sent again: the project is read.
+    set(page, "obstruction", wall, floor, { height: 4 });
+    await settled();
+    await page.answer(0, refused("operation_expired"));
+    page.readings.shift()!(page.found());
+    await settled();
+    expect(page.rows().find(({ item }) => item === "analysis")).toMatchObject({ state: "conflict", reason: REASONS.changedSince });
+  });
+});
+
+describe("A page that cannot show what was put back (E05-REQ-36, INV-2)", () => {
+  for (const what of ["the change throws", "the queue fails as it takes it in"] as const) {
+    it(`${what}: the kept edit is in the browser still`, () => {
+      const of = seeded();
+      const { floor, wall, gate } = of;
+      const storage = kept(of, (page) => { set(page, "obstruction", wall, floor, { height: 5 }); set(page, "device", gate, floor, { height: 4 }); });
+      theirs(of, "obstruction", wall, { height: 4 });
+      const before = [...storage.data];
+      const isThrown = what === "the change throws";
+      const page = open(of);
+      const put = () => putBackKept({
+        rows: keptRows(storage, of.project),
+        page: putBackPage({ project: page.project() as never, queue: page.queue, busy: () => false, openedAt: Infinity }),
+        take: (refs: never) => takeKept({ storage, accountId: ACCOUNT, refs }),
+        hold: ((all: never) => holdKept({ storage, accountId: ACCOUNT, refs: all })) as never,
+        queue: isThrown ? page.queue : { enter: () => {}, enterConflict: () => {}, resume: () => {}, hasFailed: () => true },
+        change: (() => { if (isThrown) throw new Error("made up"); }) as never,
+        plan: PLAN,
+      });
+      if (isThrown) expect(put).toThrow("made up");
+      else put();
+      expect([...storage.data]).toEqual(before);
+    });
+  }
 });
 
 describe("What belongs together is kept whole (E05-REQ-38)", () => {

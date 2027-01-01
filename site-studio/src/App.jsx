@@ -1037,6 +1037,10 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, roleMark, bac
   // After the effect above, which says whether the person may edit. The queue is given an edit before the page is painted
   // with it, so that no page reads "Saved" beside an edit that is not.
   useLayoutEffect(()=>{queue?.take(project)},[queue,project]);
+  /** The project as the page last drew it, or null once the page is gone (`showDrawn`). */
+  const drawn=useRef(null);
+  useLayoutEffect(()=>{drawn.current=project},[project]);
+  useLayoutEffect(()=>()=>{drawn.current=null},[]);
   // What leaving a shared project's page would lose (version 6 story 2.3), told as the page is painted with it.
   const lost=wouldBeLost({unsaved:unsavedItems,drawing,noteChanged,typedName});
   useLayoutEffect(()=>{if(shared)onWork?.(lost)},[lost.edits,lost.unfinished]);
@@ -1099,11 +1103,18 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, roleMark, bac
     const busy=of=>queue.isUnsaved(of)||(!ITEM_KINDS[of.item].isName&&(typedValues.holds(of)||now.openKeys.includes(itemKey(of))||(now.noteChanged&&editedNote.current===of.id)));
     return putBackPage({project:now.project,queue,busy,openedAt:readAt.current});
   }
-  function putBack(rows,take){
+  // The change, drawn at once; it throws where the page could not draw it. A failure while React draws does not come back
+  // from `flushSync`: the page is then gone, or stands as it was.
+  function showDrawn(update){
+    const before=drawn.current;
+    flushSync(()=>setProject(update));
+    if(!drawn.current||drawn.current===before)throw new Error('The page could not draw what was put back.');
+  }
+  function putBack(rows,take,hold){
     const now=working.current;
     // Asked of the queue: a press that waited for the session runs with what the page had when it was made.
     if(!shared||!now.mayEdit||queue.hasFailed())return null;
-    return putBackKept({rows,page:keptPage(),take,queue,change:update=>flushSync(()=>setProject(update)),plan:createBlankPlan(mapApi.current?.getCenter()||now.plan),taken:[...takenLabels.current.values()]});
+    return putBackKept({rows,page:keptPage(),take,hold,queue,change:showDrawn,plan:createBlankPlan(mapApi.current?.getCenter()||now.plan),taken:[...takenLabels.current.values()]});
   }
   // The typed values first: the queue then sends each item once, with them.
   function saveAgain(){typedValues.takeUp();queue.sendAgain()}

@@ -21,6 +21,7 @@ const TEXT = {
   waiting: 'The saved version is being loaded.',
   gone: 'Your values are not in the project.',
   deletedHere: 'You deleted this. It was changed since.',
+  notKnown: 'What was changed is not known here. The page shows the item as it is saved.',
   noOwn: 'You have no other value here than what is saved.',
   other: 'Also changed, and kept as saved',
   otherThanDeleted: 'What was changed',
@@ -152,11 +153,13 @@ export default function ComparePanel({ item, about, data, me, timeText, device, 
       <button type="button" className="ui-button ui-button-quiet compare-close" aria-label={TEXT.closeLabel} title={TEXT.closeLabel} onClick={onClose}><X size={18} aria-hidden="true"/></button>
     </div>
     <p className="compare-place">{[about.name === about.kind ? '' : about.kind, about.place].filter(Boolean).join(' \u00b7 ')}</p>
-    {state !== 'waiting' && <p className="compare-who">{whoLine(data, me, timeText)}</p>}
+    {/* With nobody to name, the line on what may have been saved says that it was changed or deleted since. */}
+    {state !== 'waiting' && !(data.by === undefined && MAY_BE.includes(data.stuck)) && <p className="compare-who">{whoLine(data, me, timeText)}</p>}
     {MAY_BE.includes(data.stuck) && <p className="compare-may-be">{REASONS[data.stuck]}</p>}
     <div className="compare-news" aria-live="polite">{news.text && <p key={news.number} className="ui-notice">{news.text}</p>}</div>
     {state === 'waiting' && <p className="compare-waiting">{TEXT.waiting}</p>}
     {data.isDeletedHere && state === 'sides' && <p className="compare-summary">{TEXT.deletedHere}</p>}
+    {data.isNotKnown && state === 'sides' && other.length === 0 && <p className="compare-summary">{TEXT.notKnown}</p>}
     {state === 'gone' && <p className="compare-summary">{TEXT.gone}</p>}
     {state === 'sides' && !data.isDeletedHere && own.length === 0 && <p className="compare-summary">{TEXT.noOwn}</p>}
     {!mayChoose && <p className="compare-viewer ui-notice">{TEXT.viewer}</p>}

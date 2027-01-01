@@ -24,7 +24,7 @@ test("Each reason, for an edit of which nothing can have been saved", () => {
   assert.deepEqual(of({}), ["not saved: this was still waiting to be saved."]);
   assert.deepEqual(of({ action: "typed", values: undefined, typed: [{ field: "Name", text: "x" }] }), ["not saved: this was still being typed."]);
   assert.deepEqual(of({ why: "access" }), ["not saved: access changed"]);
-  assert.deepEqual(of({ why: "changed" }), ["not saved: someone else changed this."]);
+  assert.deepEqual(of({ why: "changed" }), ["not saved: this was changed since."]);
   assert.deepEqual(of({ why: "deleted" }), ["not saved: someone else deleted this."]);
   assert.deepEqual(of({ why: "changedSince" }), ["This may have been saved, and was changed since."]);
   assert.deepEqual(of({ why: "deletedSince" }), ["This may have been saved, and was deleted since."]);
