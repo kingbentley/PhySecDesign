@@ -128,7 +128,22 @@ Not verified: a real `sudo` (its prompt may take lines pasted after it, as in st
 
 ## Review of the whole story
 
-A fresh agent reviewed the whole of story 2.21 on 2027-01-01 (4964036 and the walk's record). What follows was ruled by the orchestrator (Claude, accepted on the product owner's instruction) and built in one round. The reviewer's verdict on the twelve source criteria was not handed to the builder of these fixes and is not recorded here.
+A fresh agent reviewed the whole of story 2.21 on 2027-01-01 (4964036 and the walk's record). What follows was ruled by the orchestrator (Claude, accepted on the product owner's instruction) and built in one round. The reviewer's verdict on the twelve source criteria, on 4964036:
+
+| Source criterion | Verdict |
+| --- | --- |
+| One image with the pinned runtime, the same bundle and the configuration | Met (the web server is a second image, D-7) |
+| x64 and arm64 on glibc, starts on both | Met on x64; on arm64 emulated only, until continuous integration runs |
+| A Compose file starts the application and a web server with HTTPS | Met |
+| With only a host name set, the sign-in page over HTTPS | Met with a stated deviation: shown with a private authority, Let's Encrypt never asked |
+| A certificate obtained and renewed by itself, shown | Met with the same deviation |
+| The operator's own files, shown | Met |
+| First set-up with the printed code | Met |
+| Two installations share no users or projects | Met |
+| Plain HTTP redirected to HTTPS | Met with a stated deviation: server addresses are refused (F-2) |
+| The application's port is not published | Met: it has none |
+| A new code at each start without an administrator, the earlier one ends | Met |
+| No code once an administrator exists | Met |
 
 | ID | Finding | What was done | Shown by |
 | --- | --- | --- | --- |
