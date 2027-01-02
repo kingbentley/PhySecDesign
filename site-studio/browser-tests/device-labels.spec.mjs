@@ -4,7 +4,7 @@ import { signInServers } from "./playwright.config.mjs";
 import { openWithoutServer, setUpSecondServer, stayLocal } from "./project-test-helpers.mjs";
 import { completeSetupThroughApi } from "./two-step-helpers.mjs";
 import { changesOf, holdTimers, openedBy, setRole, status } from "./wall-helpers.mjs";
-import { GOOGLE_STAND_IN, clickMap, field, fillHidden, inspector, press, pressIn, pressTool, readAgain, sidebar } from "./workspace-helpers.mjs";
+import { chooseGoogle, standInGoogle, clickMap, field, fillHidden, inspector, press, pressIn, pressTool, readAgain, sidebar } from "./workspace-helpers.mjs";
 
 // A device of a shared project has a random identifier and a label, such as "C-01" (story 2.2, E01-REQ-34 and 50). A
 // person sees the label everywhere and the identifier nowhere. Each test places its own devices.
@@ -279,11 +279,8 @@ test("On Google Maps the marker of a device carries its label, in its text and i
   await openedBy(page, playwright, testInfo, "google", "devicelabels");
   await place(page, "Camera", "C-01", 0.45, 0.4);
   await placeSwitch(page, "SW-01", 0.6, 0.6);
-  await page.route((url) => new URL(url).hostname === "maps.googleapis.com", (route) => route.fulfill({ contentType: "text/javascript", body: GOOGLE_STAND_IN }));
-  await pressIn(page.locator(".map-topbar"), "Choose map provider");
-  await press(page.locator(".source-menu button", { hasText: "Google Maps" }));
-  await openWindow(page).getByLabel("Maps JavaScript API key").fill("made-up-for-this-test");
-  await openWindow(page).getByRole("button", { name: "Connect Google Maps" }).click();
+  await standInGoogle(page);
+  await chooseGoogle(page);
   const shown = async () => {
     const frame = await (await page.locator("iframe[title='Google Maps security site map']").elementHandle()).contentFrame();
     return frame.evaluate(() => [...(window.liveMarkers ?? [])].filter(({ options }) => options.label).map(({ options }) => [options.label.text, options.title]));

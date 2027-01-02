@@ -893,6 +893,8 @@ describe("the sessions table (CAP-3, CAP-11, CA-47)", () => {
       "listAccounts",
       "listAllProjects",
       "listProjects",
+      // Version 6 story 2.7: the saved Google Maps key, read.
+      "mapsGoogleKey",
       "projectMembers",
       "projectRecord",
       "reactivateAccount",
@@ -1037,6 +1039,8 @@ describe("the sessions table (CAP-3, CAP-11, CA-47)", () => {
       activityRead: async () => ({ gate: gateInputFor("activity", live.cookies), limit: 100 }),
       // Story 1.15, spec 1 (D-2): the settings read writes nothing.
       settingsRead: async () => ({ gate: gateInputFor("settings", live.cookies) }),
+      // Version 6 story 2.7: the saved Google Maps key's read writes nothing.
+      mapsGoogleKey: async () => ({ gate: gateInputFor("mapsGoogleKey", live.cookies) }),
       // Story 1.15, spec 2 (D-2): the Installation group's save, renaming and readdressing; it changes no session.
       settingsInstallation: async () => ({
         gate: gateInputFor("settingsInstallation", live.cookies, { account: live.done.account.id }),

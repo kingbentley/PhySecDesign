@@ -59,7 +59,8 @@ import type { AccountDetailReply, AccountEntry, AccountsReply, UsersReadEntry, U
 import type { ResetLinkInfo, ResetLinkIssued } from "../installation/resetLinkStore";
 import type { AdminRecoveryAttemptCounted, AdminRecoveryInfo } from "../installation/adminRecoveryStore";
 import type { ActivityReadReply } from "../../shared/activity";
-import type { SettingsAgentAccessReply, SettingsEmailReply, SettingsEmailTestReply, SettingsInstallationReply, SettingsMapsReply, SettingsSignInReply } from "../../shared/settings";
+import type { SettingsAgentAccessReply, SettingsEmailReply, SettingsEmailTestReply, SettingsInstallationReply, MapsGoogleKeyReply,
+  SettingsMapsReply, SettingsSignInReply } from "../../shared/settings";
 import type { StoredSettings } from "../installation/settingsStore";
 import type { AccessTokenAnswered } from "../installation/tokenStore";
 import type {
@@ -1673,6 +1674,13 @@ export const HANDLERS: RouteHandlers = {
     });
     if (!saved.ok) return saved;
     return { ok: true, value: { maps: saved.value.maps, changes: saved.value.changes } };
+  },
+
+  // The saved Google Maps key (version 6 story 2.7): the Worker's key goes only in the input (story 1.5, D-22), and
+  // the object's gate decides who is answered. The reply is passed on whole, and nothing here logs it.
+  async mapsGoogleKey(_input, env, context) {
+    const { namespace, id } = installation(env);
+    return callObject<MapsGoogleKeyReply>(namespace, id, "mapsGoogleKey", { gate: context.gate, ...deploymentKeyInput(env) });
   },
 
   // The Email group's save (story 1.17, spec 1; D-12, D-13, D-14): the router has already checked the

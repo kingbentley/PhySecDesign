@@ -193,6 +193,7 @@ const SAMPLES: { [Id in keyof typeof ROUTES]: SampleFor<(typeof ROUTES)[Id]> } =
   },
   deploymentKeyState: nothing,
   // Person only.
+  mapsGoogleKey: nothing,
   sessionUse: nothing,
   account: nothing,
   accountName: ({ who }) => ({ input: { accountId: who.accountId, name: "Named by an agent" } }),

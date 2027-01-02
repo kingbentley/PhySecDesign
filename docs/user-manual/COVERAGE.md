@@ -24,6 +24,7 @@ Every story marked `done` in `sprint-status.yaml` at that commit. Since 2026-12-
 | 1.13 Recovery of the only administrator | The recovery command and page | 2 |
 | 1.14 Activity log | Read, filter and export | 5 |
 | 1.15 Settings | Installation, sign-in and maps settings | 5 |
+| 2.7 Property lookup and map views | Find a property, choose a map, save the Google Maps key | 5, 7, 9, 10 |
 | 1.16 Two-step verification for everyone | Require it; what people then see | 5, 6 |
 | 1.17 Email and forgotten passwords | Resend and Postmark; email an invitation; Forgot password | 5, 6 |
 | 1.18 Email through your own mail server | SMTP settings and their messages | 5 (2 for self-hosting) |
@@ -89,10 +90,12 @@ On 1 January 2027 chapters 6, 7, 9 and 10 were changed for story 2.5 (a clash re
 
 On 2 January 2027 chapters 5 to 9 were changed for story 2.6 (floors are loaded when first opened; a floor or building is deleted; unsaved work on a deleted floor is added again). The quoted texts were checked against the source. The steps and their outcomes are those of the story's browser tests in Chromium (`delete-floor`, `project-deleted-floor`, `project-floors`, `project-floor-again`), and were not followed by hand. The picture of the list of buildings and floors was taken again; the other pictures are older.
 
+On 2 January 2027 chapters 5, 7, 9 and 10 were changed for story 2.7 (search, choosing a map, missing pictures, the Google Maps key). The quoted texts were checked against the source. The steps and their outcomes are those of the story's browser tests in Chromium (`map-views`, `property-search`, `google-maps`), and were not followed by hand. No new pictures were taken: the tools that take them need the public map services over the internet.
+
 **Also not verified:**
 
-- Google Maps with a real key. The dialog that asks for a key was seen.
-- The address search with a real address, because it sends the address to a public service. Coordinates, and the refusal of a short address, were tried. Its other messages come from the source.
+- **Google Maps with a real key: never tried against Google itself.** There is no key, and the tests use a stand-in for Google's script. So nobody has seen: that the saved key loads the map; that a key restricted to the public address is accepted from the app's own frame; what Google does for a refused, unpaid or exhausted key, and that it always says so to the page; where its overlay lays the drawing, and how it looks when zoomed; its zoom and fitting at the closest levels; touch; Safari's engine; and how long the kind of marker that the app uses goes on working. Google's own pages and screens for making, restricting and deleting a key were not seen either.
+- The address search with a real address, and the real map pictures of OpenStreetMap and USGS: no test asks a public service. The messages and the steps are those of the browser tests, with stand-ins.
 - Expired links, password-protected or oversized files, and the "too large" messages.
 - Scanning the square code with a real phone. Codes were calculated from the key.
 - Real phones, and browsers other than Chromium. A phone-sized window with touch was used.
@@ -105,7 +108,6 @@ Seen while writing. The manual works around them, and nothing in the product was
 
 - The set-up page says an administrator manages "backups and updates". Neither exists yet.
 - The sign-in page tells reviewers to open their review link. Such links cannot be made on a server.
-- The **Maps** group in Settings saves a Google Maps key that the map does not use yet.
 - Set-up does not offer two-step verification to the first administrator, although every invited person is offered it.
 - On a phone, **Properties** opens over the map as soon as a drawing tool is chosen.
 - Two printed commands in the deploy output leave out `npx`, so they do not run as shown.

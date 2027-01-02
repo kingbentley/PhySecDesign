@@ -47,7 +47,7 @@ There is no Save button for the design. A change is saved when you make it: when
 - The top of the page says **Saved**, **Saving**, **Unsaved** or **Conflict**, with the number of items. Where items stand differently, it says **Conflict** before **Unsaved**, and **Unsaved** before **Saving**, and counts only those.
 - **Saved** means that your installation has the change. **Saving** means that it is on its way or waits its turn. **Unsaved** means that it is not saved, or that the installation has not confirmed it. **Conflict** means that someone else changed or deleted the item, so that your edit of it is not sent: you choose what to keep. See [When you both changed the same item](#when-you-both-changed-the-same-item).
 - Floor drawings are not saved: only where each one lies. After you reload the page, import each drawing again.
-- What you only look at is not saved: the floor shown, the map, the layers you hide, a measurement, and a Google Maps key.
+- What you only look at is not saved: the floor shown, which map you chose, the layers you hide, a measurement, and a search. Opening a project shows the street map again. Nobody else sees your choice of map.
 - **Undo**, saved versions, sharing for review and opening a project file are not available yet.
 
 ### See and copy what is not saved
@@ -236,27 +236,82 @@ The floor that is added again is a new one. Its devices get new numbers from the
 
 ## Find the property on the map
 
-1. Type an address or place in **Search address or coordinates**, and select the arrow. You can also type a latitude and longitude, such as `41.8898, -87.6366`.
-2. Select a result if there are several.
-3. Choose **Street** or **Satellite** to change the kind of map. On a phone, first close the card with the search result.
+1. Type an address or place in **Search address or coordinates**.
+2. Press **Enter**, or select the arrow. Nothing is sent while you type.
+3. Select one of the results. Up to five are listed.
 
-**It worked when** the map moves and you see "Property located". Your design stays where it was. To move the floor drawing here too, select **Bring plan here**. If that button is grey, select **Unlock alignment** first. Select the X on the card to close it.
+**It worked when** the map moves and a card says "Property located". Nothing else changes: your design stays where it was, and the tool, what you selected and what you were drawing stay as they are. On a phone an open panel closes, so that you see the map. To move the floor drawing there too, select **Bring plan here** (Editors only). If that button is grey, select **Unlock alignment** first. The X on the card closes it.
 
-An address you search for is sent to a public address service on the internet. A latitude and longitude are not.
+**Escape**, with the focus in the search or in the list of maps, closes what is open there and leaves your drawing alone. The results stay when you change floors.
+
+### Coordinates
+
+You can type a latitude and a longitude instead, in that order, in decimal degrees: `41.8898, -87.6366`. A space may stand in place of the comma. With letters, write one of N or S and one of E or W (`41.8898 N 87.6366 W`), and no minus sign. Latitude runs from -85 to 85, longitude from -180 to 180.
+
+Coordinates are read on your own device and **are never sent to an address service**. Neither is anything that looks like coordinates or a map link: degrees with minutes and seconds, a decimal comma, three numbers, or a link. The page then tells you how to write them. The other side of this: a few addresses look like coordinates, such as "100 N 200 W" alone. Add the town or the street in words. No list of ways to write coordinates is complete, so a way that the page does not know can be taken for an address and sent: write decimal degrees.
+
+### What a search sends, and to whom
+
+An address is sent from your browser to **Photon**, a public address service on the internet that uses OpenStreetMap's data (`photon.komoot.io`). The page says so under the field before you press.
+
+- **Sent:** the words you typed, that five results are wanted, and that the answer should be in English.
+- **Seen by Photon besides:** your network address, as with any website, and the address of your installation, but not of your project's page.
+- **Not sent:** your name, your account, the project, its address or anything in your design.
+- Your installation hears nothing of a search and keeps no record of it.
+
+The page keeps the answers it has had while the project is open, and forgets them when you leave the project or sign out.
 
 | Message | What to do |
 | --- | --- |
+| "Enter an address, place name, or latitude, longitude." | Type something first. |
 | "Enter an address or place name with at least 3 characters." | Type more of the address. |
-| "Address search is unavailable right now. Try again or enter latitude, longitude." | Wait a little, or type the coordinates. |
-| "Could not reach address search. Check your connection, or enter latitude, longitude." | Check your internet connection. |
+| "Please shorten the address to 240 characters or fewer." | Type less. |
+| "Write coordinates as latitude, longitude in decimal degrees, for example 41.8898, -87.6366. Nothing was sent." | Write them that way. If it is an address, add the town or street in words. |
+| "Latitude must be between -85 and 85, and longitude between -180 and 180. Nothing was sent." | Check the numbers, and their order: latitude first. |
+| "No matching address found" | Try a street number, city and postcode, or type coordinates. |
+| "Address search is busy. Wait a moment and try again." | Wait, then search again. |
+| "Address search did not answer in time. Try again, or enter coordinates." | Try again, or type coordinates. |
+| "Address search could not be reached. Check your connection, or enter coordinates." | Check your internet connection. Some networks block the service: type coordinates. |
+| "Address search is not available right now. Try again later, or enter coordinates." | Try later. |
+| "Address search answered something that cannot be used. Try again, or enter coordinates." | Try again, or type coordinates. |
 
-### Choose another map
+The page never searches again by itself. Your words stay in the field.
 
-Select the map's name at the top right of the map.
+## Choose a map
 
-- **OpenStreetMap:** street map. No key needed.
-- **USGS Imagery:** pictures from the air, for the United States only. No key needed.
-- **Google Maps:** asks for a **Maps JavaScript API key** of your own. The key is not saved: it is used until you reload or leave the project.
+The map lies under your design. Select **Street** or **Satellite** below the map's name at the top right to change the kind of map. Select the map's name to choose who provides it:
+
+| In the list | What it shows | Where its pictures come from |
+| --- | --- | --- |
+| **OpenStreetMap** | A street map. Shown when a project opens. No key needed. | OpenStreetMap |
+| **USGS Imagery** | Pictures from the air, for the United States only. No key needed. Their date and detail vary. | The United States Geological Survey (USGS) |
+| **Google Maps** | Google's street and satellite maps. Listed only when an administrator has [saved a Google Maps key](05-projects-settings-and-activity.md#save-a-google-maps-key). Nobody types a key. | Google |
+
+Changing the map keeps the same spot in the middle and the same zoom, and your drawing and equipment stay at the same places on the ground. Nothing is saved or changed. Zoomed in further than a provider has pictures, the map enlarges the closest ones, which look blurred. A distance you are measuring is cleared when you change to Google Maps or back.
+
+**What each map sends:** the provider whose map you look at learns which area you look at, and sees your network address and the address of your installation. Google also receives your installation's Google Maps key. A provider you have not chosen is not asked for a map. Apart from maps, every page of the program loads its typeface from Google's font service.
+
+The list of maps may say:
+
+| The list says | What it means |
+| --- | --- |
+| "Looking for Google Maps…" | The page is asking your installation whether there is a key. |
+| "Google Maps cannot be used: its saved key cannot be read. Ask an administrator." | An administrator has to save the key again. |
+| "Could not find out whether Google Maps can be used. Open this list again to try once more." | No answer came. Open the list again. |
+| "The Google Maps key was removed. The map shown stays until you choose another." | Google's map stays until you choose another or leave the page. |
+
+And above the map:
+
+| The page says | What it means and what to do |
+| --- | --- |
+| "Opening Google Maps…" | The map you had stays in use until Google's is ready. |
+| "Google Maps could not be opened. The map you had is still shown." | Google did not answer. Check your connection and choose it again. |
+| "Google refused this installation's Google Maps key, so another map is shown. Ask an administrator to check the key." | An administrator has to look at the key in Google Cloud and in **Settings**. |
+| "Some street map pictures could not be loaded. Check your connection, or choose another map." | **Choose another map** opens the list. |
+| "Aerial pictures could not be loaded here. They cover the United States only. Choose Street, or Google Maps if it is offered." | **Use street map** goes to the street map. |
+| "The closer aerial pictures could not be loaded. The coarser ones are shown." | You can go on. The picture is less sharp. |
+
+A line about pictures goes by itself once all the pictures in view have come, or when you change the map. Move or zoom the map to have the missing ones asked for again. The X puts a line away; it comes back if pictures are still missing after you move the map. Without any map pictures your drawing and equipment are still there, and you can go on working. Outside the United States the aerial map may simply stay blank, with no message. Google's own maps report no missing pictures to the page.
 
 ## Bring in a floor drawing
 

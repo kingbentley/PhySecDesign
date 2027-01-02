@@ -139,11 +139,9 @@ export async function visitAll(page, look) {
   await expect(openWindow(page).getByRole("button", { name: "Download PDF" })).toBeVisible({ timeout: 60_000 });
   await look("the report");
   await closeWindow(page);
-  await pressIn(page.locator(".map-topbar"), "Choose map provider");
+  await press(page.locator(".map-source"));
   await look("the map's sources");
-  await press(page.locator(".source-menu button", { hasText: "Google Maps" }));
-  await look("the Google Maps key");
-  await closeWindow(page);
+  await press(page.locator(".map-source"));
   // The address service, answered here: no request leaves the computer.
   await page.route((url) => new URL(url).hostname === "photon.komoot.io", (route) => route.fulfill({
     contentType: "application/json", headers: { "access-control-allow-origin": "*" },

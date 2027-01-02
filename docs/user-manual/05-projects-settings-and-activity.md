@@ -148,9 +148,28 @@ An installation on Cloudflare cannot use a mail server on a private network, or 
 
 ## Save a Google Maps key
 
-In **Settings**, the **Maps** group can keep a Google Maps key for the installation. **It has no effect yet:** the map does not use the saved key. To save one, paste it in **Google Maps key** and select **Save key**. Later you can use **Replace key** or **Remove key**.
+**When:** your members should be able to use Google's street and satellite maps. The other maps need no key.
 
-Each person can type a key of their own for one session, as described in [Choose another map](07-designing.md#choose-another-map). The other maps need no key.
+With a key saved, every person who is signed in can choose **Google Maps** on a project's map, without typing anything. Their browser receives the key, because Google's map cannot be drawn without it. So **anyone who can sign in can read the key and copy it**. What protects it is the restriction you set at Google, not the installation.
+
+1. At Google, make an API key for the Maps JavaScript API: follow Google's page [Get an API key](https://developers.google.com/maps/documentation/javascript/get-api-key). Google may charge for use; read its terms and prices first.
+2. Restrict the key before you use it, as Google's page [API security best practices](https://developers.google.com/maps/api-security-best-practices) describes:
+   - to your installation's **public address** (a website restriction), so that other websites cannot use it;
+   - to the **Maps JavaScript API** alone, so that it opens no other service of Google.
+3. Set a limit on the number of requests, so that a copied key cannot run up costs without end. A program that is not a browser can pretend to be your website.
+4. In **Settings**, in the **Maps** group, paste the key in **Google Maps key** and select **Save key**. The key is stored encrypted. The page shows only its last four characters, who saved it and when.
+5. Open a project, select the map's name, and choose **Google Maps**.
+
+**It worked when** Google's map is under the design. If the page says that Google refused the key, check the restrictions and the account at Google.
+
+**To replace it:** paste the new key and select **Replace key**. A page that already shows Google's map keeps the old key until its map is changed or it is reloaded.
+
+**To end it:**
+
+1. Select **Remove key**, and confirm. Members are no longer offered Google Maps.
+2. **Delete the key in Google Cloud too.** Removing it here does not end it at Google, and neither does signing someone out or deactivating their account. Whoever copied it can use it until Google no longer accepts it.
+
+**If someone typed a key in an earlier test version:** the map once had a window that asked each person for a key. A browser's password manager may have kept it. The page cannot reach it: delete it in the browser's list of saved passwords, under your installation's address.
 
 ## See what happened
 

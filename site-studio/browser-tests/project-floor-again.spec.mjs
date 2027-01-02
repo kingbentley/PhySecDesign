@@ -9,6 +9,7 @@ import { SECOND, buildings, person, setUpSecondServer, showBuildings, signInThro
 import { expectSharedClasses } from "./shared-classes.mjs";
 import { completeSetupThroughApi, emailFor } from "./two-step-helpers.mjs";
 import { CHANGE_PATH, close, expectAccessible, holdTimers, list, open, openList, openedBy, setRole, signInAgain, status } from "./wall-helpers.mjs";
+import { expectWholeButtons } from "./whole-buttons.mjs";
 import { clearMap, clickMap, field, inspector, pressIn, pressTool, sidebar } from "./workspace-helpers.mjs";
 
 test.describe.configure({ timeout: 180_000 });
@@ -31,23 +32,6 @@ test.beforeEach(async ({ request, context }, testInfo) => {
   await completeSetupThroughApi(request, first);
   await setUpSecondServer(request, second);
 });
-
-/**
- * Every button under a window of a deleted place lies inside the window and has its whole text inside it, with room round
- * it. The place of the text is measured too: a row that is set to the right runs out of the window on the left, where
- * nothing scrolls.
- */
-async function expectWholeButtons(window_) {
-  await expect.poll(() => window_.locator(".modal-actions button").evaluateAll((buttons) => buttons.filter((button) => {
-    const range = document.createRange();
-    range.selectNodeContents(button);
-    const [box, text, inside] = [button.getBoundingClientRect(), range.getBoundingClientRect(), button.closest("dialog").getBoundingClientRect()];
-    return button.scrollHeight > button.clientHeight || button.scrollWidth > button.clientWidth
-      || box.left < inside.left || box.right > inside.right
-      || text.top - box.top < 4 || box.bottom - text.bottom < 4 || text.left - box.left < 8 || box.right - text.right < 8;
-  }).map((button) => button.textContent)), "no button cuts off its text").toEqual([]);
-  expect(await window_.evaluate((element) => element.scrollWidth <= element.clientWidth), "no scrolling sideways").toBe(true);
-}
 
 /** Chooses the floor `name` and waits until it is shown; a phone opens the list first, which the choice closes. */
 async function choose(page, name) {

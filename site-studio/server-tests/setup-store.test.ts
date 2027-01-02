@@ -743,6 +743,8 @@ describe("accounts and the installation's name are outside project revisions (CA
       "listAccounts",
       "listAllProjects",
       "listProjects",
+      // Version 6 story 2.7: the saved Google Maps key, read.
+      "mapsGoogleKey",
       "projectMembers",
       "projectRecord",
       "reactivateAccount",

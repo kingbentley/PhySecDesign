@@ -54,16 +54,16 @@
    bar and the coverage card: the card is then lower while the line shows, and scrolls. */
 .floor-line{position:absolute;top:142px;left:50%;transform:translateX(-50%);z-index:var(--layer-notice);width:max-content;max-width:90%;pointer-events:none}
 .floor-line p{margin:0;padding:6px 12px;font-size:var(--text-xs);line-height:1.4;overflow-wrap:anywhere}
-.map-viewport:has(.map-error) .floor-line{top:200px}
+.map-viewport:has(.map-google-line>*) .floor-line{top:200px}
 .map-viewport:has(.floor-line p) .coverage-map-card{max-height:max(64px,calc(100% - 312px));overflow-y:auto}
 @media(max-width:850px){
- .floor-line,.map-viewport:has(.map-error) .floor-line{top:93px;max-width:calc(100% - 16px)}
+ .floor-line,.map-viewport:has(.map-google-line>*) .floor-line{top:93px;max-width:calc(100% - 16px)}
  .floor-line p{padding:4px 10px}
  .map-viewport:has(.floor-line p) .map-hint{display:none}
  .map-viewport:has(.floor-line p) .coverage-map-card{max-height:max(64px,calc(100% - 260px))}
  .workspace[data-panel="project"] .floor-line{top:100px;left:238px;right:8px;width:auto;max-width:none;transform:none}
  .workspace[data-panel="inspector"] .floor-line{top:100px;left:8px;right:288px;width:auto;max-width:none;transform:none}
- .workspace:is([data-panel="project"],[data-panel="inspector"]) .map-viewport:has(.map-error) .floor-line{top:200px}
+ .workspace:is([data-panel="project"],[data-panel="inspector"]) .map-viewport:has(.map-google-line>*) .floor-line{top:200px}
 }
 .every-floor{margin:0;color:var(--color-text);font-size:var(--text-base);line-height:1.5}
 .every-floor p{margin:0 0 6px}

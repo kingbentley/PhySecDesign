@@ -1293,6 +1293,8 @@ describe("restore (standing rule 9)", () => {
       "listAccounts",
       "listAllProjects",
       "listProjects",
+      // Version 6 story 2.7: the saved Google Maps key, read.
+      "mapsGoogleKey",
       "projectMembers",
       "projectRecord",
       "reactivateAccount",

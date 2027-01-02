@@ -436,7 +436,7 @@ function Signed({ keptOffers, onKeeper, session, claim, onRetryClaim, onLandingU
     return (
       <>
         <KeptOffers.Provider value={keptOffers}>
-          <AccessListHost.Provider value={{ host: ended?.hasNoList ? null : accessListHost, isBarred: session.kind === "ended" && Boolean(ended?.hasNoList), sayDeactivated: setDeactivated }}>{page}</AccessListHost.Provider>
+          <AccessListHost.Provider value={{ host: ended?.hasNoList ? null : accessListHost, isBarred: session.kind === "ended" && Boolean(ended?.hasNoList), isCovered: session.kind === "ended" && ended?.unkept > 0, sayDeactivated: setDeactivated }}>{page}</AccessListHost.Provider>
         </KeptOffers.Provider>
         {session.kind === "ended" && <SessionEndedDialog listRef={setAccessListHost} isDeactivated={isDeactivated} installationName={session.installationName} passwordResetByEmail={session.passwordResetByEmail} {...ended} pendingSignOut={pending?.signOut}/>}
       </>

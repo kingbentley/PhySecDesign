@@ -123,8 +123,8 @@ export const READING = [
   /^sidebar \/ button \/ (Zone 1Other area(Saved)?|Site visitMap pin(Saved)?|Device checkC-01(Saved)?|Wall 13 m(Saved)?|Obstruction 12 m(Saved)?|Cable route 1(Saved)?)$/,
   // The map
   /^map \/ field \/ (Search address or coordinates|Coverage view)$/,
-  /^map \/ button \/ (Clear address search|Search property|Dismiss located property|Dismiss search results|Test HallExample Street 1, Springfield|Choose map provider|Street|Satellite|Use street map|Dismiss map message)$/,
-  /^map \/ button \/ (OpenStreetMapStreet map · no key needed|USGS ImagerySatellite \/ aerial · U\.S\. coverage|Google Maps(Connect your Maps API key|Satellite & street))$/,
+  /^map \/ button \/ (Clear address search|Search property|Dismiss located property|Dismiss search results|Test HallExample Street 1, Springfield|(OpenStreetMap|USGS Imagery|Google Maps), choose map provider|Street|Satellite|Use street map|Choose another map|Dismiss map message|Dismiss Google Maps message)$/,
+  /^map \/ button \/ (OpenStreetMapStreet map · no key needed|USGS ImagerySatellite \/ aerial · U\.S\. coverage|Google MapsStreet & satellite)$/,
   /^map \/ button \/ (Select|Coverage|Measure) tool$/,
   /^map \/ button \/ (Fit plan|Zoom in|Zoom out|Clear measurement)$/,
   /^map \/ button \/ ((Hide|Show) camera coverage|Visibility|DORI|Close zone overlay|Zone details|Analysis details|Camera details)$/,
@@ -146,7 +146,6 @@ export const READING = [
   /^window Export design \/ field \/ (Floors|Paper size|Plan coverage)$/,
   /^window Export design \/ button \/ (Preview PDF|Preparing PDF…|Cancel|Download PDF|Previous report page|Next report page)$/,
   /^window Export design \/ field \/ Report page$/,
-  /^window Connect Google Maps \/ (field \/ Maps JavaScript API key|link \/ Google Maps setup guide|button \/ (Keep current map|Connect Google Maps))$/,
   /^(page|window .+) \/ button \/ Dismiss notification$/,
 ];
 

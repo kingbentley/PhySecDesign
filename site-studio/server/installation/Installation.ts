@@ -95,7 +95,7 @@ import {
 import { OperationRefusal } from "../objects/ObjectBase";
 import { ACTIVITY_GROUP_IDS, activityCursorField, ACTIVITY_READ_MAX, parseActivityCursor, type ActivityReadReply } from "../../shared/activity";
 import { ActivityLog } from "./activityLog";
-import { SettingsStore, type StoredSettings } from "./settingsStore";
+import { SettingsStore, type MapKeyRead, type StoredSettings } from "./settingsStore";
 import { EmailStore, type EmailDetails, type EmailDetailsRead } from "./emailStore";
 import { EMAIL_JOB_KIND, EmailJob } from "./emailJob";
 import { AgentAccessStore } from "./agentAccessStore";
@@ -409,6 +409,8 @@ export const activityReadOperationInput = z
  */
 export const SETTINGS_ROUTES = {
   settingsRead: ["settings"],
+  // Version 6 story 2.7: the one route by which the saved Google Maps key leaves the server. Person only.
+  mapsGoogleKey: ["mapsGoogleKey"],
   settingsInstallation: ["settingsInstallation"],
   settingsSignIn: ["settingsSignIn"],
   settingsMaps: ["settingsMaps"],
@@ -504,6 +506,9 @@ export const settingsSignInOperationInput = z
     deploymentKey: deploymentKeyField,
   })
   .strict();
+
+/** The key's reading for a browser (version 6 story 2.7): the gate input and the Worker's key (story 1.5, D-22). */
+export const mapsGoogleKeyOperationInput = z.object({ gate: gateField, deploymentKey: deploymentKeyField }).strict();
 
 /**
  * The Maps save's operation input (spec 5; D-2, D-9): the gate input (which carries the page's
@@ -1183,6 +1188,26 @@ export class Installation extends ObjectBase<Env> {
       },
     });
 
+    // Version 6 story 2.7 (E07-REQ-01 to 09): the saved Google Maps key for a signed-in person's browser. The key is
+    // decrypted in the gate's one await, and the step answers it only if it is still the one saved (E07-REQ-05):
+    // replaced meanwhile, it is decrypted and decided once more, and a second such change is `internal_error`.
+    // Nothing is written to the store.
+    this.ops.set("mapsGoogleKey", {
+      run: async (raw) => {
+        const input = parseOperationInput(mapsGoogleKeyOperationInput, raw);
+        for (let attempt = 0; attempt < 2; attempt += 1) {
+          const answer = await this.gatedWithoutProject(
+            input.gate,
+            SETTINGS_ROUTES.mapsGoogleKey,
+            (_admitted, _decideAt, read: MapKeyRead) => this.settings.mapKeyAnswer(read),
+            () => this.settings.readMapKey(this.keyGuard, input.deploymentKey),
+          );
+          if (answer !== null) return answer;
+        }
+        throw new OperationRefusal("internal_error");
+      },
+    });
+
     // Story 1.15, spec 5 (D-2, D-9, D-10, D-11, D-12): the Maps group's save and removal, decided by
     // the gate for its route (administrator only, the page's account, no project). A save encrypts the
     // key with the deployment key in the gate's one await (`prepare`, the two-step store's
@@ -1710,8 +1735,8 @@ export class Installation extends ObjectBase<Env> {
    * fingerprint; a read gone stale by the step is caught by the guard's `commit()` there. The Email save
    * (story 1.17, D-12) does the same with its service's key, and the test message (spec 2) and "Email it" (spec 6) decrypt it. `prepare`
    * runs whatever the gate then decides, for a refused caller too, so it must write nothing and cost
-   * little, except that these four may write KeyGuard's once-only fault line, which carries no
-   * key material (limit 9).
+   * little, except that these four, and the Maps key's reading (version 6 story 2.7), may write KeyGuard's
+   * once-only fault line, which carries no key material (limit 9).
    */
   private async gatedWithoutProject<T, P = undefined>(
     gate: GateInput | null | undefined,

@@ -58,6 +58,7 @@ export const OPERATIONS = {
   revokeAccountToken: "change",
   activityRead: "read",
   settingsRead: "read",
+  mapsGoogleKey: "read",
   settingsInstallation: "change",
   settingsSignIn: "change",
   settingsMaps: "change",

@@ -64,6 +64,7 @@ import {
   settingsEmailTestInput,
   settingsEmailTestReply,
   settingsMapsInput,
+  mapsGoogleKeyReply,
   settingsMapsReply,
   settingsReadReply,
   settingsSignInInput,
@@ -1369,8 +1370,8 @@ export const ROUTES = {
   }),
   // The Maps group's save (story 1.15, spec 5; D-2, D-9, D-10, D-12): administrator only, binding the
   // page's account and counting as use; a write, never retried after a bare reset. The key is trimmed
-  // and checked here; null removes the saved key. It is encrypted with the deployment key and never
-  // answered: the reply holds only its last 4 characters and what changed.
+  // and checked here; null removes the saved key. It is encrypted with the deployment key, and this
+  // route never answers it: its reply holds only its last 4 characters and what changed.
   settingsMaps: declareRoute({
     id: "settingsMaps",
     method: "POST",
@@ -1383,6 +1384,19 @@ export const ROUTES = {
     class: "administratorOnly",
     bindsAccount: true,
     countsAsUse: true,
+  }),
+  // The saved Google Maps key, for the browser that draws Google's map (version 6 story 2.7, E07-REQ-01 to 09):
+  // person only, naming no project and taking no input, so that every signed-in person gets it and no access token
+  // does. A GET, so it records no use and needs no origin check: the session's cookie is SameSite=Lax, and the reply
+  // is `no-store` and grants no other origin.
+  mapsGoogleKey: declareRoute({
+    id: "mapsGoogleKey",
+    method: "GET",
+    path: "/api/v1/maps/google-key",
+    input: z.object({}).strict(),
+    reply: mapsGoogleKeyReply,
+    summary: "The installation's saved Google Maps key, for a signed-in person's browser; or that none is saved, or that the saved one cannot be read.",
+    class: "personOnly",
   }),
   // The Email group's save (story 1.17, spec 1; D-1, D-12, D-13, D-14): administrator only, binding the
   // page's account and counting as use; a write, never retried after a bare reset. Off, or a service

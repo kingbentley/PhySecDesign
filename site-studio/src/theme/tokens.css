@@ -82,6 +82,12 @@
   --target-desktop: 32px;
   --target-dense: 24px;
   /* Layers */
+  /* A note on the map that takes no press: over the map, under the search and what opens below it. */
+  --layer-map-note: 410;
+  --layer-map-line: 440;
+  /* Over a phone's coverage card (workflow.css, 700): the line about Google Maps, and over it the open list of maps. */
+  --layer-map-google-line: 705;
+  --layer-map-menu: 710;
   --layer-notice: 760;
   --layer-header: 800;
   --layer-menu: 1200;

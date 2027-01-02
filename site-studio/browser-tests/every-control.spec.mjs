@@ -8,7 +8,7 @@ import { setUpSecondServer, showBuildings, stayLocal } from "./project-test-help
 import { completeSetupThroughApi } from "./two-step-helpers.mjs";
 import { CHANGE_PATH, holdTimers, openedBy, statusButton } from "./wall-helpers.mjs";
 import {
-  GOOGLE_STAND_IN, clearMap, clickMap, drag, field, fillHidden, inspector, map, mapStill, press, pressIn, pressTool, sidebar,
+  clearMap, clickMap, drag, field, fillHidden, inspector, map, mapList, mapStill, press, pressIn, pressTool, sidebar, standInGoogle,
 } from "./workspace-helpers.mjs";
 
 // Nothing is left in the browser alone (story 2.2; E01-REQ-48, INV-5). Every control that the workspace shows an Editor,
@@ -63,7 +63,7 @@ test("Every control of an Editor: each that changes the project adds one entry n
     contentType: "application/json", headers: { "access-control-allow-origin": "*" },
     body: JSON.stringify({ features: [{ geometry: { type: "Point", coordinates: [-87.6366, 41.8898] }, properties: { name: "Test Hall", street: "Example Street 1", city: "Springfield" } }] }),
   }));
-  await page.route((url) => new URL(url).hostname === "maps.googleapis.com", (route) => route.fulfill({ contentType: "text/javascript", body: GOOGLE_STAND_IN }));
+  await standInGoogle(page);
   // A message goes by itself after four and a half seconds: it stays until it is dismissed, on a slow computer too.
   const keepMessages = () => holdTimers(page, 4500);
   await keepMessages();
@@ -126,6 +126,8 @@ test("Every control of an Editor: each that changes the project adds one entry n
   /** The plan chosen on the ground floor, with nothing open, being drawn or typed. */
   const reset = async () => {
     await closeWindows();
+    // Escape in the search stays there (E07-REQ-36): this one is for the workspace.
+    await page.evaluate(() => { if (document.activeElement?.closest(".address-search")) document.activeElement.blur(); });
     await page.keyboard.press("Escape");
     const list = buildings(page);
     for (const name of ["Cancel", "Close", "Done"]) if (await list.getByRole("button", { name, exact: true, includeHidden: true }).count()) await pressIn(list, name);
@@ -194,10 +196,6 @@ test("Every control of an Editor: each that changes the project adds one entry n
     "Export design": () => pressIn(page.locator(".app-header"), "Export"),
     "Bring your site into focus": () => pressIn(sidebar(page), "Import site plan"),
     "Choose a PDF page": openPdfPages,
-    "Connect Google Maps": async () => {
-      await pressIn(page.locator(".map-topbar"), "Choose map provider");
-      await press(page.locator(".source-menu button", { hasText: "Google Maps" }));
-    },
   };
   const found_ = async () => {
     await reset();
@@ -573,14 +571,19 @@ test("Every control of an Editor: each that changes the project adds one entry n
         nothing(READS, `map / link / ${name}`, name === "Photon" || name.startsWith("©")
           ? async () => { await reset(); await fillHidden(page.getByLabel("Search address or coordinates"), "Test Hall"); await pressIn(page.locator(".map-topbar"), "Search property"); }
           : name.startsWith("USGS") ? aligning(0) : reset, link)),
-      nothing(VIEW, "map / button / Choose map provider"),
-      ...["Street", "Satellite", /OpenStreetMapStreet map · no key needed/, /USGS ImagerySatellite \/ aerial · U\.S\. coverage/, /Google Maps(Connect your Maps API key|Satellite & street)/].map((name) =>
+      // The list's button is named for the map shown.
+      ...[["OpenStreetMap", "Street"], ["USGS Imagery", "Satellite"]].map(([map_, kind]) =>
+        nothing(VIEW, `map / button / ${map_}, choose map provider`, async () => { await reset(); await pressIn(page.locator(".map-topbar"), kind); })),
+      ...["Street", "Satellite", /OpenStreetMapStreet map · no key needed/, /USGS ImagerySatellite \/ aerial · U\.S\. coverage/].map((name) =>
         nothing(VIEW, typeof name === "string" ? `map / button / ${name}` : new RegExp(`map / button / ${name.source}`), async () => {
           await reset();
-          if (typeof name !== "string") await pressIn(page.locator(".map-topbar"), "Choose map provider");
+          if (typeof name !== "string") await press(mapList(page));
         })),
       // The map says over its middle that no satellite picture loads in these tests.
       nothing(VIEW, "map / button / Use street map", aligning(0)),
+      // Said of the street map, whose pictures do not load in these tests either; it opens the list of maps.
+      // The other map and back asks for the pictures anew, and the line about them is there again.
+      nothing(VIEW, "map / button / Choose another map", async () => { await reset(); await pressIn(page.locator(".map-topbar"), "Satellite"); await pressIn(page.locator(".map-topbar"), "Street"); }),
       nothing(VIEW, "map / button / Dismiss map message", aligning(0)),
       nothing(VIEW, "map / button / Fit plan"),
       nothing(VIEW, "map / button / Zoom in"),
@@ -600,6 +603,8 @@ test("Every control of an Editor: each that changes the project adds one entry n
       nothing(VIEW, "sidebar / button / Hide network switches"),
       nothing(VIEW, /sidebar \/ button \/ (.+)\.png.+ · Plan overlay/),
       nothing("says that opening a project file is not available yet", "sidebar / button / Open saved project"),
+      // Last of these: the map is Google's from here on, until the next reload.
+      nothing(VIEW, "map / button / Google MapsStreet & satellite", async () => { await reset(); await press(mapList(page)); }),
     ],
     "the header, the tabs and the windows": [
       nothing(VIEW, "header / link / PhySec"),
@@ -632,12 +637,6 @@ test("Every control of an Editor: each that changes the project adds one entry n
       nothing(VIEW, "window Choose a PDF page / button / Previous PDF page", async () => { await pdfPages(); await press(openWindow(page).getByRole("button", { name: "Next PDF page" })); }),
       ...["1 · a-001", "2 · a-101", "3 · a-201"].map((name) => nothing(VIEW, `window Choose a PDF page / button / Select page ${name}`, pdfPages)),
       nothing(VIEW, "window Choose a PDF page / field / PDF page number", pdfPages, type("2")),
-      nothing(VIEW, "window Connect Google Maps / field / Maps JavaScript API key", async () => { await reset(); await pressIn(page.locator(".map-topbar"), "Choose map provider"); await press(page.locator(".source-menu button", { hasText: "Google Maps" })); }, type("made-up-for-this-test")),
-      nothing(VIEW, "window Connect Google Maps / button / Keep current map", async () => { await reset(); await pressIn(page.locator(".map-topbar"), "Choose map provider"); await press(page.locator(".source-menu button", { hasText: "Google Maps" })); }),
-      nothing(READS, "window Connect Google Maps / link / Google Maps setup guide", async () => { await reset(); await pressIn(page.locator(".map-topbar"), "Choose map provider"); await press(page.locator(".source-menu button", { hasText: "Google Maps" })); }, link),
-      // Last of these: the map is Google's from here on, until the next reload.
-      nothing("keeps a map key for this page alone", "window Connect Google Maps / button / Connect Google Maps",
-        async () => { await reset(); await pressIn(page.locator(".map-topbar"), "Choose map provider"); await press(page.locator(".source-menu button", { hasText: "Google Maps" })); await fillHidden(openWindow(page).getByLabel("Maps JavaScript API key"), "made-up-for-this-test"); }),
       nothing(VIEW, "window Export design / field / Floors", async () => { await reset(); await pressIn(page.locator(".app-header"), "Export"); }, choose("all")),
       nothing(VIEW, "window Export design / field / Paper size", async () => { await reset(); await pressIn(page.locator(".app-header"), "Export"); }, choose("a4")),
       nothing(VIEW, "window Export design / field / Plan coverage", async () => { await reset(); await pressIn(page.locator(".app-header"), "Export"); }, choose("dori")),

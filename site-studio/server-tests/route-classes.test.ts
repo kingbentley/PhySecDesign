@@ -41,6 +41,8 @@ const EXPECTED_CLASSES: Record<keyof typeof ROUTES, RouteClass> = {
   setupState: "public",
   setup: "public",
   deploymentKeyState: "public",
+  // Version 6 story 2.7: the saved Google Maps key, for a signed-in person's browser.
+  mapsGoogleKey: "personOnly",
   session: "public",
   signIn: "public",
   secondStep: "public",

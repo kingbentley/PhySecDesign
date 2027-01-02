@@ -848,6 +848,7 @@ describe("the route sweep (criterion 8)", { timeout: 300_000 }, () => {
       twoStepTurnOff: (_secret, _installed, two) => ({ accountId: two.accountId, password: ADMIN_PASSWORD }),
       twoStepRecoveryCodes: (_secret, _installed, two) => ({ accountId: two.accountId, password: ADMIN_PASSWORD, code: two.code }),
       deploymentKeyState: () => ({}),
+      mapsGoogleKey: () => ({}),
       // Story 1.6, spec 4a.
       sessionUse: () => ({}),
       account: () => ({}),

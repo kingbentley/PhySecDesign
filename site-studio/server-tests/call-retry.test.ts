@@ -186,7 +186,7 @@ describe("every operation is declared", () => {
     expect(named("identified")).toEqual(["changeItems"]);
     expect(named("read")).toEqual([
       "accessTokens", "accountDetail", "accountProfile", "accountSessions", "activityRead", "adminRecoveryInfo", "admit", "deploymentKeyState",
-      "invitationInfo", "listAccounts", "listAllProjects", "listProjects", "projectMembers", "projectRecord", "readNews", "readProject", "resetLinkInfo",
+      "invitationInfo", "listAccounts", "listAllProjects", "listProjects", "mapsGoogleKey", "projectMembers", "projectRecord", "readNews", "readProject", "resetLinkInfo",
       "sessionInfo", "settingsRead", "setupState", "status", "twoStepState",
     ]);
   });

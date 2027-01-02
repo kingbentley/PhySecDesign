@@ -969,6 +969,8 @@ describe("the installation object's operations (criteria 8 and 16, standing rule
       ["activityRead", async () => ({ gate: gateInputFor("activity", sessionCookies()), limit: 100 })],
       // Story 1.15, spec 1 (D-2): the settings read writes nothing.
       ["settingsRead", async () => ({ gate: gateInputFor("settings", sessionCookies()) })],
+      // Version 6 story 2.7: the saved Google Maps key's read writes nothing.
+      ["mapsGoogleKey", async () => ({ gate: gateInputFor("mapsGoogleKey", sessionCookies()) })],
       // Story 1.15, spec 2 (D-2): the Installation group's save, renaming and readdressing.
       [
         "settingsInstallation",
