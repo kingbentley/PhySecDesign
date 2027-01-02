@@ -167,3 +167,27 @@ By the orchestrator, 2027-01-02, Chromium against the built Worker on this compu
 Found: the texts of the window's buttons were cut off (W1 above, fixed and looked at again). A second click of a double click on "Add it again" falls on what lies under the window, as it does for every window; no second floor is made.
 
 Not walked: WebKit, a finger, a screen reader, an access token, and a page of the earlier build.
+
+## Pull request review, second round
+
+Six minor comments on pull request 65, each checked against the code, 2027-01-02. Nothing of how data is kept changed. Paths are under `site-studio/` where not said otherwise.
+
+| Comment | What was done |
+| --- | --- |
+| A refusal of one's own deletion that came after the page was closed still changed the role and called the session handler | `src/projects/projectChanges.js` passes it on only while the page is open, as a save's refusal is (ruling 48). `tests/place-deletion.test.mjs`, "a refusal that comes after the page was closed", fails without it |
+| `storeWrong` was asserted after a deletion alone | `server-tests/news-runs.ts` asserts it after each step and after `answerAll`. Seen to fail with a note made by an ordinary save |
+| The height of the line was measured once after a change of layout | `browser-tests/project-deleted-floor.spec.mjs` polls it. Seen to fail at both widths with an impossible limit |
+| The made store of "Put back" refused a floor's deletion for a device or a note alone | `server-tests/put-back-helpers.ts` asks `goesWithFloor`, as the server does. Floors deleted in `put-back-random`: 248 (279 before), least number 10; no change of the mix |
+| "A refused name goes again" came up 3 times in 250 orders, least number 1 | The mix of `ownDeletionRuns` alone (ruling 49): 27 times, least number 10 |
+| The root `README.md` listed built things as "Specified, not built" | Moved: others' edits appearing and the resolving of conflicts; the self-hosted set-up and Docker images (story 2.21). Recovery and updates from the interface stay there |
+
+The mix: a new floor more often takes a shared name that the agent has just taken (0.65 for 0.35, 0.9 for 0.6); the person waits for the answer; the page makes a check before it deletes the floor that has the name; and a deletion is chosen more often (11 for 8), without which "deleted floor kept as shown" fell below its least number of 30 (it is 40 now, 34 before). With seeds 251 to 500, tried once and not kept, the name went again 16 times. The runs with floors added again keep their mix, and their counts are the same as before. The other two least numbers of 1, in the runs of part 3, are not touched: this mix is not theirs.
+
+### Rulings (Claude, accepted on the product owner's instruction, 2027-01-02)
+
+48. Ruling: a refusal that comes after the page was closed says nothing of the person to it. The deletion still ends with its outcome, and a page that stopped only while another account was signed in learns of its role or session by its next request. Cost if wrong: that page learns it one request later.
+49. Ruling: the changed mix is for the runs that ask for the count, not for those with floors added again. Cost if wrong: one condition in `news-runs.ts`.
+
+### Tests run
+
+Container, `workerd`, Chromium. Nothing on Cloudflare. Type check: no error. Build: succeeded. Unit tests: 2,658, of which 2,650 passed and 8 skipped. Server: `project-conflict-random`, `project-floor-again*`, `project-floors-random`, `project-news-random*`, `project-place-deletion*`, `put-back*`: 86 tests in 12 files, all passed. Browser: `project-deleted-floor` 12, all passed.

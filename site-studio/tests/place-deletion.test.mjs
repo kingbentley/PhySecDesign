@@ -286,6 +286,17 @@ describe('the request (E06-REQ-53, 55, 56)', () => {
     }
   });
 
+  test('a refusal that comes after the page was closed says nothing of the person to it', async () => {
+    for (const code of ['not_signed_in', 'account_changed', 'access_changed', 'two_step_setup_required']) {
+      const made = page();
+      await made.remove('floor', LOFT);
+      made.queue.close();
+      await made.answer(refused(code));
+      assert.deepEqual([made.signedOut, made.roles, made.setupOwed], [[], [], 0], code);
+      assert.deepEqual(made.ended.map(({ kind }) => kind), ['failed'], code);
+    }
+  });
+
   test('a page that is closed sends nothing more, and sends when it is open again', async () => {
     const made = page();
     await made.remove('floor', LOFT);

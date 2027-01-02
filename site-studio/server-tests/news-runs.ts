@@ -211,6 +211,8 @@ async function run(seed: number, room: ProjectRoom, projectId: string, chooses =
   const isLeftOfDeleted = (key: string) => isDeletedPlace(key) || (/^(placement|analysis) /.test(key) && isDeletedPlace(`floor ${key.split(" ")[1]}`));
   /** What each page has shown of each value, so that a change is judged by what it replaces. */
   const seen = new Map<string, Set<string>>();
+  /** The mix of the runs that count a refused name going again (`expectOwnDeletions`). */
+  const freesNames = own_ && !again_;
   /** Whether what `who` replaced in the store, value by value, was shown to them or was their own. */
   const judge = (who: string, made: Obj) => {
     for (const one of [...made.items, ...made.buildings.map((each: Obj) => ({ ...each, item: "building" })), ...made.floors.map((each: Obj) => ({ ...each, item: "floor" }))]) {
@@ -962,7 +964,7 @@ async function run(seed: number, room: ProjectRoom, projectId: string, chooses =
           return current ? (withItem(now as never, one as never, objectOf(one.item as never, one.id, { ...valuesOf(one.item, current), ...partial } as never, current as never) as never) as never) : now;
         });
       },
-      add() {
+      async add() {
         if (!mayEdit) return;
         const item = pick(["obstruction", "device", "route", "zone", "note", "analysis", "placement", "capacity", "floor", "building"]);
         // A person is on a floor that is loaded.
@@ -973,7 +975,8 @@ async function run(seed: number, room: ProjectRoom, projectId: string, chooses =
           if (item === "floor" && isBeingDeleted("building", floor.buildingId)) return;
           const id = uuid(), first = item === "building" ? uuid() : id;
           // With deletions some names are shared, so that additions are also refused for their name.
-          const name = deletes && chance(0.35) ? pick(["S1", "S2"]) : `${item} ${seed} ${log.length} ${who}`;
+          // More often of a floor where a name that a deletion frees is looked for.
+          const name = deletes && chance(freesNames && item === "floor" ? 0.65 : 0.35) ? pick(["S1", "S2"]) : `${item} ${seed} ${log.length} ${who}`;
           if (item === "building") brought.set(id, first);
           const made = { item, id, buildingId: item === "floor" ? floor.buildingId : undefined, floorId: first, name };
           for (const [kind, one] of item === "building" ? [["building", id], ["floor", first]] : [["floor", id]]) {
@@ -985,9 +988,18 @@ async function run(seed: number, room: ProjectRoom, projectId: string, chooses =
           count(`add ${item}`);
           edit(`${item} ${id}`, { name }, (now) => withAdded(now as never, made as never, { url: "", name: "No plan imported", filename: "", ...POINT(0), width: 140, height: 105, rotation: 0, opacity: 0.65, visible: false, locked: false } as never) as never);
           // Now and then the agent has just given that name to a floor of the building: the addition is refused for it.
-          if (own_ && item === "floor" && /^S\d$/.test(name) && chance(0.6)) {
+          if (own_ && item === "floor" && /^S\d$/.test(name) && chance(freesNames ? 0.9 : 0.6)) {
             answeredPlainly.add(id);
-            return agent([{ action: "add", item: "floor", id: uuid(), buildingId: floor.buildingId, name }]);
+            await agent([{ action: "add", item: "floor", id: uuid(), buildingId: floor.buildingId, name }]);
+            if (!freesNames) return;
+            // The person waits for the answer to their floor: left to the other acts, few refusals reach the page.
+            self.take();
+            for (let turn = 0; turn < 4 && answeredPlainly.has(id); turn += 1) {
+              await settled();
+              await self.process(true);
+              await self.deliver();
+            }
+            await self.deliver();
           }
           return;
         }
@@ -1154,7 +1166,16 @@ async function run(seed: number, room: ProjectRoom, projectId: string, chooses =
         log.push(`${who} reply ${key.slice(0, key.indexOf(" ") + 5)} ${reply === (NO_ANSWER as unknown) ? "none" : reply.body.error?.code ?? "saved"}`);
         await request.answer(reply);
         // The person who reads that the name is taken often deletes the floor that has it, there and then.
-        if (own_ && action === "add" && takenNames.has(key) && chance(0.8)) { self.deletePlace(); await settled(); }
+        if (own_ && action === "add" && takenNames.has(key) && chance(0.8)) {
+          // The floor that has the name was added elsewhere, and can be deleted only once a check has brought it.
+          if (freesNames) {
+            self.send(true);
+            await self.answer(true);
+            self.take();
+          }
+          self.deletePlace();
+          await settled();
+        }
       },
       /** What waits is tried again, found too old and looked for in the project, before any check is made; what the queue
        * sends after that reading reaches the store, and may be answered as used. */
@@ -1456,7 +1477,8 @@ async function run(seed: number, room: ProjectRoom, projectId: string, chooses =
     ...(chooses ? [["open", 14], ["lookAt", 14], ["choose", 24]] as const : []),
     ...(floors ? [["chooseFloor", 2], ["giveUpFloor", 1], ["openWindow", 1], ["closeWindow", 1], ["bar", 1], ["back", 2], ["read", 10]] as const : []),
     ...(deletes ? [["show_", 14], ["openForm", 2], ["closeForm", 3], ["letGo", 5], ["add", 6]] as const : []),
-    ...(own_ ? [["deletePlace", 8]] as const : []),
+    // More of them where names are freed: with the waits above, fewer floors would else be deleted while a page shows one.
+    ...(own_ ? [["deletePlace", freesNames ? 11 : 8]] as const : []),
     ...(again_ ? [["addAgain", 9]] as const : []),
   ] as const;
   const total = acts.reduce((sum, [, weight]) => sum + weight, 0);
@@ -1471,6 +1493,7 @@ async function run(seed: number, room: ProjectRoom, projectId: string, chooses =
     }
     // What a callback of either queue noted, at every step: it is cheap, and says which step did it (TESTING.md).
     for (const one of pages) expect(one.wrong, said("noted")).toEqual([]);
+    expect(storeWrong, said("the store")).toEqual([]);
     if (deletes) for (const one of pages) one.placesKept();
     if (chooses) for (const one of pages) one.tallyStates();
   };
@@ -1545,7 +1568,6 @@ async function run(seed: number, room: ProjectRoom, projectId: string, chooses =
     const fresh = unheard.size && chance(0.2) ? (contents().items as Obj[]).filter((each) => unheard.has(itemKey(each as never))) : [];
     if (deletes && chance(0.18)) {
       await deletion(pick(["agent", "account-a", "account-b"]));
-      expect(storeWrong, said("the store")).toEqual([]);
       // Often a page hears of it at once.
       if (chance(0.5)) { const page_ = pick(pages); page_.send(true); await page_.answer(true); }
       await step();
@@ -1637,6 +1659,7 @@ async function run(seed: number, room: ProjectRoom, projectId: string, chooses =
       }
     }
     expect(pages.map((one) => one.isQuiet()), said("not quiet")).toEqual([true, true]);
+    expect(storeWrong, said("the store")).toEqual([]);
   };
   if (floors) for (const one of pages) await one.openAll();
   await answerAll();
@@ -1793,7 +1816,8 @@ function expectOwnDeletions() {
   at(100, "own deletion of a floor", "own deletion refused");
   at(40, "own deletion of a building", "own deletion already", "own deletion failed", "own deletion without an answer", "own deletion not asked, unsaved");
   at(10, "own deletion deleted");
-  at(1, "own deletion maybe", "own deletion held", "a refused name goes again");
+  at(1, "own deletion maybe", "own deletion held");
+  at(10, "a refused name goes again");
   at(300, "floor deleted", "deletion refused item_not_empty");
   at(30, "let go", "deleted floor kept as shown", "deleted floor kept for unsaved work");
 }

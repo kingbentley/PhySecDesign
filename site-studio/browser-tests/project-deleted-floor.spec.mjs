@@ -391,8 +391,7 @@ for (const width of [1280, 375]) {
       await page.screenshot({ path: testInfo.outputPath(`line-${width}-${side?.replace(/\W/g, "") ?? "map"}.png`) });
       // A side panel lies over the map's right side, where "Fit plan" is: only the project panel leaves it.
       if (side !== "Properties") await expect.poll(() => isInReach(page.getByRole("button", { name: "Fit plan" })), { message: `Fit plan, ${side}` }).toBe(true);
-      const box = await floorLine(page).locator("p").boundingBox();
-      expect(box.height, `the line's height, ${side}`).toBeLessThan(width < 800 ? 220 : 80);
+      await expect.poll(async () => (await floorLine(page).locator("p").boundingBox()).height, { message: `the line's height, ${side}` }).toBeLessThan(width < 800 ? 220 : 80);
     }
     await of.other.dispose();
   });

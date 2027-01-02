@@ -1,6 +1,7 @@
 import { DEVICE_PREFIXES, nextDeviceLabel } from "../shared/deviceRules";
 import { BUILDINGS_MAX, FLOORS_MAX, itemNameKey } from "../shared/projectItems";
 import { REFUSALS, refusalBody, type RefusalCode } from "../shared/refusal";
+import { savedKind, type SavedKindName } from "../shared/savedItems";
 import { keptCount, readKept, takeKept, writeKept } from "../src/account/keptEdits.js";
 import { groupKept } from "../src/account/keptOffer.js";
 import { putBackKept, putBackPage, rowId } from "../src/account/putBack.js";
@@ -147,13 +148,14 @@ export function memoryStore(uuid: () => string, heard: (change: Change, before: 
     },
     apply,
     /**
-     * Deletes a floor with its walls, routes, zones and settings, and tells of it as a check would (version 6 story 2.6),
-     * and answers whether it did: never the last one, and never one with a device or a note, which nobody can delete.
+     * Deletes an empty floor with its settings, and tells of it as a check would (version 6 story 2.6), and answers whether
+     * it did: never the last one, and never one that holds an item of a kind that does not go with its floor, as the server
+     * has it (server/project-room/standsInWay.ts).
      */
     removeFloor(floorId: string): boolean {
       const at = floors.findIndex(({ id }) => id === floorId);
       const on = [...items.values()].filter((one) => one.floorId === floorId);
-      if (at < 0 || floors.length < 2 || on.some((one) => one.item === "device" || one.item === "note")) return false;
+      if (at < 0 || floors.length < 2 || on.some((one) => !savedKind(one.item as SavedKindName).goesWithFloor)) return false;
       const [floor] = floors.splice(at, 1);
       for (const one of on) items.delete(key(one.item, one.id));
       const deleted = [...on.map(({ item, id, version }) => ({ item, id, version })), { item: "floor", id: floorId, version: floor!.version }];

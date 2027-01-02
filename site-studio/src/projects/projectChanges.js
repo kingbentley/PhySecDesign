@@ -369,7 +369,10 @@ export function createItemQueue({ contents, accountId, onSignedOut, onRole, onSt
     send: async (request) => {
       const outcome = changeOutcome(await ask(request), accountId);
       if (outcome.noAnswer && isOpen) onNoAnswer();
-      if (outcome.kind === 'refused') heardOfPerson(outcome);
+      // As a save's refusal (`run` of sync/saveQueue.js): not of a page that was left, where its role and session would be
+      // changed by an answer to what is gone. A page that only stopped for another account learns of them by its next
+      // request, and the outcome still ends the deletion.
+      if (outcome.kind === 'refused' && isOpen) heardOfPerson(outcome);
       return outcome;
     },
   });
