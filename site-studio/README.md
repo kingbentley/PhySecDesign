@@ -612,7 +612,7 @@ PDF checks: node --test tests/pdf-import.test.mjs
 
 ## Maps
 
-OpenStreetMap street maps work immediately through Leaflet. Satellite mode uses public USGS aerial imagery for U.S. properties, including dynamic NAIP Plus imagery at close zoom. Map-style switches preserve the viewport and design coordinates. Imagery age and detail vary; the sample drawing is fictional, and roof edges in aerial images are not surveyed ground control. The map menu also offers the official Google Maps JavaScript API with street/satellite views. A browser-restricted Google key can be entered for the current session. It is not included in exported project files. Google rendering is implemented but requires live credential testing.
+OpenStreetMap street maps work immediately through Leaflet. Satellite mode uses public USGS aerial imagery for U.S. properties, including dynamic NAIP Plus imagery at close zoom. Map-style switches preserve the viewport and design coordinates. Imagery age and detail vary; the sample drawing is fictional, and roof edges in aerial images are not surveyed ground control. The map menu also offers the official Google Maps JavaScript API with street/satellite views. It is offered to signed-in people once an administrator has saved the installation's Google Maps key in Settings; nobody types a key in the workspace. Their browsers get that key, so restrict it in Google Cloud to the installation's public address and to the Maps JavaScript API. It is not included in exported project files. Google rendering is implemented but requires live credential testing.
 
 Official references:
 - https://leafletjs.com/reference-1.9.4.html

@@ -8,7 +8,7 @@ import {
 import { completeSetupThroughApi, emailFor as emailForSpec, expectAccessible } from "./two-step-helpers.mjs";
 import { heldRepeats, openList, rows, status, statusButton, told, withoutChecks, withoutNews } from "./wall-helpers.mjs";
 import { addSecondFloor, buildings, chooseDevice, chooseFloor, closeWindow, drawDesign, drawingFile, nav, openWindow, visitAll, visitEditing } from "./design-walk.mjs";
-import { GOOGLE_STAND_IN, centreOf, clearMap, clickMap, drag, field, fillHidden, inspector, map, press, pressIn, pressTool, readAgain, sidebar, mapStill } from "./workspace-helpers.mjs";
+import { chooseGoogle, standInGoogle, centreOf, clearMap, clickMap, drag, field, fillHidden, inspector, map, press, pressIn, pressTool, readAgain, sidebar, mapStill } from "./workspace-helpers.mjs";
 
 // A Viewer sees the project with nothing to edit (Story 2.1, story 4; E01-REQ-27), against the real built Worker, with
 // real accounts, projects and memberships on each browser project's second sign-in server. Of a design the server holds
@@ -64,14 +64,14 @@ async function openAs(page, playwright, testInfo, label, role) {
 // these elements and no others, so what the story added is judged by every rule.
 const OLDER_FAULTS = {
   "color-contrast": [
-    ".floor-manager *:not(.save-state, .save-state *, .floor-waiting-line, .floor-saved-name)", ".breadcrumb > span", ".stage-badge", ".nav-caption", ".tool-dock button > span", ".basemap-style > button", ".canvas-note", ".canvas-note *", ".compact-panels > button[aria-pressed=true]",
+    ".floor-manager *:not(.save-state, .save-state *, .floor-waiting-line, .floor-saved-name)", ".breadcrumb > span", ".stage-badge", ".nav-caption", ".tool-dock button > span", ".canvas-note", ".canvas-note *", ".compact-panels > button[aria-pressed=true]",
     ".leaflet-control-attribution", ".plan-select small", ".plan-opacity", ".combined-sidebar-button small", ".workspace-label small",
     ".eyebrow", ".combined-eyebrow", ".inspector-header > p:not(.save-reason, .drawing-line)", ".combined-panel-heading > p", ".proposed-badge", ".device-heading strong", ".device-heading small", ".note > span",
     ".route-path-summary span", ".route-length-row span", ".route-estimate-note > span", ".barrier-shape-summary span", ".barrier-inspector-note > span",
     ".combined-metric-detail > span", ".combined-common-plane-note", ".combined-boundary-note", 
-    ".source-menu small", ".address-results small", ".search-credit", ".search-credit a", ".property-found > p", ".measurement > span",
+    ".address-results small", ".search-credit", ".search-credit a", ".property-found > p", ".measurement > span",
   ],
-  "label-content-name-mismatch": [".floor-select", ".map-source"],
+  "label-content-name-mismatch": [".floor-select"],
   "aria-prohibited-attr": ["path.leaflet-interactive"],
 };
 /** No serious or critical axe fault on the whole page, but for those older ones. */
@@ -511,11 +511,8 @@ test("Removed: a person taken out of the project keeps what is on the open page,
 test("On Google Maps too: what an Editor can drag, a Viewer cannot (a stand-in for the map script; E01-REQ-27)", async ({ page, playwright }, testInfo) => {
   const { becomeViewer } = await openAs(page, playwright, testInfo, "google", "editor");
   await drawDesign(page);
-  await page.route((url) => new URL(url).hostname === "maps.googleapis.com", (route) => route.fulfill({ contentType: "text/javascript", body: GOOGLE_STAND_IN }));
-  await pressIn(page.locator(".map-topbar"), "Choose map provider");
-  await press(page.locator(".source-menu button", { hasText: "Google Maps" }));
-  await openWindow(page).getByLabel("Maps JavaScript API key").fill("made-up-for-this-test");
-  await openWindow(page).getByRole("button", { name: "Connect Google Maps" }).click();
+  await standInGoogle(page);
+  await chooseGoogle(page);
   const markers = async () => {
     const frame = await (await page.locator("iframe[title='Google Maps security site map']").elementHandle()).contentFrame();
     return frame.evaluate(() => [...(window.liveMarkers ?? [])].map(({ options }) => ({ title: options.title, draggable: Boolean(options.draggable) })));

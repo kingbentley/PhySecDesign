@@ -109,7 +109,23 @@ export async function readAgain(page, member) {
 }
 
 /** Enough of the Google Maps script to hold what the app puts on its map. */
-export const GOOGLE_STAND_IN = `(() => {
+/** The button that opens the list of maps; its name says the map shown. */
+export const mapList = (page) => page.locator(".map-source");
+/** A made-up key, made for this run: the saved key's route is answered with it, so no installation need have one. */
+const MADE_MAP_KEY = `made-up-${Math.random().toString(36).slice(2).padEnd(12, "0")}-for-tests`;
+/** Answers the route of the saved Google Maps key with a made-up one, and Google's script with the stand-in below. */
+export async function standInGoogle(page) {
+  await page.route((url) => url.pathname === "/api/v1/maps/google-key", (route) => route.fulfill({ contentType: "application/json", body: JSON.stringify({ state: "ready", key: MADE_MAP_KEY }) }));
+  await page.route((url) => url.hostname === "maps.googleapis.com", (route) => route.fulfill({ contentType: "text/javascript", body: GOOGLE_STAND_IN }));
+}
+/** Opens the list of maps and chooses Google Maps, once the list offers it. */
+export async function chooseGoogle(page) {
+  await press(mapList(page));
+  await press(page.locator(".source-menu button", { hasText: "Google Maps" }));
+}
+
+export const GOOGLE_STAND_IN = `//# sourceURL=google-stand-in.js
+(() => {
   const live = window.liveMarkers = new Set();
   class Thing { constructor(options = {}) { this.options = options; } setMap(map) { this.options.map = map; } setOptions() {} setPath() {} setStyle() {} setPosition() {} setIcon() {} add() {} addListener() { return { remove() {} }; } }
   class Marker extends Thing { constructor(options) { super(options); this.listeners = {}; live.add(this); } setMap(map) { if (!map) live.delete(this); } addListener(name, run) { this.listeners[name] = run; return { remove() {} }; } }
@@ -117,10 +133,10 @@ export const GOOGLE_STAND_IN = `(() => {
   // Its fitBounds takes effect later, as the real one may: settle() then has it zoom to 22 and say that it is idle.
   // mapListeners is how many it has for each event, and moves every move it was told to make.
   class Map extends Thing {
-    constructor(options) { super(options); this.zoom = 19; this.listeners = new Set(); this.moves = []; this.pending = null; window.map = this; }
+    constructor(host, options) { super(options); this.zoom = options.zoom ?? 19; this.listeners = new Set(); this.moves = []; this.pending = null; window.map = this; }
     getCenter() { return new LatLng(this.options.center.lat, this.options.center.lng); }
     getZoom() { return this.zoom; }
-    setCenter(center) { this.moves.push(["center", center.lat, center.lng]); }
+    setCenter(center) { this.options.center = center; this.moves.push(["center", center.lat, center.lng]); }
     setZoom(zoom) { this.zoom = zoom; this.moves.push(["zoom", zoom]); }
     fitBounds(bounds) { this.moves.push(["fit"]); this.pending = bounds; }
     addListener(name, run) { const listener = { name, run }; this.listeners.add(listener); return { remove: () => this.listeners.delete(listener) }; }

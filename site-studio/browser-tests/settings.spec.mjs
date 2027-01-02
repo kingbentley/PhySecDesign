@@ -47,7 +47,7 @@ const PERIOD_BOUNDS = "Enter a period from 15 minutes to 30 days, in whole minut
 const INVITATION_BOUNDS = "Enter a whole number of days from 1 to 30.";
 const KEY_BOUNDS = "Enter a key of 20 to 200 characters with no spaces.";
 const MAPS_LEAD = "OpenStreetMap and USGS imagery need no key. A Google Maps key lets members use Google's street and satellite maps.";
-const NOTICE = "Visible to signed-in users: this key is sent to the browsers of signed-in users so they can load Google maps, so anyone signed in can read it. Restrict it in Google Cloud to this installation's public address.";
+const NOTICE = "Visible to signed-in users: this key is sent to the browsers of signed-in users so they can load Google maps, so anyone signed in can read it. In Google Cloud, restrict it to this installation's public address and to the Maps JavaScript API.";
 const NO_KEY = "No Google Maps key is saved.";
 const DEPLOYMENT_KEY_MISSING = "Two-step verification is not available on this installation yet: it has no deployment key. Ask an administrator.";
 /** "‹day› ‹month name› ‹year›, ‹HH›:‹mm›", story 1.10's date and time. */
@@ -754,7 +754,7 @@ test("Key (supporting 9, 10, 16), Remove: a generated key saved; the field is em
   await expect(removeDialog(page)).toBeVisible();
   // Story 1.20, D-12, criterion 8: the Settings dialog's ::backdrop is #17312665.
   await expectSettingsBackdrop(page, removeDialog(page));
-  await expect(removeDialog(page)).toContainText("Members will no longer be offered Google maps once keys are delivered to browsers. You can save a key again later.");
+  await expect(removeDialog(page)).toContainText("Members will no longer be offered Google maps. A page that shows one keeps it until it is reloaded or another map is chosen. This does not end the key at Google: delete it in Google Cloud too. You can save a key again later.");
   // D-10 (a): the Remove key dialog keeps its own look and mechanics, so it takes no shared dialog class.
   if (testInfo.project.name === "chromium") await expectSharedClasses(page, { except: [".settings-dialog"] });
   await expect(removeDialog(page).getByRole("button", { name: "Keep it" })).toBeFocused();

@@ -8,7 +8,7 @@ import {
   answered, changesOf, expectAccessible, heading, heldRepeats, holdTimers, markOf, open, openList, openedBy, rows,
   sentBy, setRole, status, stopClock, store, told, withoutChecks,
 } from "./wall-helpers.mjs";
-import { GOOGLE_STAND_IN, centreOf, clearMap, clickMap, drag, field, freePlace, inspector, map, mapStill, press, pressIn, pressTool, readAgain, sidebar } from "./workspace-helpers.mjs";
+import { chooseGoogle, standInGoogle, centreOf, clearMap, clickMap, drag, field, freePlace, inspector, map, mapStill, press, pressIn, pressTool, readAgain, sidebar } from "./workspace-helpers.mjs";
 
 // The devices of a shared project (story 2.2; E01-REQ-32, 33, 35, 36, 41, 59 and 60): every value is saved by itself, the
 // store gives each its label, and until it has, the label on the page is a guess that says so.
@@ -636,11 +636,8 @@ test("On Google Maps a drag that a redrawn map ends without saying so holds no c
 
 /** Shows the map as Google Maps, with the stand-in for its script, and answers the map's frame. */
 async function useGoogle(page) {
-  await page.route((url) => new URL(url).hostname === "maps.googleapis.com", (route) => route.fulfill({ contentType: "text/javascript", body: GOOGLE_STAND_IN }));
-  await pressIn(page.locator(".map-topbar"), "Choose map provider");
-  await press(page.locator(".source-menu button", { hasText: "Google Maps" }));
-  await openWindow(page).getByLabel("Maps JavaScript API key").fill("made-up-for-this-test");
-  await openWindow(page).getByRole("button", { name: "Connect Google Maps" }).click();
+  await standInGoogle(page);
+  await chooseGoogle(page);
   const frame = await (await page.locator("iframe[title='Google Maps security site map']").elementHandle()).contentFrame();
   await expect.poll(() => frame.evaluate(() => Boolean(window.liveMarkers?.size))).toBe(true);
   return frame;

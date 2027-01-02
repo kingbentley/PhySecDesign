@@ -713,7 +713,8 @@ function makeLeaflet(host, current, viewport) {
   };
 }
 
-function loadGoogle(key, targetWindow, signal, onAuthFailure) {
+/** Loads Google's script into `targetWindow`, a frame made for it. `onRefused` hears that Google refused the key. */
+function loadGoogle(key, targetWindow, signal, onRefused) {
   return new Promise((resolve, reject) => {
     const callback = `physecGoogleReady_${Date.now()}`;
     const script = targetWindow.document.createElement('script');
@@ -721,15 +722,13 @@ function loadGoogle(key, targetWindow, signal, onAuthFailure) {
     script.async = true;
     script.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(key)}&callback=${callback}&v=weekly&loading=async`;
     const cleanup = () => { window.clearTimeout(timeout); delete targetWindow[callback]; signal.removeEventListener('abort', abort); };
-    const fail = (message) => { if (!complete) { complete = true; cleanup(); script.remove(); reject(new Error(message)); } };
-    const abort = () => fail('Map loading was cancelled.');
-    const timeout = window.setTimeout(() => fail('Google Maps took too long to load. Check your key and connection.'), 20000);
+    // Nothing of the key or the script's address goes into a text.
+    const fail = () => { if (!complete) { complete = true; cleanup(); script.remove(); reject(new Error('Google Maps could not be opened.')); } };
+    const abort = () => fail();
+    const timeout = window.setTimeout(fail, 20000);
     targetWindow[callback] = () => { if (!complete) { complete = true; cleanup(); resolve(targetWindow.google.maps); } };
-    targetWindow.gm_authFailure = () => {
-      const message = 'Google Maps rejected this key. Check that Maps JavaScript API and billing are enabled, and that the key allows this website.';
-      if (!complete) fail(message); else if (!signal.aborted) onAuthFailure(message);
-    };
-    script.onerror = () => fail('Google Maps could not load. Check your API key and connection.');
+    targetWindow.gm_authFailure = () => { if (!signal.aborted) onRefused(); fail(); };
+    script.onerror = fail;
     signal.addEventListener('abort', abort, { once: true });
     if (signal.aborted) abort(); else targetWindow.document.head.appendChild(script);
   });
@@ -737,7 +736,7 @@ function loadGoogle(key, targetWindow, signal, onAuthFailure) {
 
 function makeGoogle(host, maps, current, viewport) {
   const initial = current.current;
-  const map = new maps.Map(host, { center: { lat: viewport?.lat ?? initial.plan.lat, lng: viewport?.lng ?? initial.plan.lng }, zoom: viewport?.zoom ?? 19, mapTypeId: initial.mapStyle ? (initial.mapStyle === 'satellite' ? 'satellite' : 'roadmap') : initial.googleType || 'satellite', disableDefaultUI: true, keyboardShortcuts: true, gestureHandling: 'greedy', tilt: 0, heading: 0 });
+  const map = new maps.Map(host, { center: { lat: viewport?.lat ?? initial.plan.lat, lng: viewport?.lng ?? initial.plan.lng }, zoom: viewport?.zoom ?? 19, mapTypeId: initial.mapStyle === 'satellite' ? 'satellite' : 'roadmap', disableDefaultUI: true, keyboardShortcuts: true, gestureHandling: 'greedy', tilt: 0, heading: 0 });
   let scene = [];
   const analysisLayers = new Map();
   let overlay;
@@ -990,7 +989,7 @@ function makeGoogle(host, maps, current, viewport) {
     overlay?.setMap(null); overlay = null;
     const props = current.current;
     const plan = props.plan;
-    map.setMapTypeId(props.mapStyle ? (props.mapStyle === 'satellite' ? 'satellite' : 'roadmap') : props.googleType || 'satellite');
+    map.setMapTypeId(props.mapStyle === 'satellite' ? 'satellite' : 'roadmap');
     map.setOptions({ clickableIcons: !props.alignment && props.tool === 'select', draggableCursor: props.alignment ? (props.alignment.phase === 'preview' ? undefined : 'crosshair') : props.tool === 'select' ? undefined : 'crosshair' });
     if (plan.visible && plan.url) {
       overlay = new PlanOverlay(plan);
@@ -1088,14 +1087,15 @@ export default function MapCanvas({ mayEdit = true, ...given }) {
   const current = useRef(props);
   const engine = useRef(null);
   const viewport = useRef(null);
-  const pendingArea = useRef(null);
+  // Which map is under the design, and the Google frame there is (mapChoice.js).
+  const { choice } = given;
   // Drawing the map again takes every item off it for a moment, and the one under the pointer with it: its drag would
   // end, or its click would be lost. Pressing on the map also leaves a field, whose value may change what is drawn. So
   // while a pointer is held down on the map, drawing waits until the last one is let go and the click that follows is
   // handled. `held` has each by its window and identifier, with its kind; `waits` is true until then.
   const press = useRef({ held: new Map(), waits: false, owed: false, timer: 0 });
   const draw = () => { if (press.current.waits) press.current.owed = true; else engine.current?.render(); };
-  const hold = (key, kind) => { clearTimeout(press.current.timer); press.current.held.set(key, kind); press.current.waits = true; };
+  const hold = (key, kind) => { clearTimeout(press.current.timer); press.current.held.set(key, kind); press.current.waits = true; choice.send({ type: 'held', isHeld: true }); };
   /** Lets go of the presses that `which(key, kind)` names. */
   const letGo = (which) => {
     const { held } = press.current;
@@ -1108,6 +1108,8 @@ export default function MapCanvas({ mayEdit = true, ...given }) {
       // What was pressed is in use no longer: a drag it became has ended and made its edit by now.
       current.current.onDeviceHeld?.(null);
       if (owed) engine.current?.render();
+      // Only now may the map under what was pressed be exchanged (E07-REQ-22).
+      choice.send({ type: 'held', isHeld: false });
     }, 0);
   };
   /** Watches the presses that begin in `area`, a part of the window `view` or that window itself, until `signal` ends. */
@@ -1132,68 +1134,119 @@ export default function MapCanvas({ mayEdit = true, ...given }) {
   };
   current.current = props;
 
+  // The map under the design, as `choice` says. The own map, Leaflet's, is on the element itself. Google's script is
+  // loaded into a frame of its own that is kept out of sight, and only once it is ready does that frame take the own
+  // map's place, at the same view (E07-REQ-18, 19). Each exchange is made in the step of the change that asks for it, so
+  // that no press can come between the two.
   useEffect(() => {
-    let disposed = false;
     const element = host.current;
-    const loading = new AbortController();
     const watching = new AbortController();
-    let googleFrame;
+    let google = null;
+    let isOwn = false;
+    let [isSyncing, isOwed] = [false, false];
     const keydown = (event) => { if (event.key === 'Escape') { engine.current?.clearMeasure(); if (current.current.alignment && event.currentTarget !== window) current.current.onAlignmentCancel?.(); } };
-    const pendingView = () => viewport.current ?? { lat: current.current.plan.lat, lng: current.current.plan.lng, zoom: 19 };
-    current.current.onMapReady?.({
-      zoomIn: () => { viewport.current = { ...pendingView(), zoom: limit(pendingView().zoom + 1, 3, 22) }; },
-      zoomOut: () => { viewport.current = { ...pendingView(), zoom: limit(pendingView().zoom - 1, 3, 22) }; },
-      fitArea: (points, maxZoom) => { const bounds = analysisAreaBounds(points); if (bounds) { pendingArea.current = [bounds.path, maxZoom]; viewport.current = { ...bounds.center, zoom: 19 }; } },
-      fitPlan: () => { pendingArea.current = null; viewport.current = { lat: current.current.plan.lat, lng: current.current.plan.lng, zoom: 19 }; },
-      fitPlanForAlignment: () => { pendingArea.current = null; const plan = current.current.alignment?.originalPlan || current.current.plan; viewport.current = { lat: plan.lat, lng: plan.lng, zoom: 19 }; },
-      goTo: (lat, lng, zoom = 19) => { pendingArea.current = null; viewport.current = { lat, lng, zoom: limit(zoom, 3, 22) }; },
-      getCenter: () => ({ lat: pendingView().lat, lng: pendingView().lng }),
-    });
-    const start = async () => {
-      try {
-        let instance;
-        if (props.provider === 'google') {
-          if (!props.googleKey?.trim()) throw new Error('Add a Google Maps API key to use Google Maps. OpenStreetMap is available without a key.');
-          // A fresh owned frame makes key retries independent of a prior SDK/auth failure.
-          googleFrame = document.createElement('iframe');
-          googleFrame.title = 'Google Maps security site map';
-          Object.assign(googleFrame.style, { position: 'absolute', inset: '0', width: '100%', height: '100%', border: '0' });
-          element.appendChild(googleFrame);
-          const frameDocument = googleFrame.contentDocument;
-          frameDocument.open();
-          frameDocument.write('<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><style>html,body,#map{height:100%;width:100%;margin:0;padding:0;overflow:hidden}</style></head><body><div id="map"></div></body></html>');
-          frameDocument.close();
-          googleFrame.contentWindow.addEventListener('keydown', keydown);
-          watchPresses(googleFrame.contentWindow, googleFrame.contentWindow, 'google', watching.signal);
-          const maps = await loadGoogle(props.googleKey.trim(), googleFrame.contentWindow, loading.signal, (message) => current.current.onError?.(message));
-          if (disposed) return;
-          instance = makeGoogle(frameDocument.getElementById('map'), maps, current, viewport.current);
-        } else instance = makeLeaflet(element, current, viewport.current);
-        if (disposed) { instance.destroy(); return; }
-        engine.current = instance;
-        instance.render();
-        if (pendingArea.current) { instance.fitArea(...pendingArea.current); pendingArea.current = null; }
-        current.current.onMapReady?.({ zoomIn: instance.zoomIn, zoomOut: instance.zoomOut, fitPlan: instance.fitPlan, fitArea: instance.fitArea, fitPlanForAlignment: instance.fitPlanForAlignment, goTo: instance.goTo, getCenter: instance.getCenter });
-      } catch (error) { if (!disposed) current.current.onError?.(error.message || 'The map could not load.'); }
+    const leave = () => {
+      if (!engine.current) return;
+      // A provider's map that cannot answer or be taken down is left as it is: the next map is made all the same (INV-5).
+      try { viewport.current = engine.current.getView(); engine.current.destroy(); } catch { /* the view last kept serves */ }
+      engine.current = null;
+      isOwn = false;
     };
-    start();
+    const enter = (instance) => {
+      engine.current = instance;
+      instance.render();
+      current.current.onMapReady?.({ zoomIn: instance.zoomIn, zoomOut: instance.zoomOut, fitPlan: instance.fitPlan, fitArea: instance.fitArea, fitPlanForAlignment: instance.fitPlanForAlignment, goTo: instance.goTo, getCenter: instance.getCenter });
+    };
+    const dropGoogle = () => {
+      if (!google) return;
+      if (engine.current && !isOwn) leave();
+      google.abort.abort();
+      google.element.remove();
+      google = null;
+      // A press in a frame that is gone is never reported as let go.
+      letGo((key) => key.startsWith('google '));
+    };
+    const openGoogle = ({ id, key }) => {
+      const frame = document.createElement('iframe');
+      frame.title = 'Google Maps security site map';
+      frame.tabIndex = -1;
+      frame.setAttribute('aria-hidden', 'true');
+      Object.assign(frame.style, { position: 'absolute', inset: '0', width: '100%', height: '100%', border: '0', visibility: 'hidden' });
+      element.appendChild(frame);
+      const opened = { id, element: frame, abort: new AbortController(), node: null, maps: null };
+      google = opened;
+      try {
+        const inside = frame.contentDocument;
+        inside.open();
+        inside.write('<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><style>html,body,#map{height:100%;width:100%;margin:0;padding:0;overflow:hidden}</style></head><body><div id="map"></div></body></html>');
+        inside.close();
+        opened.node = inside.getElementById('map');
+        frame.contentWindow.addEventListener('keydown', keydown);
+        watchPresses(frame.contentWindow, frame.contentWindow, 'google', opened.abort.signal);
+        const refused = () => choice.send({ type: 'refused', id });
+        loadGoogle(key, frame.contentWindow, opened.abort.signal, refused).then(
+          (maps) => {
+            if (opened.abort.signal.aborted) return;
+            opened.maps = maps;
+            choice.send({ type: 'ready', id });
+            sync();
+          },
+          () => { if (!opened.abort.signal.aborted) choice.send({ type: 'failed', id }); },
+        );
+      } catch {
+        choice.send({ type: 'failed', id });
+      }
+    };
+    const apply = () => {
+      const { shown, frame } = choice.get();
+      if (google && google.id !== frame?.id) dropGoogle();
+      if (frame && !google) openGoogle(frame);
+      if (shown === 'google' && google?.maps) {
+        if (engine.current && !isOwn) return;
+        leave();
+        try {
+          google.element.style.visibility = '';
+          google.element.removeAttribute('tabindex');
+          google.element.removeAttribute('aria-hidden');
+          enter(makeGoogle(google.node, google.maps, current, viewport.current));
+        } catch {
+          choice.send({ type: 'failed', id: google.id });
+        }
+      } else if (!isOwn) {
+        // No engine, or one whose frame is going.
+        leave();
+        isOwn = true;
+        enter(makeLeaflet(element, current, viewport.current));
+      }
+    };
+    // A change made while one is applied is applied after it.
+    function sync() {
+      if (isSyncing) { isOwed = true; return; }
+      isSyncing = true;
+      try {
+        do { isOwed = false; apply(); } while (isOwed);
+      } finally {
+        isSyncing = false;
+      }
+    }
+    const unsubscribe = choice.subscribe(sync);
+    sync();
     window.addEventListener('keydown', keydown);
     watchPresses(element, window, 'page', watching.signal);
     return () => {
-      disposed = true;
+      unsubscribe();
       watching.abort();
       clearTimeout(press.current.timer);
       press.current = { held: new Map(), waits: false, owed: false, timer: 0 };
-      loading.abort();
+      choice.send({ type: 'held', isHeld: false });
       window.removeEventListener('keydown', keydown);
-      if (engine.current) viewport.current = engine.current.getView();
-      engine.current?.destroy(); engine.current = null;
-      googleFrame?.remove();
+      leave();
+      dropGoogle();
     };
-  }, [props.provider, props.googleKey]);
+  }, [choice]);
 
   // Before anything can be pressed on what was drawn before: a colleague's change comes this way (version 6 story 2.4).
-  useLayoutEffect(draw, [props.mayEdit, props.plan, props.devices, props.visibleTypes, props.selected, props.tool, props.googleType, props.mapStyle, props.alignment, props.routes, props.routeDraft, props.barriers, props.barrierDraft, props.coverage, props.showCoverage, props.coverageArea, props.coverageAreaDraft, props.zones, props.zoneDraft, props.activeZoneId, props.zoneResult, props.surveyNotes, props.surveyDraft, props.surveyDeviceId, props.suspendCoverage]);
+  useLayoutEffect(draw, [props.mayEdit, props.plan, props.devices, props.visibleTypes, props.selected, props.tool, props.mapStyle, props.alignment, props.routes, props.routeDraft, props.barriers, props.barrierDraft, props.coverage, props.showCoverage, props.coverageArea, props.coverageAreaDraft, props.zones, props.zoneDraft, props.activeZoneId, props.zoneResult, props.surveyNotes, props.surveyDraft, props.surveyDeviceId, props.suspendCoverage]);
 
   return <div ref={host} className="physec-map-canvas" role="region" aria-label="Interactive security site map" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', background: '#e9ede5' }} />;
 }

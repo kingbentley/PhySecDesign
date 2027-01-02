@@ -95,7 +95,7 @@ export const SETTINGS_MESSAGES = {
   maps: {
     lead: "OpenStreetMap and USGS imagery need no key. A Google Maps key lets members use Google's street and satellite maps.",
     noticeLabel: 'Visible to signed-in users',
-    noticeText: "this key is sent to the browsers of signed-in users so they can load Google maps, so anyone signed in can read it. Restrict it in Google Cloud to this installation's public address.",
+    noticeText: "this key is sent to the browsers of signed-in users so they can load Google maps, so anyone signed in can read it. In Google Cloud, restrict it to this installation's public address and to the Maps JavaScript API.",
     none: 'No Google Maps key is saved.',
     keyLabel: 'Google Maps key',
     keyHint: 'Paste a Maps JavaScript API key. It is stored encrypted and never shown again in full.',
@@ -104,7 +104,7 @@ export const SETTINGS_MESSAGES = {
     replaceKey: 'Replace key',
     removeKey: 'Remove key',
     removeHeading: 'Remove the Google Maps key?',
-    removeText: 'Members will no longer be offered Google maps once keys are delivered to browsers. You can save a key again later.',
+    removeText: 'Members will no longer be offered Google maps. A page that shows one keeps it until it is reloaded or another map is chosen. This does not end the key at Google: delete it in Google Cloud too. You can save a key again later.',
     removeConfirm: 'Remove key',
     removeKeep: 'Keep it',
   },
