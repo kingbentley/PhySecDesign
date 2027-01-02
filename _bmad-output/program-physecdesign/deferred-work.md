@@ -2845,4 +2845,11 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-property-lookup-and-map-views/tickets/story-google-maps-is-there-for-every-member-with-the-key-an-administ-result.md`
   summary: The box of the address search (`.search-wrap`) stretches to the height of the map's top bar and takes presses where it draws nothing, so a device under its lower edge cannot be pressed. Older than this part: seen when the street and satellite switch below the list of maps grew by 2 px and an older test's finger no longer reached its camera. And on a phone the coverage card of a camera (layer 700) lies over the search's results, as it did over the open list of maps until this part raised the list.
   owner: version 6 story 2.7, its second part (search).
+  Status: closed (2027-01-02; Claude, accepted on the product owner's instruction): built by story 2.7, its second part. The search box and the list of maps' box are no taller than what they draw and the search's takes no press where it draws nothing; what opens under the field lies over the coverage card (`browser-tests/property-search.spec.mjs`).
+
+## Deferred from: story 2.7, its second part (2027-01-02)
+
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-property-lookup-and-map-views/tickets/story-an-address-or-coordinates-take-the-map-to-the-property-and-not-result.md`
+  summary: The user manual describes the search as it was: `docs/user-manual/07-designing.md` quotes two lines that the app no longer says ("Address search is unavailable right now…", "Could not reach address search…"), and neither names Photon, what is never sent, how coordinates may be written, that Escape stays in the search, or that the tool stays. The README's paragraph on address lookup says nothing of coordinates. The new lines are `SEARCH_TEXT` in `site-studio/src/propertySearch.js`.
+  owner: version 6 story 2.7, its third part (E07-REQ-56, 57).
   Status: open, deferred (2027-01-02; Claude, accepted on the product owner's instruction).

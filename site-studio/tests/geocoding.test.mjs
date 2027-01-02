@@ -29,6 +29,12 @@ test('coordinates in decimal degrees are read here, latitude first or by their l
   assert.deepEqual([readSearch('S 33.5 E 151').lat, readSearch('S 33.5 E 151').lng], [-33.5, 151]);
 });
 
+test('a sign with a letter, two letters of one way, or a letter on one number alone is not read (E07-REQ-33)', () => {
+  for (const text of ['-41.8 S, 87 W', 'N -41.8, W 87', '41.8 S, +87 W', '41.8 N, 87.6 N', '41.8 E 87.6 W', '41.8 N 87.6', '41.8, 87.6 W']) {
+    assert.equal(readSearch(text).kind, 'unreadable', text);
+  }
+});
+
 test('the range is 85 degrees of latitude and 180 of longitude, either way (E07-REQ-34)', () => {
   for (const text of ['85, 0.5', '-85, 180', '85.0, -180', '-90, 0', '85.1, 0.5', '-85.1, 10', '0.5, 180.1', '0.5, -180.1', '90 N 10 E', 'S 86 W 10', '10 E 181 N']) {
     const beyond = !['85, 0.5', '-85, 180', '85.0, -180'].includes(text);
