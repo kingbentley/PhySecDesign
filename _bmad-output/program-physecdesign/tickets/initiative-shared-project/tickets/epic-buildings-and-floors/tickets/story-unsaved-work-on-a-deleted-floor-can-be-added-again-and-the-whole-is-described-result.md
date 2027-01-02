@@ -147,3 +147,23 @@ Each new browser test and assertion was seen to fail with its line taken out or 
 Container, `workerd`, Chromium. Nothing on Cloudflare. Type check: no error. Build: succeeded. Unit tests: 2,657, of which 2,649 passed and 8 skipped. Browser: `delete-floor project-deleted-floor` 25; `project-floors project-floor-again pending-input` 59; all passed.
 
 Not checked: WebKit; a real screen reader; a finger; the server suite and the other browser files, which CI runs.
+
+## Walk through the app
+
+By the orchestrator, 2027-01-02, Chromium against the built Worker on this computer, on the source of the last fixes above. Two people with accounts, an Editor and an administrator, and a Viewer, in one project on three pages at once, at 1280 and at 375 wide; each step looked at as a picture or read from the page.
+
+| What was done | What was seen |
+| --- | --- |
+| A floor with a camera and a wall deleted; a building with a floor deleted | Refused, with what is there, by name |
+| The Editor without a connection places two cameras on Loft and presses Delete for Cellar; the other deletes Loft; the connection comes back | "It is not known yet whether Cellar was deleted. This page asks again by itself.", and then "Cellar deleted."; Loft stays with its line and "2 items not saved" |
+| The Viewer, who has Loft open | "Loft was deleted by someone else"; no control to delete or manage |
+| The Editor is made a Viewer with the window of Loft open, and an Editor again | Add again and Let it all go leave the window, and come back; nothing is lost |
+| Add it again | One new floor with both cameras, saved and opened; the other two see it, the store holds each once |
+| A camera on Shed without a connection; the other deletes Shed and its building | Added again into a new building of that name |
+| Let it all go | Nothing is sent; the floor goes once another is chosen |
+| Three floors of 9.7 MB (760 routes of 500 points, 3,000 of 60) | The project opens in 1.2 s, and each other floor in about 3 s after it is chosen; checks go on |
+| Two people at random for 10, 6 and 5 minutes, each now and then without a connection: cameras, floors added, deleted and chosen, added again | 469 cameras placed, 469 stored once under 469 numbers, and both pages agree with the store floor by floor; no error on a page. Few floors were added again (3) |
+
+Found: the texts of the window's buttons were cut off (W1 above, fixed and looked at again). A second click of a double click on "Add it again" falls on what lies under the window, as it does for every window; no second floor is made.
+
+Not walked: WebKit, a finger, a screen reader, an access token, and a page of the earlier build.

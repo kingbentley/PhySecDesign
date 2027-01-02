@@ -155,17 +155,17 @@ The app in [`site-studio/`](site-studio/README.md) runs in two forms:
 A shared project does not have everything the original prototype has:
 
 - **The image of a floor drawing is not saved.** Only its place on the map is. After a reload, and for every other member, the drawing has to be imported again.
-- Other people's edits show after the page is reloaded, not by themselves.
+- Other people's edits show by themselves a few seconds after they are saved; nobody sees who else has the project open.
 - An edit made just before the page is closed may be lost.
 - There is no undo or redo, apart from taking back the last two-point alignment, and there are no named revisions, reviews, survey photos or prices.
-- A saved device or survey note cannot be deleted, and neither can a building or a floor.
+- A saved device or survey note cannot be deleted. A floor can be deleted only when it is empty, a building only when it has no floors, and the last of each not at all.
 - An exported project file cannot be opened in it.
 
 There is no deployment for real use, and the app itself says not to use it for real project data.
 
 | Area | In a shared project | With no server | Specified, not built |
 | --- | --- | --- | --- |
-| Property and plans | Buildings and floors; address search; street and satellite maps; image and PDF-page import; two-point alignment. The drawing's place is saved, its image is not | The same, with the image saved; floors can be removed | Annotations; keeping the original PDF; guarded floor deletion |
+| Property and plans | Buildings and floors; address search; street and satellite maps; image and PDF-page import; two-point alignment. The drawing's place is saved, its image is not | The same, with the image saved; floors can be removed with what is on them | Annotations; keeping the original PDF |
 | Equipment | Nine generic catalog items of eight types; a property-wide schedule; proposed or existing status | The same, and devices can be removed | The wider catalog; doors and gates with linked components; inventory import; planned actions and current, proposed and changes views |
 | Camera coverage | Single-camera and combined coverage with walls and obstructions; DORI overlay; zones with a target | The same | Camera model templates; multi-view cameras; pan/tilt/zoom cameras |
 | Cable and capacity | Same-floor routes with a slack allowance; storage, bandwidth, switch-port and PoE estimates | The same | Runs across floors; closets and port schedules |
