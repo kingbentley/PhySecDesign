@@ -40,9 +40,9 @@ No pending tickets. Sources: the epic, its five result files with their reviews,
 - **Three least numbers of 1.** `TESTING.md` asks that the situation come up often. Two in part 3 and one in part 4 are met once to three times in a run; with other seeds the runs fail on the count alone (part 5, "Random runs with ten times the seeds").
 - **CI was cancelled at its 20 minutes** with no test failed. The server tests had grown from 13 to 17 minutes. The limit is 40 since `15ae479`.
 
-## Environment improvements (proposed; none applied)
+## Environment improvements (applied 2027-01-02)
 
-The skill changes no other file in a run without a person. In order of worth, with the text to add:
+Proposed with this file, as the skill changes no other file in a run without a person; approved by the product owner and applied on 2027-01-02, as the first commit of story 2.7's branch. The shared helper of item 3 is `site-studio/browser-tests/whole-buttons.mjs`. In order of worth, with the text to add:
 
 1. **`REVIEW.md`, a new question.** Would have found part 4's M1 and L1 before the review of the whole story.
 
@@ -85,7 +85,7 @@ Open items:
 ## Assumptions
 
 - Known from the orchestrating session alone: the time the server tests take, and that the cut texts were first seen in the walk. The random runs of two people are in the walk's record, in part 5's result file.
-- The improvements are text and were not tried.
+- The improvements were text and not tried when this was written.
 - The product owner has made none of these choices. Nothing here changes a standing rule.
 
 ## After the first full run of CI
