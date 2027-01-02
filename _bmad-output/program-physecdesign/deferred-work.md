@@ -1303,6 +1303,7 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   summary: Story 1.15 stores the Google Maps key encrypted in `settings_secrets` (`KeyGuard`, associated data `settings:google_maps_key`) and uses it nowhere. Story 2.7 delivers it to members' browsers by decrypting it through `SettingsStore` with the deployment key, removes the prototype's per-session key dialog, and makes the Maps notice's present tense true (CA-37). No route answers the key before then.
   owner: story 2.7.
   Status: open, deferred (2026-12-10; D-9, D-10 and D-18 ruled (a), Kevin; D-17 Claude, accepted on Kevin's instruction).
+  update (2027-01-02, story 2.7 refined; Claude, accepted on the product owner's instruction): taken by story 2.7, its first part (E07-REQ-01 to 26), which closes it.
 
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-settings-installation-sign/decisions.md` (D-16, D-17; criterion 18, limit 12)
   summary: Story 1.15's criterion 18 says a revision restore leaves settings unchanged. No revision restore exists yet, so the criterion is met by statement and its evidence is deferred. Story 4.2, which builds the restore, shows that settings (`settings`, `installation_settings`, `settings_secrets`) are unchanged by one.
@@ -1817,6 +1818,7 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   summary: The prototype's "Connect Google Maps" dialog takes its key in a password field, so a browser may offer to keep it, as it did for Settings' secret fields (story 1.18, build 7). Story 1.18 left the dialog as it is.
   owner: the story that replaces the dialog (story 2.7 removes the prototype's per-session key dialog, by the entry under "Deferred from: story 1.15 spec, frozen (2026-12-10)").
   Status: open, deferred (2026-12-19; Claude, accepted on the product owner's instruction).
+  update (2027-01-02, story 2.7 refined; Claude, accepted on the product owner's instruction): taken by story 2.7, its first part (E07-REQ-26): the dialog goes, and no other field takes its place.
 
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-experiment-r13-email-by-smtp/evidence.md` (Deferred items taken, DW 543)
   summary: The clock after a password hash inside a Durable Object is measured (0 ms later on Cloudflare, about 207 ms later self-hosted), but the ruling on story 1.6's D-15 guard stays open. See the entry under "Deferred from: story 1.6 spec 1 review (2026-11-26)".
@@ -2078,6 +2080,7 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   summary: What story 2.2 built was not tried on a real phone or by touch, with a screen reader, or with real Google Maps. On a phone, two-point alignment needs it most: the scrolling of its guide, the size of the drawing, and a phone held sideways, where the map is lower than 359 px.
   owner: version 6 story 10.6 for real devices; the first story that has a Google key to test with, for Google Maps.
   Status: open, deferred (2026-12-26; Claude, accepted on the product owner's instruction).
+  update (2027-01-02, story 2.7 refined; Claude, accepted on the product owner's instruction): stays open for Google Maps. Story 2.7 has no Google key either and tests with a stand-in; its epic lists what was never tried against Google itself.
 
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-save-edits-to-the-shared-project/tickets/story-nothing-is-left-in-the-browser-alone-result.md`
   summary: The user manual's pictures are those of 2026-12-21, and some show Undo, Redo or "Saved locally", which a project no longer has. The scripts in `docs/user-manual/tools/` that take them still walk the earlier pages (`docs/user-manual/COVERAGE.md`).
@@ -2816,4 +2819,16 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-buildings-and-floors/tickets/story-unsaved-work-on-a-deleted-floor-can-be-added-again-and-the-whole-is-described-result.md`
   summary: "Add it again" gives each item of a floor a new identifier, and renames what names a device by `names` and `withDevicesOf` of `itemKinds.js`. It refuses, with a line, where something names an item that is not on the floor. A story that adds a kind that names an item, or one that can be deleted while another names it (a device, story 2.10), settles what is added again then.
   owner: version 6 story 2.10 for devices; each story that adds a kind that names another item.
+  Status: open, deferred (2027-01-02; Claude, accepted on the product owner's instruction).
+
+## Deferred from: story 2.7, its refinement (2027-01-02)
+
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-property-lookup-and-map-views/epic-property-lookup-and-map-views.md`
+  summary: Which address service an installation asks is fixed when the app is built (`VITE_GEOCODING_URL` in `site-studio/src/geocoding.js`, else the public Photon service), and the self-hosted image's build does not take the value. Photon's public service slows extensive use down and promises no availability. Beyond the proof of concept an installation needs a service of its own choice: a setting, with its name, its credit and what the page says of it.
+  owner: none named (proposed: the product owner, before the app is offered beyond the proof of concept).
+  Status: open, deferred (2027-01-02; Claude, accepted on the product owner's instruction).
+
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-property-lookup-and-map-views/epic-property-lookup-and-map-views.md`
+  summary: Every page loads its typeface from Google (`@import` of `fonts.googleapis.com` at the top of `site-studio/src/styles.css`), also in an installation that never uses Google Maps, and before anyone has signed in. So Google learns of each visitor's address, and a closed network shows another typeface. Seen while the hosts that the page asks were listed for story 2.7; the files could be served by the installation.
+  owner: none named (proposed: the product owner decides, with the full content security policy of `accepted-limits.md`, story 1.1, row 10).
   Status: open, deferred (2027-01-02; Claude, accepted on the product owner's instruction).
