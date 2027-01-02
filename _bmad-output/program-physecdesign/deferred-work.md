@@ -2840,7 +2840,7 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-property-lookup-and-map-views/tickets/story-google-maps-is-there-for-every-member-with-the-key-an-administ-result.md`
   summary: The user manual and its tools still describe the typed Google Maps key: `docs/user-manual/07-designing.md` (the list of things not saved, and "Google Maps: asks for a Maps JavaScript API key of your own"), `05-projects-settings-and-activity.md` ("It has no effect yet"), `COVERAGE.md` (two lines) and `tools/12-align-and-search.mjs`, which chooses Google Maps to read the window that is gone. A key that a browser's password manager kept from that window cannot be reached from the page: the manual says to delete it there.
   owner: version 6 story 2.7, its third part (E07-REQ-56, 57).
-  Status: open, deferred (2027-01-02; Claude, accepted on the product owner's instruction).
+  Status: closed (2027-01-02; Claude, accepted on the product owner's instruction): built by story 2.7, its third part. Chapters 5, 7, 9 and 10, `COVERAGE.md` and `tools/12-align-and-search.mjs` describe the saved key, and chapter 5 says to delete at the browser a key that its password manager kept. The tool was not run: the walk needs the public map services.
 
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-property-lookup-and-map-views/tickets/story-google-maps-is-there-for-every-member-with-the-key-an-administ-result.md`
   summary: The box of the address search (`.search-wrap`) stretches to the height of the map's top bar and takes presses where it draws nothing, so a device under its lower edge cannot be pressed. Older than this part: seen when the street and satellite switch below the list of maps grew by 2 px and an older test's finger no longer reached its camera. And on a phone the coverage card of a camera (layer 700) lies over the search's results, as it did over the open list of maps until this part raised the list.
@@ -2852,4 +2852,16 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-property-lookup-and-map-views/tickets/story-an-address-or-coordinates-take-the-map-to-the-property-and-not-result.md`
   summary: The user manual describes the search as it was: `docs/user-manual/07-designing.md` quotes two lines that the app no longer says ("Address search is unavailable right now…", "Could not reach address search…"), and neither names Photon, what is never sent, how coordinates may be written, that Escape stays in the search, or that the tool stays. The README's paragraph on address lookup says nothing of coordinates. The new lines are `SEARCH_TEXT` in `site-studio/src/propertySearch.js`.
   owner: version 6 story 2.7, its third part (E07-REQ-56, 57).
+  Status: closed (2027-01-02; Claude, accepted on the product owner's instruction): built by story 2.7, its third part: chapter 7, "Find the property on the map", and the README.
+
+## Deferred from: story 2.7, its third part (2027-01-02)
+
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-property-lookup-and-map-views/tickets/story-every-map-shows-the-design-in-the-same-place-and-says-so-when-result.md`
+  summary: On a phone the camera coverage card lies over the left of the address search and of the top of the map, so that the search field cannot be pressed until the card is put away with its eye. Seen at 375 by 667 with one camera on the floor. Older than story 2.7 (the card's place is the prototype's); the manual says to put the card away.
+  owner: the story that converts the workspace to the shared classes.
+  Status: open, deferred (2027-01-02; Claude, accepted on the product owner's instruction).
+
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-property-lookup-and-map-views/tickets/story-every-map-shows-the-design-in-the-same-place-and-says-so-when-result.md`
+  summary: Two tests of `site-studio/browser-tests/google-maps.spec.mjs` fail in Chromium at an iPhone 15's screen ("A finger's tap on a device, during which the map is to be drawn anew", and "Google's map shows a ring inside its edge"), also without this part's changes. In CI both are skipped in WebKit, so nothing there sees it. The coverage card and the empty floor's card lie over the places that the tests press.
+  owner: the next change of that file.
   Status: open, deferred (2027-01-02; Claude, accepted on the product owner's instruction).
