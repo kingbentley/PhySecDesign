@@ -119,3 +119,31 @@ Container, `workerd`, Chromium. Nothing on Cloudflare. Type check: no error. Bui
 - The manual was not followed step by step by hand.
 - In a browser: a Viewer at the window of a deleted floor (a unit test has the queue's refusal, and the page gives no button); the new floor in a new building; a note with photos.
 - The other browser files, which are left to CI.
+
+## Review of the whole story
+
+The findings of the review of the whole of story 2.6 (at d03ba94), each checked against the code, fixed in one round, 2027-01-02. Nothing of how data is kept changed: nothing in `shared/`, no server file, and neither the form of kept edits nor what is sent. Paths are under `site-studio/` where not said otherwise.
+
+| ID | Finding | What was done | Test that fails without it |
+| --- | --- | --- | --- |
+| M1 | A floor chosen while the answer to one's own deletion was out, and still being read as the answer came, gave way to the next floor in the list (E06-REQ-14) | `followDeletion` (`src/App.jsx`) opens no next floor while a floor is chosen (ruling 46) | `delete-floor`, "a floor chosen while the answer is out", at 1280 and 375 |
+| L1 | Where the news of one's own deletion came before its answer, the export window offered the report of the deleted floor, and Preview failed | The window is given no floor that is gone, whoever deleted it | `delete-floor`, "the export window offers no report of the floor shown", at 1280 and 375 |
+| L2 | `accepted-limits.md`, story 2.6, row 12, said that a page of the earlier build goes on checking | Corrected. Read in the source at eab60cb: its check's schema names no deleted floor or building, so each answer that tells of one is unusable, and after four the page says to reload | none: a record |
+| L3 | Two lines of `src/restoredDesign.js` had no test | The restore test has two cameras to renumber and a cable between them | `place-deletion`, "the added floor and the new names stay" |
+| L4 | Three lines without a test | One assertion or test each: a deletion refused as two-step verification is owed; "the server is updating" is not "not connected"; an addition refused earlier takes "its floor was deleted" | `place-deletion` (two), `deleted-places` |
+| L5 | The manual left out "*name* may have been deleted." | A row in chapter 7's table; the PDF built again (91 pages) | none: manual |
+| L6 | The epic had one block twice | The second copy, equal line for line, removed | none: a record |
+| More | The rule for a name's form open on a floor or building stood three times | `isFormOpenOn` in `src/deletedPlaces.js`, used by all three (ruling 47) | `place-deletion`, "a value typed, a name typed in a form"; no new test |
+
+Each new browser test and assertion was seen to fail with its line taken out or put back as before, then the line was restored.
+
+### Rulings (Claude, accepted on the product owner's instruction, 2027-01-02)
+
+46. Ruling: after one's own deletion of the floor shown, a floor that the person chose and that is still being read counts over the next one in the list. The deleted floor stays, with its line, until that floor is there. Cost if wrong, or if that floor cannot be read: the deleted floor stays shown and the person chooses again.
+47. Ruling: the three places that ask whether a name's form is open on a place use one function. The renaming of a floor in a building stays asked apart, by the two places that count a building's floors. Cost if wrong: one function.
+
+### Tests run
+
+Container, `workerd`, Chromium. Nothing on Cloudflare. Type check: no error. Build: succeeded. Unit tests: 2,657, of which 2,649 passed and 8 skipped. Browser: `delete-floor project-deleted-floor` 25; `project-floors project-floor-again pending-input` 59; all passed.
+
+Not checked: WebKit; a real screen reader; a finger; the server suite and the other browser files, which CI runs.

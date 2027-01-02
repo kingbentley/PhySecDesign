@@ -51,11 +51,12 @@ function page() {
   };
   const made = {
     project: sharedProjectModel(contents), sent: [], rows: new Map(), places: [], pending: null, shown: GROUND,
-    may: true, waits: [], roles: [], signedOut: [], unanswered: 0, ended: [], states: [],
+    may: true, waits: [], roles: [], signedOut: [], unanswered: 0, ended: [], states: [], setupOwed: 0,
   };
   const queue = createItemQueue({
     contents, accountId: 'account-1', mayEdit: () => made.may,
     later: run => { made.waits.push(run); }, onNoAnswer: () => { made.unanswered += 1; },
+    onSetupOwed: () => { made.setupOwed += 1; },
     onRole: role => made.roles.push(role), onSignedOut: reason => { made.signedOut.push(reason); return null; },
     isPlaceInUse: (item, id) => id === made.pending || (item === 'floor' && id === made.shown),
     onStates: rows => { made.rows = notSaved(rows); },
@@ -230,6 +231,7 @@ describe('the request (E06-REQ-53, 55, 56)', () => {
     assert.equal(made.has(LOFT), true);
     await made.wait();
     await made.answer({ status: 503, body: refusalBody('updating') });
+    assert.equal(made.queue.isUnanswered(), false, 'the server answered: it is updating, and the page is connected');
     made.queue.tryNow();
     await settle();
     assert.equal(made.sent.length, 3);
@@ -255,6 +257,13 @@ describe('the request (E06-REQ-53, 55, 56)', () => {
     const made = await afterNoAnswer(refused('item_not_empty', { standing }));
     assert.deepEqual(made.ended.map(({ kind }) => kind), ['refused']);
     assert.deepEqual(made.ended[0].outcome.standing, standing);
+  });
+
+  test('refused as two-step verification is owed: the page opens its set-up', async () => {
+    const made = page();
+    await made.remove('floor', LOFT);
+    await made.answer(refused('two_step_setup_required'));
+    assert.equal(made.setupOwed, 1);
   });
 
   test('no answer, then a refusal that is not the store\u2019s: it may have been deleted, and the page hears of the person', async () => {
@@ -361,11 +370,14 @@ describe('a restore without a server deletes nothing and renames nothing (E06-RE
     const base = createDemoProject();
     const [floor] = base.floors;
     const upper = { ...floor, id: 'floor-upper', name: 'Level 2', plan: createBlankPlan(), devices: [{ ...floor.devices[0], id: 'C-07', name: 'Upper camera' }], routes: [], barriers: [], zones: [], surveyNotes: [] };
+    // Two cameras with a cable between them, both of whose numbers are given again.
+    upper.devices.push({ ...upper.devices[0], id: 'C-08', name: 'Second upper camera' });
+    upper.routes = [{ id: 'route-upper', name: 'Upper cable', fromDeviceId: 'C-07', toDeviceId: 'C-08', via: [], cableType: 'cat6', slackPercent: 10 }];
     const first = normalizeProject({ ...base, floors: [{ ...floor, barriers: [wall('wall-1')] }, upper] }, { allowLocalAssets: true });
     const revision = createProjectRevision(first, 'Before');
     // Since then: the upper floor was removed, a floor was added that has the number again, the building renamed, the wall moved.
     const [ground, removed] = first.floors;
-    const added = { ...removed, id: 'floor-added', name: 'Roof', devices: [{ ...removed.devices[0], name: 'Roof camera' }], surveyNotes: [{ id: 'note-1', title: 'Seen', notes: '', anchor: { kind: 'device', deviceId: 'C-07' }, measurements: [], photos: [] }] };
+    const added = { ...removed, id: 'floor-added', name: 'Roof', devices: removed.devices.map(device => ({ ...device, name: 'Roof ' + device.name })), routes: removed.routes.map(route => ({ ...route, id: 'route-roof' })), surveyNotes: [{ id: 'note-1', title: 'Seen', notes: '', anchor: { kind: 'device', deviceId: 'C-07' }, measurements: [], photos: [] }] };
     const now = normalizeProject({ ...first, activeFloorId: ground.id, buildings: [{ id: 'building-a', name: 'Head office' }],
       floors: [{ ...ground, name: 'Lobby', barriers: [{ ...ground.barriers[0], height: 5 }] }, added] }, { allowLocalAssets: true });
     return { revision, now };
@@ -382,6 +394,8 @@ describe('a restore without a server deletes nothing and renames nothing (E06-RE
     assert.equal(design.floors[1].devices[0].id, 'C-07', 'the revision\u2019s device keeps its number');
     assert.notEqual(roof.devices[0].id, 'C-07');
     assert.equal(roof.surveyNotes[0].anchor.deviceId, roof.devices[0].id);
+    assert.notEqual(roof.devices[1].id, roof.devices[0].id, 'each takes a number of its own');
+    assert.deepEqual([roof.routes[0].fromDeviceId, roof.routes[0].toDeviceId], roof.devices.map(device => device.id), 'and the cable goes with them');
     assert.doesNotThrow(() => normalizeProject(design, { allowLocalAssets: true }), 'it can be opened again');
   });
 

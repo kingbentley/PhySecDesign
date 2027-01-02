@@ -16,7 +16,7 @@ import { WHY, whyStep } from './projects/whyEnded.js';
 import { OBSTRUCTIONS_PER_FLOOR, PLAN_TEXT_MAX, ROUTE_WAYPOINTS_MAX } from '../shared/itemLimits.ts';
 import { SHARED_PROJECT_MESSAGES, barrierEdit, editedBarrier, editedFields, keptLabels, nameRemoved, nameSaved, sharedProjectModel, withAdded, withLoaded, withoutCounts, keptUpToDateLine } from './projects/sharedProject.js';
 import { floorsNotLoaded, isLoaded, wholeProject } from './floorLoaded.js';
-import { goneFloor, liveProject, rowsOn, withoutPlaces } from './deletedPlaces.js';
+import { goneFloor, isFormOpenOn, liveProject, rowsOn, withoutPlaces } from './deletedPlaces.js';
 import { countOn, floorAgain } from './floorAgain.js';
 import DeletedPanel from './DeletedPanel.jsx';
 import { restoredDesign } from './restoredDesign.js';
@@ -625,8 +625,8 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, roleMark, bac
       const{work,formOpen}=working.current;
       // The person's own deletion is not answered yet: nothing of it leaves the page before that (E06-REQ-53).
       if(isBeingDeleted(item,id))return true;
-      if(item==='floor')return work.floor.id===id||typedValues.typed().some(text=>text.of.floorId===id)||(formOpen?.item==='floor'&&formOpen.id===id);
-      return Boolean(formOpen)&&(formOpen.item==='building'?formOpen.id===id:formOpen.item==='newFloor'&&formOpen.buildingId===id);
+      if(item==='floor'&&(work.floor.id===id||typedValues.typed().some(text=>text.of.floorId===id)))return true;
+      return isFormOpenOn(formOpen,{item,id});
     },
     onTakeIn:items=>{
       // What fails as the new values are worked out would else fail as the page is drawn, which takes the page away: it is
@@ -704,7 +704,7 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, roleMark, bac
   /** Whether something is begun on the floors `floors` of the deleted `place` that is in no item yet. */
   const isBegunThere=(floors,place)=>(floors.has(floor.id)&&(historyLocked||noteChanged||choosingFile))||typedValues.typed().some(text=>!text.isKept&&floors.has(text.of.floorId))
     // A name typed in a form there: of a floor, of the building, or of a new floor in it.
-    ||(formOpen?.item==='floor'&&floors.has(formOpen.id))||(place.item==='building'&&Boolean(formOpen)&&(formOpen.item==='building'?formOpen.id===place.id:formOpen.item==='newFloor'&&formOpen.buildingId===place.id));
+    ||(formOpen?.item==='floor'&&floors.has(formOpen.id))||isFormOpenOn(formOpen,place);
   /** Where the focus goes as a window of a deleted place closes with its work gone from there. */
   const focusAfterGivingUp=()=>appRef.current?.querySelector('.floor-manage-button, .save-status')?.focus();
   /** Answers why nothing was let go, or nothing. */
@@ -913,10 +913,11 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, roleMark, bac
     const count=place.item==='floor'?rowsOn(now.unsaved,now.project,place).length:0;
     toast(SHARED_PROJECT_MESSAGES[kind==='deleted'?'deleted':'deletedAlready'](name)+(count?' '+SHARED_PROJECT_MESSAGES.notSavedCount(count):''));
     // The next floor, unless something has been begun meanwhile, which opening another would drop: the floor then stays,
-    // with its line, until the person chooses.
+    // with its line, until the person chooses. Nor where they chose a floor that is still being read: the last choice
+    // counts (E06-REQ-14), and that floor is opened once it is there.
     const isBegun=now.busy||now.noteChanged||pointerHeld.current||heldOnMap.current.size>0||typedValues.typed().some(text=>text.of.floorId===place.id)
       ||Boolean(document.activeElement?.matches('input, textarea, select'));
-    if(place.item==='floor'&&now.work.floor.id===place.id&&!isBegun){
+    if(place.item==='floor'&&now.work.floor.id===place.id&&!chosen.current&&!isBegun){
       const next=floorAfter(now.project,now.places,id=>queue.isHeld({item:'floor',id}),place.id);
       if(next)selectFloor(next,{keepList:true});
     }
@@ -2083,7 +2084,7 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, roleMark, bac
       {comparePanel}
     </Modal>}
     {modal==='export'&&<Modal title="Export design" onClose={closeModal} wide className="report-export-modal">
-      <ReportExportPanel project={live} floor={shownGone?null:floor} dori={dori} photos={!shared} isDown={isDown} readEveryFloor={readEveryFloor} onDownload={downloadReport} onBackup={mayEdit?exportAction:undefined}/>
+      <ReportExportPanel project={live} floor={goneFloor(places,floor)?null:floor} dori={dori} photos={!shared} isDown={isDown} readEveryFloor={readEveryFloor} onDownload={downloadReport} onBackup={mayEdit?exportAction:undefined}/>
     </Modal>}
     {!shared&&modal==='review'&&<Modal title="Review the design" description="A clear checkpoint before taking the concept into the field." onClose={closeModal}><div className="review-summary"><div><strong>{project.floors.length}</strong><span>Floors</span></div><div><strong>{allDevices.length}</strong><span>Devices</span></div><div><strong>{allRoutes.length}</strong><span>Cable routes</span></div></div><div className="review-check"><span className={plan.locked?'check-good':'check-warn'}>{plan.locked?<CheckCircle size={24}/>:<WarningCircle size={24}/>}</span><div><strong>{plan.locked?'Plan alignment is locked':'Plan alignment is still editable'}</strong><p>{plan.locked?'Confirm the scale against a known site dimension.':'Align and lock the plan before finalizing device locations.'}</p></div></div><div className="review-check"><WarningCircle className="check-warn" size={24}/><div><strong>Field verification required</strong><p>Confirm coverage, obstructions, lighting, mounting positions and access requirements on site.</p></div></div><div className="review-check"><FileImage size={24}/><div><strong>Save a portable design file</strong><p>Export includes floors, drawings, equipment, routes, survey notes, photos and estimates. No API key is included.</p></div></div><div className="modal-actions"><button className="button secondary" onClick={closeModal}>Back to design</button><button className="button primary" onClick={openExport}><DownloadSimple size={18}/>Export design</button></div></Modal>}
     {/* In the Capacity window where it was opened there: the browser draws that window over everything else. */}

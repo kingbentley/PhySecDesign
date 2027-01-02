@@ -23,7 +23,7 @@
 // before the store is asked, and say nothing of an earlier sending that had no answer: it 'maybe' was made.
 
 import { createWait, waitAfter } from './sync/waits.js';
-import { goneFloor, rowsOn } from './deletedPlaces.js';
+import { goneFloor, isFormOpenOn, rowsOn } from './deletedPlaces.js';
 
 /**
  * `requestFor(place)` makes the request of `{ item, id, version }`, `send(request)` sends it and resolves to an outcome
@@ -110,8 +110,7 @@ export function isUnfinished(place, { project, rows, typed = [], formOpen = null
   const floors = floorsOf(project, place);
   if (rowsOn(rows, project, place).length) return true;
   if (typed.some(text => floors.has(text.of.floorId))) return true;
-  if (formOpen?.item === 'floor' && floors.has(formOpen.id)) return true;
-  if (place.item === 'building' && (formOpen?.item === 'building' ? formOpen.id === place.id : formOpen?.item === 'newFloor' && formOpen.buildingId === place.id)) return true;
+  if ((formOpen?.item === 'floor' && floors.has(formOpen.id)) || isFormOpenOn(formOpen, place)) return true;
   return isBegunOnShown && floors.has(shownFloorId);
 }
 

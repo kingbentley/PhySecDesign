@@ -152,6 +152,17 @@ describe('a deleted floor that nothing needs goes from the page (E06-REQ-42, 47)
 });
 
 describe('nothing unsaved is dropped with a deleted floor (E06-REQ-40, 43, 44; INV-3)', () => {
+  test('an addition refused earlier for another reason takes the reason that its floor was deleted', async () => {
+    const made = page();
+    made.shown = OTHER;
+    const one = barrier();
+    await made.edit(addWall(OTHER, one));
+    await made.answer({ status: 409, body: refusalBody('item_floor_full') });
+    assert.notDeepEqual(made.row('obstruction', one.id).reasons, [REASONS.floorDeleted]);
+    await made.news(deletion(['floor', OTHER]));
+    assert.deepEqual([made.row('obstruction', one.id).reasons, made.sent.length], [[REASONS.floorDeleted], 1]);
+  });
+
   test('an addition on its way and one not sent yet: each stays with the reason, the second is never sent', async () => {
     const made = page();
     made.shown = OTHER;

@@ -174,22 +174,6 @@ Notes: Left to later stories, each adding its own blocking record to the deletio
 | A refusal moves nothing | An operation is whole or nothing (AD-5) | E06-REQ-37 |
 | A revision restore deletes none and renames none | The package with no server puts the whole earlier design in place, so it does both. A shared project has no revisions | E06-REQ-60; in a shared project story 4.2's |
 
-**What is there already, and where the rest is met.** Read in the code on 2027-01-01; no test was run.
-
-| Criterion | Today | Left to do |
-| --- | --- | --- |
-| Each floor shows its own content | Every item names its floor in the store, and the page holds them by floor | It has to hold for a floor that is loaded late: E06-REQ-07, 22, 29 |
-| Nothing of one floor on another | The same | The same |
-| A rename keeps the identity; a new floor of an old name has a new one | Built by story 2.1 | For a deleted floor's identifier: E06-REQ-38 |
-| The list and the selected floor only | The reading answers every item of the project | E06-REQ-01, 10 |
-| Another floor when it is first opened | Not there | E06-REQ-11 to 30 |
-| An empty floor, an empty building can be deleted | No route does it, and the page offers it only without a server | E06-REQ-31, 34, 50 to 59 |
-| Refused with the records listed; hidden layers do not count | Not there. Layers are the page's alone | E06-REQ-32, 33, 36, 54 |
-| The last floor and the last building | Not there | E06-REQ-35, 51 |
-| From a stale view | Not there | E06-REQ-36: the store looks at what it holds then |
-| A refusal moves nothing | An operation is whole or nothing (AD-5) | E06-REQ-37 |
-| A revision restore deletes none and renames none | The package with no server puts the whole earlier design in place, so it does both. A shared project has no revisions | E06-REQ-60; in a shared project story 4.2's |
-
 ## Done when
 
 - With two people in one project of three buildings and ten floors, at 1280 and 375 wide, opening it asks for one floor; each other floor is asked for once, when it is first opened; the schedule, the bill of materials, the capacity plan, the report of all floors and the project file hold every floor, and none is ever shown or made from a part.

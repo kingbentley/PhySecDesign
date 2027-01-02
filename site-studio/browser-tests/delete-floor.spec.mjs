@@ -252,6 +252,62 @@ test("while the answer is out the floor stays as it was, also when the news of t
   await of.other.dispose();
 });
 
+for (const width of [1280, 375]) {
+  test(`${width} wide: a floor chosen while the answer is out is the one opened, also where it is still being read (E06-REQ-14, 57)`, async ({ page, playwright }, testInfo) => {
+    await sized(page, width);
+    const of = await threeFloors(page, playwright, testInfo, `chosen${width}`);
+    const readings = [];
+    await page.route((url) => new URL(url).pathname === "/api/v1/project" && url.search.includes(of.ids.Cellar), (route) => new Promise((resolve) => {
+      readings.push(() => route.continue().then(resolve, resolve));
+    }));
+    const changes = await changesOf(page);
+    changes.hold = true;
+    await manage(page);
+    await deleteByKeys(page, "Ground floor");
+    await expect.poll(() => changes.held.length).toBe(1);
+    await press(page, floorRow(page, "Cellar"));
+    await expect(floorLine(page)).toHaveText("Opening Cellar\u2026");
+    await expect.poll(() => readings.length, SOON).toBe(1);
+    await changes.held[0]();
+    await expect(toast(page)).toContainText("Ground floor deleted.", SOON);
+    // The choice stands: the next floor in the list is not opened in its place.
+    await expect(floorLine(page)).toContainText("Opening Cellar\u2026");
+    await readings[0]();
+    // Below 800 px the panel closes as the floor is shown: only then is it asked for again.
+    await expect(floorLine(page)).toHaveText("", SOON);
+    await showBuildings(page);
+    await expect(floorRow(page, "Cellar")).toHaveAttribute("aria-current", "page", SOON);
+    await expect(floorRow(page, "Ground floor")).toHaveCount(0);
+    await expect(floorRow(page, "Loft")).not.toHaveAttribute("aria-current", "page");
+    await of.other.dispose();
+  });
+
+  test(`${width} wide: the export window offers no report of the floor shown once the news says it is deleted, before the answer (E06-REQ-45, 53)`, async ({ page, playwright }, testInfo) => {
+    await sized(page, width);
+    const of = await threeFloors(page, playwright, testInfo, `export${width}`);
+    const changes = await changesOf(page);
+    changes.hold = true;
+    await manage(page);
+    await deleteByKeys(page, "Ground floor");
+    await expect.poll(() => changes.held.length).toBe(1);
+    let answer;
+    await changes.held[0](async (route) => {
+      const reply = await route.fetch();
+      answer = () => route.fulfill({ response: reply });
+    });
+    await expect(page.locator(".sidebar .workspace-label small")).toContainText("2 floors", SOON);
+    await press(page, page.locator(".app-header").getByRole("button", { name: "Export", exact: true }));
+    const window_ = page.getByRole("dialog", { name: "Export design" });
+    await expect(window_.getByLabel("Floors").locator("option")).toHaveText(["All floors \u00b7 2"]);
+    await press(page, window_.getByRole("button", { name: "Preview PDF" }));
+    await expect(window_.getByRole("button", { name: "Download PDF" })).toBeVisible({ timeout: 60_000 });
+    await expect(window_.getByRole("alert")).toHaveCount(0);
+    await answer();
+    await expect(toast(page)).toContainText("Ground floor deleted.", SOON);
+    await of.other.dispose();
+  });
+}
+
 test("no answer is said as it is and the same request is sent again: then it was deleted, or it is refused (E06-REQ-55)", async ({ page, playwright }, testInfo) => {
   const of = await threeFloors(page, playwright, testInfo, "noanswer");
   const changes = await changesOf(page);

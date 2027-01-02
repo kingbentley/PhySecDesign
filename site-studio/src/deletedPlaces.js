@@ -30,6 +30,14 @@ const idsOf = (places, kind) => new Set(places.filter(({ item }) => item === kin
 export const goneFloor = (places, floor) => places.find(({ item, id }) => item === 'floor' && id === floor.id)
   ?? places.find(({ item, id }) => item === 'building' && id === floor.buildingId);
 
+/**
+ * Whether a name's form is open on the place itself, `formOpen` being the one that holds a text (App.jsx): on a floor its
+ * rename, on a building its rename or "Add floor" in it. Not the renaming of a floor in the building, which is that floor's.
+ */
+export const isFormOpenOn = (formOpen, { item, id }) => Boolean(formOpen) && (item === 'floor'
+  ? formOpen.item === 'floor' && formOpen.id === id
+  : (formOpen.item === 'building' && formOpen.id === id) || (formOpen.item === 'newFloor' && formOpen.buildingId === id));
+
 /** `project` without the deleted floors and buildings, which is what every count, window and file is made from. */
 export function liveProject(project, places) {
   if (!places.length) return project;

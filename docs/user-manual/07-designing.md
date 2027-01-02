@@ -207,6 +207,7 @@ A floor is empty when it has no device, cable route, wall, obstacle, zone and su
 | "“*name*” was not deleted: it was renamed in the meantime." | Someone renamed it. Look at it, and delete it again if you still want to. |
 | "*name* was deleted already." | Someone else deleted it first. |
 | "It is not known yet whether *name* was deleted. This page asks again by itself." | The installation has not answered. Keep the page open. If you close the page, look in the list when you open it again. |
+| "*name* may have been deleted. The list shows it once the page is up to date." | You see it when a request had no answer, and the page's next one was refused for another reason than what is on the floor or building: for example, you were signed out, or your role changed. Sign in again if the page asks, then look in the list. |
 
 A floor or building can be deleted only while you are connected.
 
