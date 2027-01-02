@@ -69,7 +69,7 @@ const OLDER_FAULTS = {
     ".eyebrow", ".combined-eyebrow", ".inspector-header > p:not(.save-reason, .drawing-line)", ".combined-panel-heading > p", ".proposed-badge", ".device-heading strong", ".device-heading small", ".note > span",
     ".route-path-summary span", ".route-length-row span", ".route-estimate-note > span", ".barrier-shape-summary span", ".barrier-inspector-note > span",
     ".combined-metric-detail > span", ".combined-common-plane-note", ".combined-boundary-note", 
-    ".address-results small", ".search-credit", ".search-credit a", ".property-found > p", ".measurement > span",
+    ".measurement > span",
   ],
   "label-content-name-mismatch": [".floor-select"],
   "aria-prohibited-attr": ["path.leaflet-interactive"],

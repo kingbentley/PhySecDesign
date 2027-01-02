@@ -22,7 +22,7 @@ const TOKEN_FILE = "theme/tokens.css";
 // number is lowered here and cannot rise again. A conversion removes its file from the list.
 const LISTED = [
   // Prototype stylesheets (standing rule 16: removed when a story rebuilds the screen)
-  { file: "styles.css", count: 297 },
+  { file: "styles.css", count: 265 },
   { file: "project-panels.css", count: 63 },
   { file: "combined-coverage.css", count: 60 },
   { file: "review.css", count: 57 },

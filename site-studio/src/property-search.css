@@ -1,0 +1,54 @@
+/* The search at the top of the map and what opens under it (version 6 story 2.7). The shared ui- classes give the
+   border, radius and colours of the field, the buttons, the panels and the alert; here are size, placement and layout,
+   and the colours those classes leave. The wrapper takes no press: only what it draws does, so that the map under the
+   rest of the top bar stays in reach. */
+.address-search{display:flex;flex-direction:column;align-items:flex-start;gap:4px;flex:1;min-width:150px;max-width:380px;min-height:0;pointer-events:none}
+/* The top bar reaches down to just above the map's scale, whose layer is higher, so that what opens under the field ends there and scrolls; what else lies in
+   it is no taller than what it draws. */
+.map-topbar{bottom:64px}
+.map-topbar>*{align-self:flex-start}
+.map-topbar>.address-search{align-self:stretch}
+.address-search>*{flex:none}
+.coordinate-search{display:flex;align-items:center;gap:4px;width:100%;padding:3px;background:var(--color-surface);border-radius:var(--radius);box-shadow:var(--shadow-card);pointer-events:auto}
+.search-glass{flex:none;margin-left:5px;color:var(--color-text-muted)}
+.coordinate-search input{flex:1;min-width:0;width:100%;height:34px;padding:0 8px;font-size:var(--text-sm)}
+.search-button{display:inline-flex;align-items:center;justify-content:center;flex:none;min-width:var(--target-desktop);min-height:var(--target-desktop);padding:0 8px}
+.search-button[aria-disabled=true]{cursor:progress;opacity:.6}
+/* A line that takes no press: the map under it is in use. */
+.search-disclosure{margin:0;max-width:100%;padding:4px 8px;font-size:var(--text-xs);line-height:1.4;color:var(--color-text);background:var(--color-surface);border-radius:var(--radius-sm);box-shadow:var(--shadow-card)}
+.search-disclosure[hidden]{display:none}
+
+/* What opens under the field. It goes over the coverage card while it is there, as the list of maps does. */
+.map-topbar:has(.search-panel:not(.search-error-empty)){z-index:var(--layer-map-menu)}
+.address-search .search-panel{width:100%;min-width:290px;flex:0 1 auto;pointer-events:auto;box-shadow:var(--shadow-menu)}
+.address-search .search-error{padding:10px;font-size:var(--text-xs);line-height:1.5}
+.address-search .search-error-empty{display:none}
+.search-status{padding:12px 14px;font-size:var(--text-xs);color:var(--color-text-muted)}
+.address-results{display:flex;flex-direction:column;min-height:170px;overflow:hidden}
+.results-heading,.search-credit{flex:none}
+.results-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:4px 6px 4px 13px;background:var(--color-surface-sunken);color:var(--color-text-muted);font-size:var(--text-xs);font-weight:600}
+.results-heading>span{display:flex;align-items:center;gap:6px}
+.address-results ul{list-style:none;margin:0;padding:4px 6px;min-height:0;max-height:330px;overflow:auto}
+.address-results li+li{margin-top:4px}
+.search-result{display:flex;align-items:flex-start;gap:10px;width:100%;padding:9px 10px;text-align:left}
+.search-result svg{flex:none}
+.search-result span{flex:1;min-width:0;overflow-wrap:anywhere}
+.search-result strong{display:block;font-size:var(--text-xs);line-height:1.5}
+.search-result small{display:block;margin-top:2px;font-size:var(--text-xs);font-weight:400;line-height:1.5;color:var(--color-text-muted)}
+.search-empty{margin:0;padding:14px;font-size:var(--text-xs);line-height:1.6;color:var(--color-text-muted)}
+.search-credit{padding:8px 12px;font-size:var(--text-xs);color:var(--color-text-muted);border-top:1px solid var(--color-border-subtle)}
+.search-credit a{color:var(--color-accent-text)}
+.property-found{min-height:120px;overflow-y:auto}
+.property-found>strong{display:block;font-size:var(--text-sm);line-height:1.5;margin:10px 13px 3px;overflow-wrap:anywhere}
+.property-found>p{font-size:var(--text-xs);line-height:1.5;color:var(--color-text-muted);margin:0 13px 10px;overflow-wrap:anywhere}
+.property-actions{display:flex;flex-wrap:wrap;gap:8px;margin:0 13px 10px}
+.property-actions button{gap:6px;flex:1;min-height:var(--target-desktop);padding:6px 10px;font-size:var(--text-xs)}
+.alignment-active .property-actions,.property-actions[hidden]{display:none}
+.property-found>small{display:block;color:var(--color-text-muted);font-size:var(--text-xs);line-height:1.5;padding:0 13px 10px}
+
+.search-spinner{animation:search-spin 1s linear infinite}
+@keyframes search-spin{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.search-spinner{animation:none}}
+@media(max-width:1250px){.address-search{max-width:350px}}
+@media(max-width:1050px) and (min-width:851px){.address-search .search-panel{min-width:280px}.search-glass{display:none}}
+@media(max-width:500px){.address-search{min-width:130px}.coordinate-search input{font-size:var(--text-xs)}.search-glass{display:none}.address-search .search-panel{min-width:280px;max-width:calc(100vw - 24px)}}
