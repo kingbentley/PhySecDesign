@@ -72,7 +72,9 @@ const POSTCODE = /^\d{2,5}-\d{3,4}$/;
 /** Whether a text that `readPair` does not read still looks like coordinates or a map link. */
 function looksLikeCoordinates(text) {
   // A map link, with or without its scheme, and a "geo:" text.
-  if (/:\/\/|\bgeo:|\bwww\.|\b[a-z0-9-]+\.(?:com|org|net|gl|app|io|me)\b/i.test(text)) return true;
+  if (/:\/\/|\bgeo:|\bwww\.|\b[a-z0-9-]+\.(?:com|org|net|gl|app|io|me)\b|\b[a-z0-9-]+\.[a-z]{2,}\/\S/i.test(text)) return true;
+  // A number with a sign and decimals, which no address has, and two numbers of degrees.
+  if (/(?<![\d\p{L}.,])[+-]\d+[.,]\d{2,}/u.test(text) || (text.match(/\d\s*°/g)?.length ?? 0) >= 2) return true;
   // Degrees before minutes, seconds or a hemisphere, and degrees written out.
   if (/\d\s*°\s*(?:\d|'|"|[NSEW](?![\p{L}]))/iu.test(text)) return true;
   if (/\d\s*(?:deg|degs|degree|degrees)(?![\p{L}])/iu.test(text)) return true;
@@ -86,7 +88,7 @@ function looksLikeCoordinates(text) {
   const beside = (letters) => new RegExp(`\\d\\.\\d+\\s*°?\\s*[${letters}](?!\\p{L})|(?<!\\p{L})[${letters}]\\s*\\d+\\.\\d`, 'iu').test(text);
   if (beside('NS') && beside('EW')) return true;
   // Two decimal numbers side by side, two long ones anywhere, or one longer than any address has.
-  if (/\d\.\d+\s*°?\s*[NSEW]?\s*[,;/ ]\s*[NSEW]?\s*[+-]?\d+\.\d/i.test(text)) return true;
+  if (/\d[.,]\d+\s*°?\s*[NSEW]?\s*[,;/ ]\s*[NSEW]?\s*[+-]?\d+[.,]\d/i.test(text)) return true;
   if ((text.match(/\d\.\d{3,}/g)?.length ?? 0) >= 2 || (text.match(/\d,\d{3,}/g)?.length ?? 0) >= 2) return true;
   if (/\d\.\d{4,}/.test(text)) return true;
   // A grid reference of the military or the transverse Mercator kind.

@@ -377,9 +377,11 @@ test("With the ruler, a zone, a route, a survey note, an alignment and a chosen 
   await pressTool(page, "Camera");
   await clickMap(page, [0.5, 0.45]);
   await expect(status(page)).toHaveText("Saved");
-  const heading = await inspector(page).getByRole("heading", { level: 1 }).textContent();
+  // A search closes a phone's open panel, so what it holds is looked at whether it is in sight or not.
+  const name = inspector(page).locator("h1");
+  const heading = await name.textContent();
   await searched(async (what) => {
-    await expect(inspector(page).getByRole("heading", { level: 1 }), what).toHaveText(heading);
+    await expect(name, what).toHaveText(heading);
     await tool("Select", what);
   }, "a device chosen");
 
@@ -429,27 +431,26 @@ test("With the ruler, a zone, a route, a survey note, an alignment and a chosen 
   }, "a survey note");
   await answered(page, () => pressIn(inspector(page), "Save survey note"));
 
-  // A two-point alignment with one point picked.
+  // A two-point alignment with one point picked. Where the window is narrow the field is out of sight while the
+  // drawing's points are chosen (`project-drawing` covers that).
+  if (await page.evaluate(() => window.innerWidth <= 850)) return;
   await press(page.locator(".app-header .brand"));
   await clearMap(page);
   await press(sidebar(page).locator(".plan-select"));
   await pressIn(inspector(page), "Two-point alignment");
   await mapStill(page);
-  const [at, width] = await page.evaluate(() => {
+  const at = await page.evaluate(() => {
     const plan = document.querySelector(".physec-plan-image").getBoundingClientRect();
-    return [[plan.left + plan.width * 0.35, plan.top + plan.height * 0.55], window.innerWidth];
+    return [plan.left + plan.width * 0.35, plan.top + plan.height * 0.55];
   });
   await page.mouse.click(...at);
   const picked = page.locator(".alignment-points .picked");
   await expect(picked).toHaveCount(1);
-  // On a phone the field is out of sight while the drawing's points are chosen.
-  if (width > 850) {
-    await searched(async (what) => {
-      await expect(picked, what).toHaveCount(1);
-      await expect(found(page).locator(".property-actions")).toBeHidden();
-    }, "an alignment");
-    await expect(picked).toHaveCount(1);
-  }
+  await searched(async (what) => {
+    await expect(picked, what).toHaveCount(1);
+    await expect(found(page).locator(".property-actions")).toBeHidden();
+  }, "an alignment");
+  await expect(picked).toHaveCount(1);
 });
 
 test("Escape in the field, in the results, on the card and in the list of maps closes what is open there and leaves a zone half drawn; Escape on the map does as before (E07-REQ-36)", async ({ page, playwright }, testInfo) => {

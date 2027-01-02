@@ -126,6 +126,8 @@ test("Every control of an Editor: each that changes the project adds one entry n
   /** The plan chosen on the ground floor, with nothing open, being drawn or typed. */
   const reset = async () => {
     await closeWindows();
+    // Escape in the search stays there (E07-REQ-36): this one is for the workspace.
+    await page.evaluate(() => { if (document.activeElement?.closest(".address-search")) document.activeElement.blur(); });
     await page.keyboard.press("Escape");
     const list = buildings(page);
     for (const name of ["Cancel", "Close", "Done"]) if (await list.getByRole("button", { name, exact: true, includeHidden: true }).count()) await pressIn(list, name);

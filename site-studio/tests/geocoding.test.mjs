@@ -49,12 +49,13 @@ export const NEVER_SENT = [
   'Yard north of 41.889800 and west of 87.636600', 'Werk 41,8898 Nord 87,6366 Ouest', '北纬41.8898 东经87.6366', 'шир. ٤١٫٨٨٩٨ долг. ٨٧٫٦٣٦٦',
   '41.8898/-87.6366', '41.8898|-87.6366', '41.8898;-87.6366', '<41.8898> <-87.6366>', '41.8898,-87.6366.', '@41.8898,-87.6366,17z', '4​1.8898, -87.6366 !',
   '41 53 23 N 87 38 12 W office', 'door at N41 53.390 W087 38.196', '41.88 N the yard 87.63 W', 'yard N 41.88 fence W 87.63', '41 and 87',
+  'gate 41,88 87,63', 'gate -87,636 yard', 'yard -87.63', '41° near 87° tower', 'g.co/kgs/AbCd', 'maps.example.de/@41,-87',
   '16T 448251 4636981', '16TDM4825136981', '448251 4636981', '+41 -87 +12', '41\' 53"',
 ];
 const SENT = [
   '60606', '12 W 34th Street', '233 S Wacker Drive, Chicago', 'Hauptstraße 3, 10115 Berlin', '100 N 200 W, Provo', 'SE1 7SS', 'N1 1AA', 'SW1A 1AA',
   '60606-1234', '00-950', '01310-100', '100-0001', 'N41', 'Calle 1º de Mayo', 'Calle 5 N° 23, Springfield', '5 Long Street', 'Lat Phrao 71',
-  'St. John\'s Wood', '1,000 Oaks Boulevard', 'Building 2, 14.5 Mile Road', 'Test Hall', '8FWC2345+G6',
+  'St. John\'s Wood', 'Rue Made-up 12,14, 75001 Paris', 'Unit 3, 12-14 High Street', 'A/B Made-up Yard', '1,000 Oaks Boulevard', 'Building 2, 14.5 Mile Road', 'Test Hall', '8FWC2345+G6',
 ];
 
 test('what looks like coordinates or a map link is not read and not sent; a postcode and a street are (E07-REQ-33, INV-4)', async t => {
