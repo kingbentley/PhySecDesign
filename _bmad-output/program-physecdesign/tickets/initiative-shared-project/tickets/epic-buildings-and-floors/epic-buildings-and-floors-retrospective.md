@@ -87,3 +87,7 @@ Open items:
 - Known from the orchestrating session alone: the time the server tests take, and that the cut texts were first seen in the walk. The random runs of two people are in the walk's record, in part 5's result file.
 - The improvements are text and were not tried.
 - The product owner has made none of these choices. Nothing here changes a standing rule.
+
+## After the first full run of CI
+
+Three of the story's new browser tests failed in `webkit-iphone`, each time, and no other test of the run did: one in `delete-floor.spec.mjs` and two in `project-floors.spec.mjs`. The page was right; the tests looked for the list or the properties where a phone had put them away. All three fail the same way in Chromium at a phone's size, which nobody had run. `site-studio/TESTING.md` now says how.

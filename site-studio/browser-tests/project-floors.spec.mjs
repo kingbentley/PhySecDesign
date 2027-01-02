@@ -160,7 +160,8 @@ test("A wall begun while the chosen floor is read keeps the floor shown, and the
   gate.release();
   await expect(floorLine(page)).toHaveText("First floor can be opened now.");
   await expect(walls(page)).toHaveText(["Wall 1"]);
-  await expect(inspector(page).getByRole("button", { name: "Save wall" })).toBeVisible();
+  // A phone has the properties out of sight.
+  await expect(inspector(page).getByRole("button", { name: "Save wall", includeHidden: true })).toHaveCount(1);
   await choose(page, "First floor");
   await expect(walls(page)).toHaveText(["Wall 2"]);
   await expect(floorLine(page)).toHaveText("");
@@ -556,8 +557,11 @@ test("Three floors, each with every kind of item and coverage shown: going from 
   const names = ["Ground floor", "First floor", "Second floor"];
   for (const n of [0, 1, 2, 1, 0, 2]) {
     await choose(page, names[n]);
-    await showBuildings(page);
-    await expect(floorRow(page, names[n])).toHaveAttribute("aria-current", "page");
+    // A phone closes the list as the floor opens, which is after it has been read.
+    await expect(async () => {
+      await showBuildings(page);
+      await expect(floorRow(page, names[n])).toHaveAttribute("aria-current", "page", { timeout: 1000 });
+    }).toPass(SOON);
     await expect(walls(page)).toHaveText([`Wall ${n + 1}`]);
     await expect(sidebar(page).locator(".route-sidebar-list button > span")).toHaveText([`Route ${n + 1}`]);
     await expect(sidebar(page).locator(".zone-sidebar-list button > span")).toHaveText([`Zone ${n + 1}`]);
