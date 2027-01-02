@@ -50,6 +50,20 @@ export const SHARED_PROJECT_MESSAGES = {
   wasDeleted: (name, who) => `${name} was deleted by ${who}.`,
   deletedUnsaved: (name, who, count) => `${name} was deleted by ${who}. ${count === 1 ? '1 item on it is' : `${count} items on it are`} not saved.`,
   deletedTitle: name => `${name} was deleted`,
+  // Version 6 story 2.6, part 5: unsaved work on a deleted floor, added again as a new one (E06-REQ-61 to 65).
+  addAgain: count => (count ? `Add it again as a new floor, with ${count === 1 ? '1 item' : `${count} items`}` : 'Add it again as a new floor'),
+  addedAgain: name => `${name} was added again and is being saved.`,
+  mayBeSavedBefore: 'Some of it may have been saved before the floor was deleted.',
+  addAgainOver: 'There is nothing here to add again any more. Close this window.',
+  addAgainViewer: 'You can no longer change this project, so nothing was added.',
+  addAgainBusy: 'Finish or cancel what you are doing there, and wait for what is being saved, then add it again.',
+  addAgainTyped: 'First choose \u201cSave again\u201d in the list of unsaved items, or type the value again: a text that you typed is not taken in yet.',
+  addAgainMissing: 'It cannot be added again, as something on it names a device that is not on this page. Copy what is there instead.',
+  addAgainFailed: 'It could not be added again. Nothing was changed.',
+  // Remove, of a new floor or building that has something on it: what is on it goes with it.
+  removeQuestion: name => `Remove \u201c${name}\u201d?`,
+  removeWhat: 'What is on it is not saved, and is removed with it. This cannot be undone.',
+  removeYes: { floor: 'Remove floor', building: 'Remove building' },
   showNotSaved: count => (count === 1 ? '1 item not saved' : `${count} items not saved`),
   notSavedThere: 'What you have not saved on it:',
   copyAll: 'Copy all',
@@ -205,8 +219,8 @@ export function withName(project, item, id, name) {
  * `project` with a new floor, or a new building with its first floor, `floorId`, added at the end. A floor has `plan` and
  * nothing on it.
  */
-export function withAdded(project, { item, id, buildingId, floorId = id, name }, plan) {
-  const floor = { id: floorId, buildingId: item === 'building' ? id : buildingId, name: item === 'building' ? FIRST_FLOOR_NAME : name, plan, devices: [], routes: [], barriers: [] };
+export function withAdded(project, { item, id, buildingId, floorId = id, name, floorName = FIRST_FLOOR_NAME }, plan) {
+  const floor = { id: floorId, buildingId: item === 'building' ? id : buildingId, name: item === 'building' ? floorName : name, plan, devices: [], routes: [], barriers: [] };
   return { ...project, buildings: item === 'building' ? [...project.buildings, { id, name }] : project.buildings, floors: [...project.floors, floor] };
 }
 

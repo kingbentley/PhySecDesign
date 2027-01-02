@@ -10,8 +10,11 @@ import { allText } from './sync/unsavedText.js';
 import './sync/compare.css';
 import './sync/save-state.css';
 
-/** `rows` as `listed` of sync/unsavedList.js has them; `onLetGo` is not given to a person who may not edit. */
-export default function DeletedPanel({ rows, textOf, onLetGo, onClose }) {
+/**
+ * `rows` as `listed` of sync/unsavedList.js has them; `onLetGo` is not given to a person who may not edit. `again`,
+ * `{ label, press }`, adds the floor again as a new one (part 5), where that can be done.
+ */
+export default function DeletedPanel({ rows, textOf, again, onLetGo, onClose }) {
   const id = useId();
   const copying = useCopying();
   const [line, setLine] = useState('');
@@ -29,6 +32,7 @@ export default function DeletedPanel({ rows, textOf, onLetGo, onClose }) {
     <p role="status" className="save-reason">{line}</p>
     <div className="modal-actions">
       <button type="button" className="ui-button ui-button-secondary compare-done" onClick={onClose}>{TEXT.close}</button>
+      {again && <button type="button" className="ui-button ui-button-primary compare-action" onClick={() => setLine(again.press() ?? '')}>{again.label}</button>}
       {onLetGo && <button type="button" className="ui-button ui-button-danger compare-action" onClick={() => setLine(onLetGo() ?? '')}>{TEXT.letAllGo}</button>}
     </div>
   </div>;

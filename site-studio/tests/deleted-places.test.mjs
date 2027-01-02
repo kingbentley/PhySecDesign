@@ -21,7 +21,7 @@ const { takeLabels, withItem, withNumbers, withTakenIn } = await import('../src/
 const { wholeProject } = await import('../src/floorLoaded.js');
 const { goneFloor, liveProject, rowsOn, withoutPlaces } = await import('../src/deletedPlaces.js');
 const { notSaved, CONFLICT, UNSAVED } = await import('../src/sync/saveState.js');
-const { REASONS } = await import('../src/sync/unsavedReasons.js');
+const { REASONS, waitingFor } = await import('../src/sync/unsavedReasons.js');
 const { refusalBody } = await import('../shared/refusal.ts');
 const { NO_ANSWER } = await import('../src/admin/postJson.js');
 const { buildBOM } = await import('../src/materials.js');
@@ -448,18 +448,19 @@ describe('a floor leaves the page by `onPlaces` alone', () => {
   });
 });
 
-test('a refusal says nothing of a deletion where the store did not have the floor as the request was made (ruling 7)', async () => {
+test('nothing is sent on a floor that the store does not have, so no refusal can mark it deleted (E06-REQ-63)', async () => {
   const made = page();
   const id = uuid();
   await made.edit(project => withAdded(project, { item: 'floor', id, buildingId: BUILDING, floorId: id, name: 'Cellar' }, createBlankPlan()));
   await made.answer(NO_ANSWER);
   const wall = barrier();
   await made.edit(addWall(id, wall));
-  assert.equal(made.sent.length, 2);
-  // A check tells that the floor is saved, and then the answer comes that the store gave before it had it.
+  assert.deepEqual([made.sent.length, made.row('obstruction', wall.id).reasons], [1, [waitingFor('Cellar')]]);
+  // A check tells that the floor is saved: the wall goes, and a refusal of it now says that the floor was deleted since.
   await made.news([{ at: '2026-12-24T12:00:01.000Z', by: BOB, changed: { buildings: [], floors: [{ id, version: 1, buildingId: BUILDING, name: text('Cellar') }], items: [] }, deleted: [] }]);
+  assert.equal(made.sent.length, 2);
   await made.answer(notFound('changes.0.floorId'));
-  assert.deepEqual([made.places, made.has(id), made.row('obstruction', wall.id).reasons], [[], true, [REASONS.refused]]);
+  assert.deepEqual([made.places.map(place => place.id), made.row('obstruction', wall.id).reasons], [[id], [REASONS.floorDeleted]]);
 });
 
 describe('a new floor refused for its name goes again once the floor that had it is deleted (E06-REQ-49)', () => {

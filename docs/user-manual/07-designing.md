@@ -152,13 +152,23 @@ A Viewer can open the window and **Copy** from the list, but cannot choose: "You
 | "Other people’s changes cannot be loaded at the moment. Reload the page to see the latest." | The installation answers, but the page cannot read the answer. Reload the page. Copy what is not saved first. |
 | "Other people’s changes cannot be loaded at the moment." | The installation is busy with something such as an update. Wait: the line goes when the changes load again. |
 
+## Floors are loaded when you open them
+
+A project opens with its first floor. Another floor is loaded when you first select it, and stays loaded until you close the page or load it again.
+
+- A floor that you have not opened says **Not opened yet** in the list on the left, often with its number of devices. The number goes when someone else changes a device there.
+- When you select it, the floor that you are on stays while the other one comes, and a line above the map says "Opening *floor*…". If you have started something in the meantime, such as a drawing, the page stays where you are and says "*floor* can be opened now."
+- "*floor* cannot be loaded at the moment. Choose it again to try again." means just that. Without a connection a floor that you have not opened cannot be opened.
+- The project schedule, **Materials**, **Capacity**, a report of all floors and the project file need every floor. They load the floors that are missing first, say how many they have, such as "Loading every floor: 3 of 12.", and show or make nothing before all are there.
+- Devices and cable routes of the whole project are counted only once every floor has been opened.
+
 ## Add buildings and floors
 
 1. On the left, select **Manage** beside **Project**.
 2. Make your changes:
    - To add something, select **Add building** or **Add floor**, type a name, and select **Add**. A new building comes with its "Ground floor".
    - To change a name, select the pencil beside it, type the new name, and select **Save**.
-   - A saved floor or building cannot be removed yet.
+   - To delete a floor or a building, see [Delete a floor or a building](#delete-a-floor-or-a-building).
 3. Select **Done**.
 
 The form closes as soon as you select **Add** or **Save**, and the list shows **Saving** beside the name until it is saved. A new floor says "Can be opened once it is saved." When it is saved, it opens by itself if you have not started anything else meanwhile.
@@ -167,7 +177,7 @@ If a name cannot be used, the form stays open and says why, for example "A floor
 
 - Select it in that list. Its form opens with your name in it. Type another name and select **Save**. To try the same one again, select **Save** as it is. Where the name is marked **Conflict**, the pencil opens the comparison instead: see [When you both changed the same item](#when-you-both-changed-the-same-item).
 - To give up a new name for an existing item, type the saved name again. The form shows it as **Saved name**.
-- A new building or floor that was refused, or never sent, has a **Remove** button (a waste bin) under **Manage**. Removing a building removes the floors waiting in it. One that may have been saved cannot be removed, but you can correct its name.
+- A new building or floor that was refused, or never sent, has a **Remove** button (a waste bin) under **Manage**. Removing a building removes the floors waiting in it. Where there is something on it that is not saved, such as on a floor that was added again, the page asks first, as that goes with it. One that may have been saved cannot be removed, but you can correct its name.
 
 If the form says "someone else changed this.", the other name is now shown. Select **Save** again to replace it with yours.
 
@@ -176,6 +186,48 @@ If the form says "someone else changed this.", the other name is now shown. Sele
 A new floor has no drawing or equipment. Select a floor on the left to work on it.
 
 On a phone, a card covers part of the list after you add a floor. Select a floor that has a drawing to make the card go away.
+
+## Delete a floor or a building
+
+An Editor can delete a floor that has nothing on it, and a building that has no floors. A Viewer cannot delete. It cannot be undone.
+
+1. Select **Manage**, then the waste bin beside the floor or the building (**Delete** with its name).
+2. Read the question and select **Delete**, or **Cancel**.
+
+**It worked when** the page says "*name* deleted." and it has gone from the list. If it was the floor that you were on, the next floor in the list opens.
+
+A floor is empty when it has no device, cable route, wall, obstacle, zone and survey note. Layers that you hide still count. The place of its drawing and its analysis settings are deleted with it. Delete a building's floors before the building.
+
+| The page says | What it means and what to do |
+| --- | --- |
+| "“*floor*” was not deleted. It holds 2 devices and 1 wall:" with their names, and "and 14 more" | Something is on it. Nothing was deleted. Delete what can be deleted first. In this version a device or a survey note that is saved cannot be deleted, so a floor with one cannot be. |
+| "“*building*” was not deleted. It has 2 floors:" with their names | Delete its floors first. |
+| "A project keeps at least one floor." or "A project keeps at least one building." | The last one stays. |
+| "Something on this floor is not saved yet. Wait until it is, or let it go, then delete the floor." (or "in this building") | Wait for **Saved**, or finish or cancel what you started there. |
+| "“*name*” was not deleted: it was renamed in the meantime." | Someone renamed it. Look at it, and delete it again if you still want to. |
+| "*name* was deleted already." | Someone else deleted it first. |
+| "It is not known yet whether *name* was deleted. This page asks again by itself." | The installation has not answered. Keep the page open. If you close the page, look in the list when you open it again. |
+
+A floor or building can be deleted only while you are connected.
+
+## When someone deletes a floor or a building
+
+A floor that you are not on, and on which nothing of yours is unsaved, goes from the list by itself. A floor that you are on stays, marked "Deleted by *name*" (a Viewer reads "someone else"), and a line above the map says "*floor* was deleted by *name*. Nothing more can be saved on it. Choose another floor." It goes from the list once you open another floor.
+
+What you typed, drew or placed there and had not saved stays, and is listed as "not saved: its floor was deleted." (or "its building"). The line above the map and the list on the left then have a button such as **3 items not saved**. It opens the window "*floor* was deleted".
+
+| Button | What it does |
+| --- | --- |
+| **Copy**, **Copy all** | Copies your values as text. |
+| **Add it again as a new floor** (with the number of items) | For an Editor. Makes a new floor with the same name, the place of its drawing, its analysis settings and everything that you still have on it. |
+| **Let it all go** | Drops all of it. Nothing is sent. |
+| **Close** | Closes the window and keeps everything as it is. |
+
+The floor that is added again is a new one. Its devices get new numbers from the installation. If its building was deleted too, it goes into the building of that name, or into a new one with that name. The page says "*floor* was added again and is being saved.", and opens the floor once it is saved, unless you have started something else. Where a save of yours had no answer before the floor was deleted, the page also says that some of it may have been saved before.
+
+- The new floor is saved first, and then what is on it. Until then each item says "Waiting for *floor* to be saved.", and the floor cannot be opened.
+- If the floor cannot be saved, for example because another floor has that name by now, it stays **Unsaved** with the reason. Change its name under **Manage**.
+- "Finish or cancel what you are doing there, and wait for what is being saved, then add it again." means that you are still drawing or typing on that floor, or a save is on its way.
 
 ## Find the property on the map
 

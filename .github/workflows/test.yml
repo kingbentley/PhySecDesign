@@ -25,7 +25,9 @@ concurrency:
 jobs:
   site-studio:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # The server tests alone take 13 to 17 minutes since version 6 story 2.6, and the job was cancelled at 20 with no
+    # test failed (2027-01-02).
+    timeout-minutes: 40
     defaults:
       run:
         working-directory: site-studio

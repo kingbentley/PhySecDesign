@@ -339,8 +339,17 @@ async function run(seed: number, tally: Record<string, number>) {
     if (!keptRows(storage, project).length) return;
     const before = count(storage);
     const rows = keptRows(storage, project);
+    /** The floors that are gone as this page knows: a page that has yet to hear of it puts back, and the store refuses. */
+    const knownGone = new Set([...goneFloors].filter((id) => page.queue.isOnDeleted({ item: "floor", id }) || !page.project().floors.some((floor) => floor.id === id)));
     const answer = page.putBack(storage);
     counted("pressed");
+    // Nothing of an edit on a deleted floor is put back or called saved: it stays.
+    for (const row of rows) {
+      const { item, floorId } = row.edit as { item: string; floorId: string | null };
+      if (item === "building" || item === "floor" || !floorId || !knownGone.has(floorId)) continue;
+      if (!answer.left.has(rowId(row))) wrong.push(`${item} ${row.id} of a deleted floor does not stay in the offer`);
+      else counted("stays as its floor is deleted");
+    }
     counted("put back", answer.put);
     counted("compared", answer.compared);
     counted("saved after all", answer.saved.length);
@@ -442,6 +451,16 @@ async function run(seed: number, tally: Record<string, number>) {
   const splitKey = (key: string) => ({ item: key.split(" ")[0]!, id: key.split(" ")[1]! });
   const keptEdits = () => [...storage.data.values()].flatMap((text) => (parseKept(text)?.edits ?? []) as Kept[]);
 
+  /** The floors that B has deleted (version 6 story 2.6, E06-REQ-66). */
+  const goneFloors = new Set<string>();
+  function deleteFloor() {
+    const floor = pick(store.floors);
+    if (!store.removeFloor(floor.id)) return;
+    goneFloors.add(floor.id);
+    counted("floor deleted");
+    log.push(`B deletes floor ${floor.id}`);
+  }
+
   function replace(tab: { page: Page; who: number }) {
     if (!tab.page.keep(storage)) { counted("not kept"); return; }
     for (const row of keptRows(storage, project)) {
@@ -495,7 +514,7 @@ async function run(seed: number, tally: Record<string, number>) {
 
   const acts = [
     ["edit", 26], ["serve", 16], ["deliver", 15], ["arrive", 3], ["read", 7], ["pass", 5], ["resume", 3], ["colleague", 9],
-    ["replace", 6], ["open", 6], ["putBack", 8], ["storage", 4], ["hear", 8], ["choose", 10],
+    ["replace", 6], ["open", 6], ["putBack", 8], ["storage", 4], ["hear", 8], ["choose", 10], ["deleteFloor", 2],
   ] as const;
   const total = acts.reduce((sum, [, weight]) => sum + weight, 0);
   for (let step = 0; step < STEPS; step += 1) {
@@ -516,6 +535,7 @@ async function run(seed: number, tally: Record<string, number>) {
     else if (act === "putBack") putBack(tab);
     else if (act === "hear") await hear(tab);
     else if (act === "choose") await choose(tab);
+    else if (act === "deleteFloor") deleteFloor();
     else {
       storage.state.mode = pick(["ok", "ok", "ok", "ok", "ok", "throws", "full", "keeps nothing", "written, then unreadable", "unreadable"]);
       log.push(`storage ${storage.state.mode}`);
@@ -561,7 +581,7 @@ describe("Put back, in random orders", () => {
     for (let seed = FROM; seed < FROM + RUNS; seed += 1) await run(seed, tally);
     // The run reaches what it is for.
     for (const what of ["taken over", "pressed", "put back", "saved after all", "checked", "news waiting", "left: changed", "left: later", "left: mine", "left: deleted", "not kept",
-      "compared", "own values chosen", "all shown as saved"]) expect(tally[what] ?? 0, what).toBeGreaterThan(RUNS / 50);
+      "compared", "own values chosen", "all shown as saved", "floor deleted", "left: floorDeleted", "stays as its floor is deleted"]) expect(tally[what] ?? 0, what).toBeGreaterThan(RUNS / 50);
     // The rarer ends of a comparison.
     for (const what of ["let go", "added again", "deleted by choice", "kept after a deletion", "value added again", "press refused: changed", "press refused: inUse"]) expect(tally[what] ?? 0, what).toBeGreaterThan(RUNS / 100);
     // A conflict of each kind of item was ended.

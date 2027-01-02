@@ -1,0 +1,94 @@
+---
+title: "Unsaved work on a deleted floor can be added again, and the whole is described"
+ticket: 5
+status: done
+interactive: false
+review: "the builder's own reading; the separate review that the ticket asks for is still to be done by a fresh agent"
+baseline_revision: "f09617d1c129fea67c4d01325aef38ece620fab2"
+---
+
+# Unsaved work on a deleted floor can be added again, and the whole is described: result
+
+Paths are under `site-studio/`. The window of a deleted floor with unsaved work has "Add it again as a new floor". The page puts a new floor on with everything that it has on the deleted one, each under a new identifier, and only then gives up the old floor's work, in one step. Additions on a floor that the store does not have wait for the floor. A kept edit on a deleted floor stays in the offer. The manual says how floors are loaded and deleted. No server file and nothing in `shared/` changed.
+
+## What is where
+
+- `src/floorAgain.js` (new: the floor that is made from the deleted one, its building, the new identifiers and device numbers), `src/sync/saveQueue.js` (`addAgain`; `claim` and `giveUp`, which `letGo` and `addAgain` share; an addition waits for its floor; the name of a new building's first floor goes with the building's addition; `hasGone`), `src/App.jsx`, `src/DeletedPanel.jsx`, `src/FloorManager.jsx` (Remove asks first where something goes with it), `src/account/putBack.js` (`deletedUnder`), `src/projects/projectChanges.js`, `src/projects/sharedProject.js` (the words, `withAdded` with the floor's name), `src/sync/itemKinds.js` (`floorKinds`).
+- `docs/user-manual/`: chapters 5 to 9, `COVERAGE.md`, the edition line, the picture of the list of buildings and floors, and the PDF.
+
+## Requirements
+
+| ID | Verdict | Evidence |
+| --- | --- | --- |
+| E06-REQ-61 | met | `tests/floor-again.test.mjs` (every kind that a floor holds, no old identifier anywhere, a name alone, pressed twice, busy); `server-tests/project-floor-again.test.ts` (the store's values are the page's, numbers from the server); `browser-tests/project-floor-again.spec.mjs` at 1280 and 375, by keyboard, three cameras and a route placed without a connection |
+| E06-REQ-62 | met | unit (a new building; the one of that name in other letters); server (two floors of a deleted building into one new building) |
+| E06-REQ-63 | met | unit (no answer; name taken; project full; corrected, all go; after a reload, by kept edits put back); `tests/deleted-places.test.mjs`; browser (name taken, at both widths) |
+| E06-REQ-64 | met | unit (the page throws as it draws; does not draw; the role goes; on its way): the old floor and every row as they were, nothing sent |
+| E06-REQ-65 | met | unit (one device of the new floor refused: it and the route on it stay, the rest is saved); browser (the floor refused for its name) |
+| E06-REQ-66 | met | `tests/put-back.test.mjs`, `tests/floor-again.test.mjs`; `server-tests/put-back-random.test.ts`, which now deletes floors; browser (another member signs in: Put back leaves them, Copy, Discard) |
+| E06-REQ-67 | met | `server-tests/project-floor-again.test.ts`: one floor and each one of the last two, both orders, the answer of neither, either or both lost (16 cases, the queue and its deletion on the project's room); browser (the last two) |
+| E06-REQ-68 | met, steps not followed by hand | the manual; the quoted texts against the source; the steps of deletion run once in the app and their texts read; the PDF built (90 pages), pages 64 to 69 looked at |
+
+"The whole", first line of Done when: `browser-tests/project-floor-again.spec.mjs`, two people, three buildings and ten floors, at 1280 and 375: one reading at opening, each other floor asked for once, the schedule, the report of all floors and the project file hold all ten; Materials and Capacity open without a further reading. The rest of the walk is the orchestrator's.
+
+What is on its way or looked for on the old floor refuses the press, with a line. A save without an answer is given up with the rest, and the page says that some of it may have been saved. Undo and redo: a shared project has none, so no earlier step can bring an old identifier back.
+
+## Rulings (Claude, accepted on the product owner's instruction, 2027-01-02)
+
+29. Ruling: the queue takes the step itself (`addAgain`): it checks as "Let it all go" does, has the page draw the new floor while it sends and judges nothing, and only then gives up the old floor's work. Cost if wrong: one method.
+30. Ruling: a floor added again is opened only once the store has it, as every new floor (E03-REQ-47), and then as one that was added (E03-REQ-50). "Go to" for an item on it goes to the floor's row. Cost if wrong: `accepted-limits.md`, story 2.6, row 28.
+31. Ruling: "Remove" of a new floor or building that has something unsaved on it asks first. Before this part such a floor could hold nothing, and one press would now drop all of it. Cost if wrong: one press more.
+32. Ruling: the button counts the items that a floor keeps in lists. A drawing's place and the analysis settings go too and are not counted; nor does the button say "with 0 items". Cost if wrong: one line.
+33. Ruling: "busy" is what is on its way or looked for, and what is begun (a shape, a note, a typed value, a name in a form), and a text kept since the role was lost. Cost if wrong: one press more.
+34. Ruling: where something on the floor names an item that is not on it, nothing is added and the page says so. No way to this is known: a device cannot be deleted in a shared project. Cost if wrong: `deferred-work.md`.
+35. Ruling: "the building of that name" is the first on the page, not deleted, by the store's own rule for one name, saved or not. A new building's first floor is sent under the floor's name, not "Ground floor". Cost if wrong: one line of `floorAgain.js`.
+36. Ruling: a kept edit is on a deleted floor where the page knows of the deletion, or where the project, read after the edit was kept, has no such floor and no kept addition makes it. A kept addition of the deleted floor itself stays too. Three expectations of `put-back` changed from "what it belongs to is not in the project" to this. Cost if wrong: row 32.
+37. Ruling: the list of requests made on a saved floor (`madeOnSaved`, story 3) is taken out. With additions waiting for their floor, no request is made on a floor or in a building that the store does not have. Cost if wrong: a floor marked deleted one check too early.
+38. Ruling: a new floor in a deleted building that is let go takes with it all that the queue knows of it. Cost if wrong: none seen.
+39. Ruling: `known` answers nothing for what is on a deleted floor, as `saved` and `mayHold` did already. Cost if wrong: one condition.
+40. Ruling: the random runs with floors added again are runs of their own (as ruling 28), and no least number asks for a route added again or for a second building of a deleted one's name, which too few runs reach. Fixed tests have both.
+41. Ruling: two changes to the model of the random runs, each for a failure that was the model's and happens without this part: what was let go and stayed on the page as it was, set to the same value, is no edit in the deletion runs too (seeds 823 and 2465); and a page that was just drawn is looked at only once what that has the queue judge is judged (seeds 283 and 1735). Seed 283 failed the same way on the source from before.
+
+## Found while building, and fixed
+
+| Found by | What | Fix |
+| --- | --- | --- |
+| the new random runs | A new floor in a deleted building, let go with "Let it all go" (story 3's code): its drawing's place was taken for deleted by the person. It could hold nothing before this part | ruling 38 |
+| the put-back runs, with floors deleted | A kept addition of a floor that the page had dropped as deleted was taken out of the browser and then not taken up by the page: lost | ruling 36, `hasGone` |
+| ten times the seeds, seed 672 (also on the source from before) | After "Let it all go", `known` said that the store held the drawing's place as the page had it | ruling 39 |
+
+## Faults put in
+
+Run once each, then taken out.
+
+| Fault | Failed |
+| --- | --- |
+| A route that keeps its old devices | 6 unit tests, 2 server tests of `project-floor-again` |
+| The old floor let go first | 11 unit tests, 2 server tests, the random run |
+| An item sent before its floor | 6 unit tests. The server tests answer at once and do not see it |
+| A kept edit of a deleted floor called saved | 1 unit test, the put-back runs |
+
+## Random runs with ten times the seeds
+
+2,500 orders of 220 steps each of: the floor runs (story 2), all passed; the deletion runs (story 3); the runs with floors added again. The first run found the faults of the table above and of ruling 41. The second, after the fixes: 22 of 30 ranges of 250 passed, and 8 failed on a least number alone, which is set for one range (`deleted floor kept as shown` 25 or 29 of 30; `deletion learned from a reading` or `first floor of a new building that the store no longer has` 0 of 1). No check of a run failed.
+
+## Older tests changed
+
+`tests/deleted-places.test.mjs`: ruling 7's test had an item sent on a floor that was not saved, which now waits. `tests/put-back.test.mjs` and `server-tests/put-back.test.ts`: ruling 36. `server-tests/put-back-helpers.ts` takes `onPlaces` and can delete a floor.
+
+## Tests run
+
+Container, `workerd`, Chromium. Nothing on Cloudflare. Type check: no error. Build: succeeded. Unit tests: 2,649, of which 2,641 passed and 8 skipped (`tests/floor-again.test.mjs` alone: 21). `test:sites`: 4 passed.
+
+- Server: `project-place-deletion*`, `project-news-random*`, `project-floors-random`, `project-conflict-random`, `put-back*`, `project-kept-random`, `project-save*`, `project-floor*`: 512 tests in 28 files, all passed.
+- Browser, on the last build but for a comment, one run at a time: `project-floor-again` 8; `project-deleted-floor delete-floor` 21; `conflict project-news-changes` 52; `put-back view-only` 35; `every-control` 1; all passed.
+- Browser, on a build before the last small edits (the look of the question of Remove, and `known`): `project-floors project-changes shared-project shared-classes` 73; `another-account unsaved-list` 53; `kept-offer every-control` 32; all passed.
+- One run of `put-back view-only every-control` together was stopped by the 590 s limit; its servers were stopped by their process ids and the files were run in two runs.
+
+## Not checked
+
+- WebKit (not installed here); a real screen reader; a finger; Cloudflare.
+- The walk through the app for the lines of Done when after the first (the orchestrator's).
+- The manual was not followed step by step by hand.
+- In a browser: a Viewer at the window of a deleted floor (a unit test has the queue's refusal, and the page gives no button); the new floor in a new building; a note with photos.
+- The other browser files, which are left to CI.

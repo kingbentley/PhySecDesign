@@ -144,7 +144,8 @@
 // (`learnGone`). From then on nothing is sent for it: an addition there is refused, and an edit of what was there is
 // another's deletion (`stopIfGone`). The queue takes one off the page only when nothing of it is unsaved and the page
 // says that it neither shows it nor has anything begun there (`judgePlaces`), with what the queue knows of it. The
-// person's `letGo` is the one way that unsaved work there is given up.
+// person's `letGo` is the one way that unsaved work there is given up, and `addAgain` the one way that it goes on, as new
+// items on a new floor (part 5; floorAgain.js). An addition on a floor that the store does not have waits for the floor.
 //
 // It tells the page which items are not saved, how each stands and why (`onStates`). It keeps nothing in the browser and
 // shows nothing.
@@ -333,11 +334,6 @@ export function createSaveQueue({ items, unloaded = [], onFloor, onDeviceNews, o
   /** The keys of the items whose open request is to be sent again now, and of those that are to be looked for now. */
   const due = new Set();
   const lookFor = new Set();
-  /**
-   * The requests made when the store had the floor or building that they are for. Of another, "not found" says nothing of a
-   * deletion: its floor may only have arrived since (an addition without an answer).
-   */
-  const madeOnSaved = new WeakSet();
   /** The building or floor that a change is on or in, which the store has to have, as `{ item, id }`, or null. */
   const placeOfChange = change => {
     if (ITEM_KINDS[change.item].isName) {
@@ -374,7 +370,7 @@ export function createSaveQueue({ items, unloaded = [], onFloor, onDeviceNews, o
   const unsettled = new Set();
   let onItsWay = null;
   let [toldRows, toldWaiting] = ['', '[]'];
-  let [isOpen, running] = [false, false];
+  let [isOpen, running, isHolding] = [false, false, false];
   /** Why the queue stopped, one of the names in `REASONS`, or null. */
   let stopped = null;
   /** How often it was told to go on, by an edit or by `resume`. */
@@ -400,10 +396,16 @@ export function createSaveQueue({ items, unloaded = [], onFloor, onDeviceNews, o
   const isRefused = ({ refused, wanted }) => Boolean(refused) && sameValue(refused.values, wanted);
   /** The items that the values `values` of an item of the kind `item` name, as the queue has them. */
   const namedBy = (item, values) => (ITEM_KINDS[item].names?.(values) ?? []).map(id => entries.get(itemKey({ item: ITEM_KINDS[item].namesKind ?? 'device', id })));
-  /** The item that `change` names and the store does not hold yet, which the change waits for, or undefined. */
-  const awaited = (entry, change) => (change && change.action !== 'delete'
-    ? namedBy(entry.item, change.values).find(named => named && named.held === null)
-    : undefined);
+  /**
+   * The item that `change` waits for, as the store does not hold it yet, or undefined: one that it names, or, of an
+   * addition on a floor, that floor (version 6 story 2.6, E06-REQ-63).
+   */
+  const awaited = (entry, change) => {
+    if (!change || change.action === 'delete') return undefined;
+    const floor = change.action === 'add' && !ITEM_KINDS[entry.item].isName && entry.floorId ? floorEntry(entry.floorId) : undefined;
+    if (floor && floor.held === null) return floor;
+    return namedBy(entry.item, change.values).find(named => named && named.held === null);
+  };
   /** Whether `values` names an item that the page does not have. */
   const namesMissing = (item, values) => namedBy(item, values).some(named => !named?.object);
   /** The key of the item that the addition of `entry` makes besides it, or undefined. */
@@ -416,7 +418,8 @@ export function createSaveQueue({ items, unloaded = [], onFloor, onDeviceNews, o
    * page has, which cannot be renamed before the floor is saved; also where the building is known to be saved by now, as
    * the news of one answer may say before the floor's deletion is learned. Else of the additions that may have been made,
    * never of what the page has now: which of several made it is not known, so one that differs from the page counts, and
-   * the page's value stays unsaved.
+   * the page's value stays unsaved. This rests on no deleted floor or building being renamed on the page (FloorManager.jsx
+   * offers no form for one), which any later change has to keep.
    */
   const madeAs = entry => {
     if (!entry || entry.held !== null) return undefined;
@@ -657,18 +660,20 @@ export function createSaveQueue({ items, unloaded = [], onFloor, onDeviceNews, o
     ...pagePlaces.buildings.map(({ id }) => gone.get(itemKey({ item: 'building', id })))].filter(Boolean) : []);
 
   /**
-   * The person's "Let it all go" for the deleted floor or building (E06-REQ-46): every unsaved edit there is given up and
-   * taken off the page, and nothing is sent. Answers `{ refused }` and does nothing: 'over', it is not a deleted one on
-   * the page; 'viewer'; 'busy', something there is begun or on its way. Else `{ isDone: true }`. Called from a press.
+   * The unsaved items that giving up `isHere` would take, as `{ mine }`, or `{ refused }`: 'viewer', or 'busy', something
+   * there is begun or on its way. An item whose request has no answer is given up with the others: nothing of it can be
+   * made on a deleted floor any more. Called from a press, after `drawNow`.
    */
-  function letGo(place) {
-    if (!isOpen || isBroken || !gone.has(itemKey(place))) return { refused: 'over' };
-    drawNow();
+  function claim(isHere) {
     if (!mayEdit() || isBarred()) return { refused: 'viewer' };
-    const floors = new Set(place.item === 'floor' ? [place.id] : pagePlaces.floors.filter(({ buildingId }) => buildingId === place.id).map(({ id }) => id));
-    const mine = [...entries.values()].filter(entry => (entry.item === 'building' ? place.item === 'building' && entry.id === place.id : floors.has(entry.floorId)))
-      .filter(entry => unsettled.has(itemKey(entry)) || entry === onItsWay);
-    if (mine.some(entry => entry === onItsWay || looking.has(itemKey(entry)) || isInUse(entry))) return { refused: 'busy' };
+    const mine = [...entries.values()].filter(isHere).filter(entry => unsettled.has(itemKey(entry)) || entry === onItsWay);
+    return mine.some(entry => entry === onItsWay || looking.has(itemKey(entry)) || isInUse(entry)) ? { refused: 'busy' } : { mine };
+  }
+
+  /** Gives up the unsaved items `mine`, which are on a deleted floor or in a deleted building, and takes them off the page. Nothing is sent. */
+  function giveUp(mine) {
+    /** The new floors that go with what is given up: those that the store never had. */
+    const newFloors = [];
     for (const entry of mine) {
       const key = itemKey(entry);
       const { held, object, wanted } = entry;
@@ -680,7 +685,7 @@ export function createSaveQueue({ items, unloaded = [], onFloor, onDeviceNews, o
       if (ITEM_KINDS[entry.item].isName) {
         if (held === null) {
           // A new floor in a deleted building. It leaves the page as the deleted ones do (`onPlaces`).
-          entries.delete(key);
+          newFloors.push(entry.id);
           dropped.add(key);
           removed.push({ item: entry.item, id: entry.id });
           pagePlaces = { ...pagePlaces, floors: pagePlaces.floors.filter(({ id }) => id !== entry.id) };
@@ -697,9 +702,57 @@ export function createSaveQueue({ items, unloaded = [], onFloor, onDeviceNews, o
         entry.isGone = true;
       }
     }
+    // All that the queue knows of such a floor goes with it, as of a deleted one: nothing of it is taken for deleted by the
+    // person where the page still has the floor as it is given the project.
+    newFloors.forEach(forgetFloor);
     judgePlaces();
     tell();
+  }
+
+  /**
+   * The person's "Let it all go" for the deleted floor or building (E06-REQ-46): every unsaved edit there is given up and
+   * taken off the page, and nothing is sent. Answers `{ refused }` and does nothing: 'over', it is not a deleted one on
+   * the page; 'viewer'; 'busy', something there is begun or on its way. Else `{ isDone: true }`. Called from a press.
+   */
+  function letGo(place) {
+    if (!isOpen || isBroken || !gone.has(itemKey(place))) return { refused: 'over' };
+    drawNow();
+    const floors = new Set(place.item === 'floor' ? [place.id] : pagePlaces.floors.filter(({ buildingId }) => buildingId === place.id).map(({ id }) => id));
+    const { refused, mine } = claim(entry => (entry.item === 'building' ? place.item === 'building' && entry.id === place.id : floors.has(entry.floorId)));
+    if (refused) return { refused };
+    giveUp(mine);
     return { isDone: true };
+  }
+
+  /**
+   * The person's "Add it again as a new floor" (E06-REQ-61, 64). `show()` has the page draw the new floor with everything
+   * that it has on the deleted floor `floorId` (floorAgain.js), and give that to `take`; it throws, or answers false,
+   * where the page did not. Only then is the old floor's unsaved work given up, in the same step: so each item is at every
+   * moment on one of the two floors, and nothing is sent between. Answers `{ refused }` as `letGo` does, 'failed' among
+   * them, and has then done nothing; else `{ mayBeSaved }`, whether any of it may have been saved before the floor was
+   * deleted. Called from a press.
+   */
+  function addAgain(floorId, show) {
+    if (!isOpen || isBroken) return { refused: 'over' };
+    drawNow();
+    const floor = floorEntry(floorId);
+    const isOld = entry => entry.item !== 'building' && entry.floorId === floorId;
+    // With nothing unsaved left on it, it was added again or let go: there is nothing to add a second time.
+    if (!floor || !goneReason(floor) || !pagePlaces.floors.some(({ id }) => id === floorId) || ![...unsettled].some(key => isOld(entries.get(key)))) return { refused: 'over' };
+    const { refused, mine } = claim(isOld);
+    if (refused) return { refused };
+    const mayBeSaved = mine.some(entry => entry.asked || entry.unanswered.some(one => canStillArrive(entry, one)) || ['changedSince', 'deletedSince', 'used'].includes(entry.stuck));
+    isHolding = true;
+    let isShown = false;
+    try {
+      isShown = show() !== false && !isBroken;
+    } catch (error) {
+      console.error(error);
+    }
+    if (isShown) giveUp(mine);
+    isHolding = false;
+    void start();
+    return isShown ? { mayBeSaved } : { refused: 'failed' };
   }
 
   /**
@@ -1159,10 +1212,10 @@ export function createSaveQueue({ items, unloaded = [], onFloor, onDeviceNews, o
     }
     answered(entry);
     // The store has no such floor or building, which it had: it was deleted (version 6 story 2.6, E06-REQ-40). Of a change,
-    // only a name's says which: `item_not_found` names the item itself else.
+    // only a name's says which: `item_not_found` names the item itself else. That the store had it follows from the request
+    // having been made: nothing is sent on a floor, or in a building, that it does not have (`awaited`).
     const place = outcome.code === 'item_not_found' && (change.action === 'add' || ITEM_KINDS[change.item].isName) ? placeOfChange(change) : null;
-    const isDeletedPlace = place !== null && madeOnSaved.has(sending.request);
-    if (isDeletedPlace) learnGone(place.item, place.id, null);
+    if (place) learnGone(place.item, place.id, null);
     // What the answer shows of the sendings (the head of this file).
     if (saved || outcome.code === 'item_changed') leave(entry, () => true);
     else if (outcome.settled && outcome.code !== 'item_name_taken') leave(entry, one => one.request === sending.request);
@@ -1190,9 +1243,7 @@ export function createSaveQueue({ items, unloaded = [], onFloor, onDeviceNews, o
     } else if (outcome.settled) {
       // Refused, so not made: what the store holds of these values is as it was. One sent before may still arrive.
       stillTried(entry);
-      // Where the floor or building was not saved as the request was made, nothing says that it was deleted.
-      const said = place && !isDeletedPlace ? { code: 'refused' } : outcome;
-      entry.refused = { values: sent, reason: refusalReason(said, { item: entry.item, values: sent }), isFull: outcome.code === 'item_limit', isTooBig: outcome.code === 'item_floor_full', isNameTaken: outcome.code === 'item_name_taken' };
+      entry.refused = { values: sent, reason: refusalReason(outcome, { item: entry.item, values: sent }), isFull: outcome.code === 'item_limit', isTooBig: outcome.code === 'item_floor_full', isNameTaken: outcome.code === 'item_name_taken' };
     } else {
       stillTried(entry);
       stopped = stopReason(outcome);
@@ -1613,8 +1664,10 @@ export function createSaveQueue({ items, unloaded = [], onFloor, onDeviceNews, o
     if (!sending) {
       const toldBefore = told;
       let request = null;
+      // The name of a new building's first floor goes with the building's addition, as it has none of its own.
+      const key = change.action === 'add' && broughtBy(entry);
       try {
-        request = await requestFor(change);
+        request = await requestFor(key ? { ...change, brought: entries.get(key)?.wanted } : change);
       } catch {
         // Not made: nothing was sent.
       }
@@ -1629,8 +1682,6 @@ export function createSaveQueue({ items, unloaded = [], onFloor, onDeviceNews, o
       // to be sent.
       if (entry.isMarked || entry.stuck || goneReason(entry) || !maySend() || !sameValue(changeOf(entry), change)) return null;
       sending = { request, change, sent: entry.wanted };
-      const place = placeOfChange(change);
-      if (place && entries.get(itemKey(place))?.held) madeOnSaved.add(request);
       // The store's answer to this sending counts from now on, not why a deletion was taken back.
       entry.kept = null;
       waiting.delete(itemKey(entry));
@@ -1657,7 +1708,8 @@ export function createSaveQueue({ items, unloaded = [], onFloor, onDeviceNews, o
   }
 
   async function run() {
-    if (running) return;
+    // Nothing is begun between the new floor and the letting go of the old one (`addAgain`).
+    if (running || isHolding) return;
     running = true;
     try {
       while (isOpen) {
@@ -1834,6 +1886,7 @@ export function createSaveQueue({ items, unloaded = [], onFloor, onDeviceNews, o
     comparing,
     choose,
     letGo,
+    addAgain,
     /**
      * The person's own deletion of a building or a floor was answered: it is learned as the news of a check is, and by the
      * same rules (version 6 story 2.6, part 4). `said` is `{ by, at }`, empty where someone else had deleted it. Resolves
@@ -1844,6 +1897,15 @@ export function createSaveQueue({ items, unloaded = [], onFloor, onDeviceNews, o
       if (item === 'floor') goneFloors.add(id);
       goneNews.push({ item, id, ...said });
       return judgeKept().then(() => { void run(); });
+    },
+    /**
+     * Whether the item is on a floor or in a building that was deleted, or is one; also a floor or building that has left
+     * this page as deleted or let go, of which the page takes up nothing again (account/putBack.js).
+     */
+    hasGone(item) {
+      const key = itemKey(item);
+      const entry = entries.get(key);
+      return gone.has(key) || dropped.has(key) || Boolean(entry && goneReason(entry));
     },
     /** Whether the item is on a floor or in a building that was deleted, or is one. */
     isOnDeleted: item => Boolean(entries.get(itemKey(item)) && goneReason(entries.get(itemKey(item)))),
@@ -1916,7 +1978,8 @@ export function createSaveQueue({ items, unloaded = [], onFloor, onDeviceNews, o
     known(item) {
       const key = itemKey(item);
       const entry = entries.get(key);
-      if (entry?.isGone || GONE.includes(entry?.stuck)) return null;
+      // Of what was on a deleted floor the store holds nothing, whatever the page kept of it, as a drawing's place.
+      if (entry?.isGone || GONE.includes(entry?.stuck) || (entry && goneReason(entry))) return null;
       const later = newsKept.has(key) ? newsKept.get(key).held : entry && newestOf(entry);
       return later ? { version: later.version, values: later.values } : null;
     },

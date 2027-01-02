@@ -243,13 +243,40 @@ export default function FloorManager({
 
   /** Takes a building or a floor that the store has nothing of from the page. */
   function removeUnsaved(item, one) {
+    setRemoving(null);
     if (!names.remove(item, one.id)) return;
     // A form of what goes with it is closed; any other keeps what was typed in it.
     if (editor && (editor.id === one.id || editor.buildingId === one.id || floors.some((floor) => floor.id === editor.id && floor.buildingId === one.id))) closeEditor();
     focusNext.current = item === 'floor' ? `add floor ${one.buildingId}` : 'add building';
   }
 
-  const removeButton = (item, one) => names?.canRemove(item, one.id) && <button className="floor-icon-button floor-remove-button" aria-label={`Remove ${one.name}`} title="Remove" disabled={locked} onClick={() => removeUnsaved(item, one)}><Trash size={13} /></button>;
+  const removeButton = (item, one) => names?.canRemove(item, one.id) && <button className="floor-icon-button floor-remove-button" aria-label={`Remove ${one.name}`} title="Remove" data-focus={`remove ${one.id}`} disabled={locked} onClick={() => {
+    // What is on it would go with it, and there is no way back: asked first.
+    if (!names.holds(item, one.id)) { removeUnsaved(item, one); return; }
+    closeEditor();
+    closeQuestion();
+    setRemoving(one.id);
+  }}><Trash size={13} /></button>;
+
+  /** The question before a new building or floor goes with what is on it, in the look of the question of a deletion. */
+  const removeBox = (item, one) => mayEdit && removing === one.id && names?.canRemove(item, one.id) && <div className="delete-place" role="group" aria-label={`Confirm removal of ${one.name}`} onKeyDown={(event) => {
+    if (event.key !== 'Escape') return;
+    event.stopPropagation();
+    keepUnsaved(one);
+  }}>
+    <h3 className="delete-place-title">{SHARED_PROJECT_MESSAGES.removeQuestion(one.name)}</h3>
+    <p>{SHARED_PROJECT_MESSAGES.removeWhat}</p>
+    <div className="delete-place-actions">
+      <button type="button" className="ui-button ui-button-quiet delete-place-close" autoFocus onClick={() => keepUnsaved(one)}>{SHARED_PROJECT_MESSAGES.cancel}</button>
+      <button type="button" className="ui-button ui-button-danger delete-place-confirm" disabled={locked} onClick={() => removeUnsaved(item, one)}>{SHARED_PROJECT_MESSAGES.removeYes[item]}</button>
+    </div>
+  </div>;
+
+  /** Cancel or Escape in that question: the focus goes back to Remove. */
+  function keepUnsaved(one) {
+    focusNext.current = `remove ${one.id}`;
+    setRemoving(null);
+  }
 
   /** Who deleted the building or floor, and the button to what is not saved there; nothing of one that was not deleted. */
   const deletedLine = (item, one) => {
@@ -315,6 +342,7 @@ export default function FloorManager({
             {managing && deleteButton('building', building)}
           </div>
           {deleteBox('building', building)}
+          {removeBox('building', building)}
           {buildingState === CONFLICT && <CompareButton of={{ item: 'building', id: building.id }}/>}
           {deletedLine('building', building)}
           {editor?.kind === 'building' && editor.id === building.id && editorForm('Building name', 'e.g. Building A')}
@@ -346,12 +374,13 @@ export default function FloorManager({
                   {managing && <div className="floor-row-actions">{(!names || (!gone && names.canRename(floor.id))) && <button className="floor-icon-button" aria-label={`Rename floor ${floor.name}`} title="Rename floor" data-focus={`rename ${floor.id}`} disabled={locked || isGoing('floor', floor.id)} onClick={event => startEditor('floor', floor.id, floor.name, building.id, event.currentTarget)}><PencilSimple size={13} /></button>}{removeButton('floor', floor)}{deleteButton('floor', floor)}{onRemoveFloor && <button className="floor-icon-button floor-remove-button" aria-label={`Remove floor ${floor.name}`} title={floors.length <= 1 ? 'Keep at least one floor in the project' : 'Remove floor'} disabled={locked || floors.length <= 1} onClick={() => { setRemoving(floor.id); closeEditor(); }}><Trash size={13} /></button>}</div>}
                 </div>
                 {deleteBox('floor', floor)}
+                {removeBox('floor', floor)}
                 {state === CONFLICT && <CompareButton of={{ item: 'floor', id: floor.id }}/>}
                 {deletedLine('floor', floor)}
                 {isWaiting && !gone && <p id={waitingId} className="floor-waiting-line">Can be opened once it is saved.</p>}
                 {missing && <p className="drawing-line">{missing}</p>}
                 {editor?.kind === 'floor' && editor.id === floor.id && editorForm('Floor name', 'e.g. Ground floor')}
-                {mayEdit && removing === floor.id && <div className="floor-remove-confirm" role="group" aria-label={`Confirm removal of ${floor.name}`}>
+                {onRemoveFloor && mayEdit && removing === floor.id && <div className="floor-remove-confirm" role="group" aria-label={`Confirm removal of ${floor.name}`}>
                   <div className="floor-remove-title"><WarningCircle size={16} /><strong>Remove “{floor.name}”?</strong></div>
                   <p>This removes {hasDrawing ? 'its drawing, ' : ''}{plural(deviceCount, 'device')}, {plural(routeCount, 'route')}, {plural(barrierCount, 'barrier')}, and {plural(floor.surveyNotes?.length ?? 0, 'survey note')} including attached photos.</p>
                   {error && <p className="floor-form-error" role="alert">{error}</p>}

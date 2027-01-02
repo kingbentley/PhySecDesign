@@ -1995,7 +1995,7 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-save-edits-to-the-shared-project/tickets/story-a-finished-wall-is-saved-for-everyone-result.md` (the second separate review)
   summary: A project filled to its limits (250 floors, each with 100 outlines of 100 points) is about 110 MB by estimate, not measured, and may be too large to open whole, as the project's read answers every item at once.
   owner: version 6 story 2.6 (loading one floor at a time).
-  Status: open, deferred (2026-12-24; Claude, accepted on the product owner's instruction).
+  Status: done (2027-01-02; Claude, accepted on the product owner's instruction).
   update (2027-01-01, story 2.6 refined; Claude, accepted on the product owner's instruction): taken by story 2.6, stories 1 and 2 (E06-REQ-01 to 11): each floor is read by itself, and a floor holds at most 10 MB.
   update (2027-01-01, story 2.6, its second part, built): the page reads one floor at a time, so a project is no longer too large to open.
 
@@ -2136,9 +2136,10 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-keep-unsaved-edits-through/epic-keep-unsaved-edits-through.md`
   summary: Kept edits name floors. Once floors are loaded one at a time and can be deleted, the offer has to be worked out for a floor that is not loaded, and an edit on a deleted floor stays in it to be copied.
   owner: version 6 story 2.6.
-  Status: open, deferred (2026-12-27; Claude, on the product owner's instruction).
+  Status: done (2027-01-02; Claude, accepted on the product owner's instruction).
   update (2027-01-01, story 2.6 refined; Claude, accepted on the product owner's instruction): taken by story 2.6: a floor that is not loaded by its story 2 (E06-REQ-27), a deleted one by its story 5 (E06-REQ-66).
   update (2027-01-01, story 2.6, its second part, built): a floor that is not loaded is read before "Put back" judges its edits. A deleted one stays open.
+  update (2027-01-02, story 2.6, its fifth part, built): done (E06-REQ-66): nothing of a kept edit on a deleted floor is put back or called saved; it stays in the offer with that reason (`deletedUnder` of `site-studio/src/account/putBack.js`). The kept form keeps its number.
 
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-keep-unsaved-edits-through/epic-keep-unsaved-edits-through.md`
   summary: Each later reason why an edit is not saved (no active scope, scope closed, project archived, project was restored) has its line in the list and is "not retried". Copy, the leave-page warning and keeping for another account work for any reason; each story has to say whether "Save again" may ever send such an edit.
@@ -2245,9 +2246,10 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-keep-unsaved-edits-through/tickets/story-names-of-buildings-and-floors-are-saved-like-every-other-edit.md`
   summary: Deletion of buildings and floors. The queue never sends one for a name (`isKept` of `itemKinds.js`), and only an item the store has nothing of goes from the page. A new building found without its first floor has that floor taken off the page and nothing sent for it. Deleting will need a rule for what the page holds on a floor that goes, and for an open form on one. `mayHold` still answers the values of an addition without an answer after the item was deleted: only the forms of names ask it, so it has to be settled with their deletion.
   owner: version 6 story 2.6.
-  Status: open, deferred (2026-12-28; Claude, accepted on the product owner's instruction).
+  Status: done (2027-01-02; Claude, accepted on the product owner's instruction).
   update (2027-01-01, story 2.6 refined; Claude, accepted on the product owner's instruction): taken by story 2.6, story 3 (E06-REQ-40, 42 to 49). The queue goes on sending no deletion of a building or a floor: it is a request that the person waits for (story 4). `mayHold` answers nothing for one that is deleted.
   update (2027-01-01, story 2.6, its third part, built): done for what another deleted (E06-REQ-40, 42 to 49; `site-studio/src/deletedPlaces.js`, `learnGone` of `saveQueue.js`).
+  update (2027-01-02, story 2.6, its fifth part, built): done. The person's own deletion was built by the fourth part, and the queue goes on sending none.
 
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-keep-unsaved-edits-through/tickets/story-an-edit-that-lost-its-access-stays-and-is-never-sent-by-itse.md`
   summary: With a reviewer link that does not exist, the review page shows "Review unavailable" with the text "[object Object]". Noticed in story 4; not looked into.
@@ -2441,7 +2443,7 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-see-other-people-s-changes/epic-see-other-people-s-changes.md`
   summary: Nobody can delete a building or a floor yet, so the intake has the row and no case. Deleting needs a rule for the floor that is shown, has a form open, or holds unsaved edits when its deletion arrives. Once floors are loaded one at a time, a check still answers the changes of every floor: news for one that is not loaded must not be lost, nor be taken for all of what it holds.
   owner: version 6 story 2.6.
-  Status: open, deferred (2026-12-29; Claude, accepted on the product owner's instruction).
+  Status: done (2027-01-02; Claude, accepted on the product owner's instruction).
   update (2026-12-30, story 2.4, story 2, the fixes of its separate reviews): the queue sends no deletion for anything that went from the page with its floor (`saveQueue.js`, `take`). What the person has not saved on a floor that another deletes, an addition not yet sent among it, is still dropped from the page and is for this story to rule.
   update (2027-01-01, story 2.6 refined; Claude, accepted on the product owner's instruction): taken by story 2.6: news for a floor that is not loaded by its story 2 (E06-REQ-19 to 23), a deletion that meets a floor in use or with unsaved work by its story 3 (E06-REQ-42 to 48). Nothing is dropped.
   update (2027-01-01, story 2.6, its second part, built): news for a floor that is not loaded is done. The deletion stays with story 3.
@@ -2578,10 +2580,11 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
 
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-resolve-a-conflict-without/epic-resolve-a-conflict-without.md`
   summary: An item that someone else deleted while the person edited it can be let go or added again as a new item (E05-REQ-30), for the kinds that can be deleted today: walls, obstructions, cable routes and security zones. Each story that makes another kind deletable settles what an edit of a deleted one offers: a building or a floor with what stands on it, a device with its label and the routes and notes that name it, a survey note. Until then the comparison of such an item would offer only to let it go.
-  owner: version 6 story 2.6 for buildings and floors; story 2.10 for devices; story 2.16 for survey notes.
+  owner: version 6 story 2.10 for devices; story 2.16 for survey notes.
   Status: open, deferred (2026-12-31; Claude, accepted on the product owner's instruction).
   update (2027-01-01, story 2.6 refined; Claude, accepted on the product owner's instruction): for buildings and floors taken by story 2.6: letting go by its story 3 (E06-REQ-46), adding again as a new floor with all that the page has on it by its story 5 (E06-REQ-61 to 65). Devices and survey notes stay with 2.10 and 2.16.
   update (2027-01-01, story 2.6, its third part, built): letting go is done for a deleted floor or building. Adding again stays with story 5.
+  update (2027-01-02, story 2.6, its fifth part, built): done for buildings and floors: a deleted floor with unsaved work is added again as a new one (E06-REQ-61 to 65; `site-studio/src/floorAgain.js`, `addAgain` of `saveQueue.js`). A deleted building has nothing to add again but its name. Devices and survey notes stay with 2.10 and 2.16.
 
 ## Deferred from: story 2.5, story 1 (2026-12-31)
 
@@ -2750,7 +2753,7 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
 
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-buildings-and-floors/tickets/story-every-floor-is-read-by-itself-result.md`
   summary: What the page that loads a floor when it is needed takes over. `ProjectPage.jsx` reads every floor before it opens (`readFloors` without `floors`), and the queue's look reads the floors of the items in its list and says which it read (`floorsRead`): it takes no item of another floor for missing, and floors that are loaded later must not change that. A reading for the person's role, for the server's time and for the project's name on the members page still carries the content of the first floor, which nobody uses; each may be up to 10 MB. Every reading counts the devices of all floors (about as many rows as the project has devices), so an opening floor by floor reads that many for each floor.
-  owner: version 6 story 2.6, its second part (the page); story 2.11 (the measurement).
+  owner: version 6 story 2.11.
   Status: open, deferred (2027-01-01; Claude, accepted on the product owner's instruction).
   update (2027-01-01, story 2.6, its second part, built): the page opens with one floor, the queue's look is unchanged, and a reading for the role or the time asks for a floor that no project has, so it carries none. Left: the members page's reading of the project's name, and the count of devices at every reading, with story 2.11.
 
@@ -2787,7 +2790,8 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-buildings-and-floors/tickets/story-a-deleted-floor-takes-nothing-with-it-that-someone-has-not-saved-result.md`
   summary: What story 5 takes over. The window of a deleted floor (`src/DeletedPanel.jsx`) has Copy and "Let it all go"; "Add it again" goes beside them. "Put back" still judges kept edits of a deleted floor that is on the page as of any floor, so they are sent and refused, and listed "its floor was deleted"; E06-REQ-66 leaves them in the offer instead. The manual says nothing of a deleted floor yet.
   owner: version 6 story 2.6, its fifth part.
-  Status: open, deferred (2027-01-01; Claude, accepted on the product owner's instruction).
+  Status: done (2027-01-02; Claude, accepted on the product owner's instruction).
+  update (2027-01-02, story 2.6, its fifth part, built): done. The window has "Add it again as a new floor", "Put back" leaves such edits in the offer, and the manual tells of it (chapters 5 to 9).
 
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-buildings-and-floors/tickets/story-a-deleted-floor-takes-nothing-with-it-that-someone-has-not-saved-result.md`
   summary: What the random deletion runs (`site-studio/server-tests/news-runs.ts`) still do not reach. No run frees a name for an addition that was refused for it (`isNameFreed` of `saveQueue.js`): it needs the one floor that holds the name to be deleted while the refused addition is listed, with no other listed addition of that name in the building, and two tries at steering the runs there did not reach it. With either fault of the second review put back (a request sent after "Let it all go"; a typed name taken for saved at a reading) the runs pass. Unit tests in `tests/deleted-places.test.mjs` cover all three.
@@ -2798,4 +2802,18 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-buildings-and-floors/tickets/story-a-deleted-floor-takes-nothing-with-it-that-someone-has-not-saved-result.md`
   summary: No deleted building or floor may be renamed on the page. `madeAs` of `saveQueue.js` takes the page's name of a new building's first floor for the one it was made with, which is true only as `FloorManager.jsx` hides Rename on a deleted place and `startEditor` refuses it. A change that allows it, "Add it again" included, has to say the sent name there.
   owner: version 6 story 2.6, its fifth part.
+  Status: done (2027-01-02; Claude, accepted on the product owner's instruction). It holds as a rule for later changes, written at the head of `madeAs`.
+
+  update (2027-01-02, story 2.6, its fifth part, built): kept. "Add it again" renames nothing that is deleted: it makes a new floor, and the deleted one stays as it was. `FloorManager.jsx` is unchanged in what it offers to rename.
+
+## Deferred from: story 2.6, its fifth part (2027-01-02)
+
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-buildings-and-floors/tickets/story-unsaved-work-on-a-deleted-floor-can-be-added-again-and-the-whole-is-described-result.md`
+  summary: A floor added again keeps its drawing's image and its notes' photos because both are on this page alone (`floorAgain` of `site-studio/src/floorAgain.js`). Once a drawing's image or a photo is stored on the server and named by an identifier, what is added again has to be stored anew or named anew: a story that stores one extends `floorAgain`, and its test that no identifier of the old floor is on the new one (`tests/floor-again.test.mjs`).
+  owner: version 6 story 2.9 (the drawing); story 2.16 (photos).
+  Status: open, deferred (2027-01-02; Claude, accepted on the product owner's instruction).
+
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-buildings-and-floors/tickets/story-unsaved-work-on-a-deleted-floor-can-be-added-again-and-the-whole-is-described-result.md`
+  summary: "Add it again" gives each item of a floor a new identifier, and renames what names a device by `names` and `withDevicesOf` of `itemKinds.js`. It refuses, with a line, where something names an item that is not on the floor. A story that adds a kind that names an item, or one that can be deleted while another names it (a device, story 2.10), settles what is added again then.
+  owner: version 6 story 2.10 for devices; each story that adds a kind that names another item.
   Status: open, deferred (2027-01-02; Claude, accepted on the product owner's instruction).

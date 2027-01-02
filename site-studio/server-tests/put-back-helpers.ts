@@ -4,6 +4,7 @@ import { REFUSALS, refusalBody, type RefusalCode } from "../shared/refusal";
 import { keptCount, readKept, takeKept, writeKept } from "../src/account/keptEdits.js";
 import { groupKept } from "../src/account/keptOffer.js";
 import { putBackKept, putBackPage, rowId } from "../src/account/putBack.js";
+import { withoutPlaces } from "../src/deletedPlaces.js";
 import { createItemQueue } from "../src/projects/projectChanges.js";
 import { sharedProjectModel } from "../src/projects/sharedProject.js";
 import { ITEM_KINDS, everyItemIn, isOnlyOne, objectOf, takeLabels, withItem, withNumbers, withPutBack, withTakenIn } from "../src/sync/itemKinds.js";
@@ -108,7 +109,7 @@ export function memoryStore(uuid: () => string, heard: (change: Change, before: 
       // One a floor, or one a project: another who added it first has made it, and the addition is from an old version.
       if (isOnlyOne(item) && items.has(key(item, id))) return refused("item_changed", { current: [] });
       if (used.has(key(item, id))) return refused("item_exists");
-      if (floorId !== null && !floors.some((one) => one.id === floorId)) return refused("item_not_found");
+      if (floorId !== null && !floors.some((one) => one.id === floorId)) return refused("item_not_found", { field: "changes.0.floorId" });
       if (missing.length) return refused("invalid_input", { field: "changes.0.values.fromDeviceId" });
       const values = { ...change.values! };
       if (item === "device") values.label = nextDeviceLabel([...items.values()].filter((one) => one.item === "device").map((one) => ({ type: one.values.type as string, label: one.values.label as string })), values.type as string, DEVICE_PREFIXES[values.type as "camera"]);
@@ -145,6 +146,20 @@ export function memoryStore(uuid: () => string, heard: (change: Change, before: 
       return reply as ReturnType<typeof answer>;
     },
     apply,
+    /**
+     * Deletes a floor with its walls, routes, zones and settings, and tells of it as a check would (version 6 story 2.6),
+     * and answers whether it did: never the last one, and never one with a device or a note, which nobody can delete.
+     */
+    removeFloor(floorId: string): boolean {
+      const at = floors.findIndex(({ id }) => id === floorId);
+      const on = [...items.values()].filter((one) => one.floorId === floorId);
+      if (at < 0 || floors.length < 2 || on.some((one) => one.item === "device" || one.item === "note")) return false;
+      const [floor] = floors.splice(at, 1);
+      for (const one of on) items.delete(key(one.item, one.id));
+      const deleted = [...on.map(({ item, id, version }) => ({ item, id, version })), { item: "floor", id: floorId, version: floor!.version }];
+      news.push({ at: SERVER_TIME, by: { accountId: "account-b", name: "Bea", tokenName: null }, changed: { buildings: [], floors: [], items: [] }, deleted });
+      return true;
+    },
     read: () => structuredClone({ buildings, floors, items: [...items.values()] }),
     /** What the store holds of an item, its values as the page reads them, or null. */
     holds(item: string, id: string): { version: number; values: Values } | null {
@@ -231,6 +246,8 @@ export function openPage(store: Store, projectId: string, uuid: () => string) {
     isInUse: ({ item, id }: { item: string; id: string }) => inUse.has(`${item} ${id}`),
     onSignedOut: async () => null,
     onRole: () => {},
+    // A deleted floor that nothing needs goes from the page, as App.jsx takes it (version 6 story 2.6). None is shown.
+    onPlaces: ({ removed }: { removed: { item: string; id: string }[] }) => { if (removed.length) change((before) => withoutPlaces(before as never, removed as never)); },
     onStates: (states: Row[]) => void (rows = states),
     onPutBack: (back: never) => change((before) => withPutBack(before as never, back)),
     onTakeIn: (taken: never) => { if (showing.fails) throw new Error("made up: the page cannot show it"); change((before) => withTakenIn(before as never, taken)); },

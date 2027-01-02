@@ -172,7 +172,8 @@ function asRouteChange(change) {
   if (!ITEM_KINDS[item].isName) return change;
   if (action === 'change') return { action: 'rename', item, id, version, name: values.name };
   const { name, buildingId } = values;
-  return item === 'floor' ? { action, item, id, buildingId, name } : { action, item, id, name, floor: { id: floorId, name: FIRST_FLOOR_NAME } };
+  // A deleted floor that is added again in a new building keeps its name (version 6 story 2.6, part 5): `brought`.
+  return item === 'floor' ? { action, item, id, buildingId, name } : { action, item, id, name, floor: { id: floorId, name: change.brought?.name ?? FIRST_FLOOR_NAME } };
 }
 
 /**

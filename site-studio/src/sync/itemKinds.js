@@ -383,6 +383,9 @@ export const isOnlyOne = item => Boolean(ITEM_KINDS[item].namedByFloor || ITEM_K
 /** The kinds that the whole project holds, or with `ofProject` false those that a floor holds. */
 const kindsHeld = ofProject => Object.keys(ITEM_KINDS).filter(kind => !ITEM_KINDS[kind].isName && Boolean(ITEM_KINDS[kind].namedByProject) === ofProject);
 
+/** The kinds of item that a floor holds. */
+export const floorKinds = () => kindsHeld(false);
+
 /** For what changes a floor's content: one that is not loaded has none, and is never given a part of it (INV-1). */
 function asLoaded(floor) {
   if (!isLoaded(floor)) throw new Error('The floor is not loaded.');

@@ -11,6 +11,7 @@ import { readFloors } from "../src/projects/projectsClient.js";
 import { nameRemoved, sharedProjectModel, withAdded, withLoaded, withName, withoutCounts } from "../src/projects/sharedProject.js";
 import { rowsOn, withoutPlaces } from "../src/deletedPlaces.js";
 import { floorAfter, isUnfinished } from "../src/placeDeletion.js";
+import { floorAgain } from "../src/floorAgain.js";
 import { floorsNotLoaded, isLoaded } from "../src/floorLoaded.js";
 import { comparison, heldChoices } from "../src/sync/conflict.js";
 import { ITEM_KINDS, everyItemIn, objectOf, takeLabels, withItem, withNumbers, withPlaced, withPutBack, withTakenIn } from "../src/sync/itemKinds.js";
@@ -145,7 +146,7 @@ function seedIdentifiers(seed: number) {
   vi.spyOn(crypto, "randomUUID").mockImplementation(() => `${hex(8)}-${hex(4)}-4${hex(3)}-8${hex(3)}-${hex(12)}`);
 }
 
-async function run(seed: number, room: ProjectRoom, projectId: string, chooses = false, floors = false, deletes = false, own_ = false) {
+async function run(seed: number, room: ProjectRoom, projectId: string, chooses = false, floors = false, deletes = false, own_ = false, again_ = false) {
   serial = 0;
   const random = randomFrom(seed);
   const pick = <T>(of: T[]) => of[Math.floor(random() * of.length)]!;
@@ -335,6 +336,8 @@ async function run(seed: number, room: ProjectRoom, projectId: string, chooses =
     /** What the person let go and has not edited since, and the first floor of each building added here. */
     const givenUp = new Set<string>();
     const brought = new Map<string, string>();
+    /** The identifiers of what was added again, which nothing sent from then on may name (version 6 story 2.6, part 5). */
+    const retired = new Set<string>();
     /** A reading of the queue's is being answered. */
     let isLookAnswered = false;
     const wrong: string[] = [];
@@ -457,6 +460,7 @@ async function run(seed: number, room: ProjectRoom, projectId: string, chooses =
           const values = at?.values ?? null;
           if (at && at.by !== who && !shown.has(`${key} ${text(values)}`)) wrong.push(`${key} is sent over version ${change.version} of ${at.by}, unseen: ${text(values)}`);
         }
+        if (!requested.has(body.operationId) && [...retired].some((id) => text(body.changes).includes(id))) wrong.push(`${key} is sent with an identifier of the deleted floor`);
         requested.add(body.operationId);
         sent.push({ body, answer: async (reply) => { resolve(reply); await settled(); } });
       }),
@@ -579,9 +583,8 @@ async function run(seed: number, room: ProjectRoom, projectId: string, chooses =
     const edit = (key: string, fields: Obj | null, update: (now: Obj) => Obj) => {
       // What sets the value that the page shows already is no edit.
       const current = find(key);
-      // Nor, in the runs of the person's own deletions, is it one of what was let go and stayed on the page as it was, as
-      // a drawing's place does with its floor.
-      if (current && fields !== null && (!added.has(key) || (own_ && givenUp.has(key))) && has(valuesOf(current.item, current.object), fields)) return;
+      // Nor is it one of what was let go and stayed on the page as it was, as a drawing's place does with its floor.
+      if (current && fields !== null && (!added.has(key) || givenUp.has(key)) && has(valuesOf(current.item, current.object), fields)) return;
       touched.add(key);
       settled_.delete(key);
       givenUp.delete(key);
@@ -766,6 +769,75 @@ async function run(seed: number, room: ProjectRoom, projectId: string, chooses =
         log.push(`${who} lets ${place.item} ${place.id.slice(0, 4)} go: ${keys.map((key) => key.slice(0, key.indexOf(" ") + 5)).join(", ")}`);
         for (const key of keys) { edits.delete(key); inUse.delete(key); own.delete(key); removed.add(key); givenUp.add(key); }
         render();
+      },
+      /** "Add it again as a new floor", in the window of a deleted floor with something unsaved, as App.jsx does. */
+      addAgain() {
+        if (!mayEdit) return;
+        if (renders.length) render();
+        const listedNow = notSaved(rows as never);
+        const going = (project.floors as Obj[]).filter((floor) => queue.isOnDeleted({ item: "floor", id: floor.id }) && !isBeingDeleted("floor", floor.id)
+          && rowsOn(listedNow as never, project as never, { item: "floor", id: floor.id } as never).length);
+        if (!going.length) return;
+        const old = pick(going);
+        // What the page has begun there is no item yet.
+        if ((form?.item === "floor" && form.id === old.id) || [...inUse.keys()].some((key) => floorOnPage(key) === old.id)) return;
+        const onIt = (floor: string) => items().filter((one) => one.floorId === floor && one.item !== "floor" && one.item !== "building");
+        const had_ = onIt(old.id).map((one) => ({ ...one, values: valuesOf(one.item, one.object) }));
+        const listedThere = new Set((rowsOn(listedNow as never, project as never, { item: "floor", id: old.id } as never) as unknown as Ref[]).map((row) => itemKey(row as never)));
+        const name = (project.floors as Obj[]).find((floor) => floor.id === old.id)!.name;
+        const buildings = (project.buildings as Obj[]).map((one) => one.id);
+        const ids = new Map<string, string>();
+        const newId = (key: string) => ids.get(key) ?? ids.set(key, uuid()).get(key)!;
+        let made: Obj | null = null;
+        const answer = queue.addAgain(old.id, () => {
+          made = floorAgain(project as never, old.id, { newId, isGone: (of: Obj) => queue.isOnDeleted(of), plan: {}, taken: [...taken.values()] } as never) as Obj | null;
+          if (!made) return false;
+          const next = made.project;
+          renders.push(() => next);
+          render();
+          return true;
+        });
+        if (answer.refused) { count(`add again refused ${answer.refused}`); return; }
+        count("added again");
+        log.push(`${who} adds floor ${old.id.slice(0, 4)} again as ${made!.floorId.slice(0, 4)}`);
+        const floor = (project.floors as Obj[]).find((one) => one.id === made!.floorId)!;
+        // The new floor has all that the old one had, each on its floor under its new identifier.
+        const renamed = (values: Obj) => JSON.parse([...ids].reduce((all, [from, to]) => all.replaceAll(from, to), text(values)));
+        const now = onIt(made!.floorId);
+        expect(now.map((one) => `${itemKey(one)} ${text(valuesOf(one.item, one.object))}`).sort(), said(`${who}: the floor added again has not what the old one had`))
+          .toEqual(had_.map((one) => `${one.item} ${ids.get(one.id) ?? made!.floorId} ${text(renamed(one.values))}`).sort());
+        expect(floor.name, said(`${who}: the floor added again has another name`)).toBe(name);
+        for (const one of had_) {
+          const key = itemKey(one);
+          if (listedThere.has(key)) { edits.delete(key); inUse.delete(key); own.delete(key); removed.add(key); givenUp.add(key); }
+          retired.add(one.id);
+        }
+        retired.add(old.id);
+        edits.delete(`floor ${old.id}`); own.delete(`floor ${old.id}`); givenUp.add(`floor ${old.id}`);
+        for (const one of now) {
+          const key = itemKey(one), values = valuesOf(one.item, one.object);
+          added.add(key);
+          touched.add(key);
+          own.set(key, new Set(Object.keys(values)));
+          edits.set(key, { fields: values, from: 0 });
+        }
+        if (had_.some((one) => one.item === "route")) count("added again with a route");
+        added.add(`floor ${made!.floorId}`);
+        if (buildings.includes(floor.buildingId)) {
+          if (floor.buildingId !== old.buildingId) count("added again into the building of that name");
+          touched.add(`floor ${made!.floorId}`);
+          own.set(`floor ${made!.floorId}`, new Set(["name", "buildingId"]));
+          edits.set(`floor ${made!.floorId}`, { fields: { name }, from: 0 });
+        } else {
+          count("added again in a new building");
+          brought.set(floor.buildingId, made!.floorId);
+          const key = `building ${floor.buildingId}`;
+          added.add(key);
+          touched.add(key);
+          const building = (project.buildings as Obj[]).find((one) => one.id === floor.buildingId)!;
+          own.set(key, new Set(["name"]));
+          edits.set(key, { fields: { name: building.name }, from: 0 });
+        }
       },
       /** The person deletes a floor or a building of the list, as App.jsx does. */
       deletePlace() {
@@ -1385,12 +1457,18 @@ async function run(seed: number, room: ProjectRoom, projectId: string, chooses =
     ...(floors ? [["chooseFloor", 2], ["giveUpFloor", 1], ["openWindow", 1], ["closeWindow", 1], ["bar", 1], ["back", 2], ["read", 10]] as const : []),
     ...(deletes ? [["show_", 14], ["openForm", 2], ["closeForm", 3], ["letGo", 5], ["add", 6]] as const : []),
     ...(own_ ? [["deletePlace", 8]] as const : []),
+    ...(again_ ? [["addAgain", 9]] as const : []),
   ] as const;
   const total = acts.reduce((sum, [, weight]) => sum + weight, 0);
   // Only a page that something happened to is looked at: a check is most of what a run costs.
   const step = async (acted?: (typeof pages)[number]) => {
     await settled();
-    for (const one of pages) if ((chance(0.65) && one.take()) || one === acted) one.check();
+    for (const one of pages) {
+      if (!((chance(0.65) && one.take()) || one === acted)) continue;
+      // What the drawing of it has the queue judge, as the end of a use, is judged before the page is looked at.
+      await settled();
+      one.check();
+    }
     // What a callback of either queue noted, at every step: it is cheap, and says which step did it (TESTING.md).
     for (const one of pages) expect(one.wrong, said("noted")).toEqual([]);
     if (deletes) for (const one of pages) one.placesKept();
@@ -1732,6 +1810,35 @@ export function ownDeletionRuns(from: number, to: number) {
       }
       console.log(JSON.stringify(Object.fromEntries(Object.entries(tally).sort())));
       expectOwnDeletions();
+    }, 900_000);
+  });
+}
+
+// Of the runs with floors added again (part 5): that floors were added again, also in a new building, and that it was
+// refused while something was on its way. The rest of the deletion runs is asked for as there.
+function expectAgain() {
+  const at = (least: number, ...what: string[]) => { for (const one of what) expect(tally[one] ?? 0, one).toBeGreaterThanOrEqual(least); };
+  at(100, "added again");
+  at(10, "added again in a new building");
+  at(1, "add again refused busy");
+  // A route with its two devices, none saved, and a second building of a deleted one's name are on too few deleted floors
+  // to be asked for: the fixed tests have both.
+  at(300, "floor deleted", "deletion refused item_not_empty");
+  at(30, "let go", "deleted floor kept as shown", "deleted floor kept for unsaved work");
+}
+
+/** The runs of the seeds `from` to `to`, as `ownDeletionRuns`, in which floors are added again too. */
+export function againRuns(from: number, to: number) {
+  describe("deleted floors added again among two people's edits and deletions, on the project's room (version 6 story 2.6, part 5; INV-1 to INV-3)", () => {
+    it(`runs ${from} to ${to}, of ${FLOOR_STEPS} steps`, async () => {
+      for (const what of Object.keys(tally)) delete tally[what];
+      for (let seed = from; seed <= to; seed += 1) {
+        seedIdentifiers(seed);
+        const id = uuid();
+        await runInDurableObject(env.PROJECT_ROOM.get(env.PROJECT_ROOM.idFromName(id)), (room) => run(seed, room as ProjectRoom, id, true, true, true, true, true));
+      }
+      console.log(JSON.stringify(Object.fromEntries(Object.entries(tally).sort())));
+      expectAgain();
     }, 900_000);
   });
 }
