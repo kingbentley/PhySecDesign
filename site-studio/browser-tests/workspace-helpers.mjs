@@ -124,28 +124,71 @@ export async function chooseGoogle(page) {
   await press(page.locator(".source-menu button", { hasText: "Google Maps" }));
 }
 
+// The stand-in projects as Google's documentation says its maps do (Web Mercator, a world of 256 px at zoom 0, the
+// centre in the middle of the map): an OverlayView is drawn with that projection, and `window.map.drawn()` says where on
+// its own screen each marker, line and shape lies. What it draws takes no press.
 export const GOOGLE_STAND_IN = `//# sourceURL=google-stand-in.js
 (() => {
   const live = window.liveMarkers = new Set();
-  class Thing { constructor(options = {}) { this.options = options; } setMap(map) { this.options.map = map; } setOptions() {} setPath() {} setStyle() {} setPosition() {} setIcon() {} add() {} addListener() { return { remove() {} }; } }
-  class Marker extends Thing { constructor(options) { super(options); this.listeners = {}; live.add(this); } setMap(map) { if (!map) live.delete(this); } addListener(name, run) { this.listeners[name] = run; return { remove() {} }; } }
+  const world = ({ lat, lng }) => { const sin = Math.sin(lat * Math.PI / 180); return { x: 256 * (0.5 + lng / 360), y: 256 * (0.5 - Math.log((1 + sin) / (1 - sin)) / (4 * Math.PI)) }; };
+  const plain = (place) => (typeof place.lat === "function" ? { lat: place.lat(), lng: place.lng() } : { lat: place.lat, lng: place.lng });
+  class Thing {
+    constructor(options = {}) { this.options = { ...options }; options.map?.things?.add(this); }
+    setMap(map) { this.options.map?.things?.delete(this); this.options.map = map; map?.things?.add(this); }
+    setOptions(options) { Object.assign(this.options, options); }
+    setPath(path) { this.options[this.options.paths ? "paths" : "path"] = path; }
+    setPosition(position) { this.options.position = position; }
+    setStyle() {} setIcon() {} add() {} addListener() { return { remove() {} }; }
+  }
+  class Marker extends Thing { constructor(options) { super(options); this.listeners = {}; live.add(this); } setMap(map) { super.setMap(map); if (!map) live.delete(this); } addListener(name, run) { this.listeners[name] = run; return { remove() {} }; } }
+  class Polyline extends Thing {}
+  class Polygon extends Thing {}
+  class OverlayView {
+    setMap(map) {
+      if (this.map) { this.map.overlays.delete(this); this.onRemove?.(); }
+      this.map = map;
+      if (map) { map.overlays.add(this); this.onAdd?.(); this.draw?.(); }
+    }
+    getPanes() { return { overlayLayer: this.map.pane }; }
+    getProjection() { const map = this.map; return { fromLatLngToDivPixel: (place) => map.pixel(plain(place)) }; }
+  }
   class LatLng { constructor(lat, lng) { this.at = [lat, lng]; } lat() { return this.at[0]; } lng() { return this.at[1]; } }
   // Its fitBounds takes effect later, as the real one may: settle() then has it zoom to 22 and say that it is idle.
   // mapListeners is how many it has for each event, and moves every move it was told to make.
   class Map extends Thing {
-    constructor(host, options) { super(options); this.zoom = options.zoom ?? 19; this.listeners = new Set(); this.moves = []; this.pending = null; window.map = this; }
+    constructor(host, options) {
+      super(options);
+      this.zoom = options.zoom ?? 19; this.listeners = new Set(); this.moves = []; this.pending = null;
+      this.things = new Set(); this.overlays = new Set(); this.host = host;
+      this.pane = host.ownerDocument.createElement("div");
+      Object.assign(this.pane.style, { position: "absolute", left: "0", top: "0", pointerEvents: "none" });
+      host.appendChild(this.pane);
+      window.map = this;
+    }
+    pixel(place) {
+      const at = world(place); const centre = world(this.options.center); const scale = 2 ** this.zoom;
+      return { x: (at.x - centre.x) * scale + this.host.clientWidth / 2, y: (at.y - centre.y) * scale + this.host.clientHeight / 2 };
+    }
+    drawn() {
+      return [...this.things].map((thing) => {
+        const { position, path, paths, title, strokeColor, strokeWeight, fillColor, geodesic } = thing.options;
+        const places = (position ? [position] : path ?? paths ?? []).map(plain);
+        return { kind: thing.constructor.name, title: title ?? null, strokeColor: strokeColor ?? null, strokeWeight: strokeWeight ?? null, fillColor: fillColor ?? null, geodesic: Boolean(geodesic), places, at: places.map((place) => { const { x, y } = this.pixel(place); return [x, y]; }) };
+      });
+    }
+    redraw() { for (const overlay of this.overlays) overlay.draw?.(); }
     getCenter() { return new LatLng(this.options.center.lat, this.options.center.lng); }
     getZoom() { return this.zoom; }
-    setCenter(center) { this.options.center = center; this.moves.push(["center", center.lat, center.lng]); }
-    setZoom(zoom) { this.zoom = zoom; this.moves.push(["zoom", zoom]); }
+    setCenter(center) { this.options.center = center; this.moves.push(["center", center.lat, center.lng]); this.redraw(); }
+    setZoom(zoom) { this.zoom = zoom; this.moves.push(["zoom", zoom]); this.redraw(); }
     fitBounds(bounds) { this.moves.push(["fit"]); this.pending = bounds; }
     addListener(name, run) { const listener = { name, run }; this.listeners.add(listener); return { remove: () => this.listeners.delete(listener) }; }
     fire(name) { for (const listener of [...this.listeners]) if (listener.name === name) listener.run({}); }
     mapListeners(name) { return [...this.listeners].filter((listener) => listener.name === name).length; }
-    settle(zoom = 22) { if (this.pending) { this.zoom = zoom; this.pending = null; } this.fire("idle"); }
-    setMapTypeId() {}
+    settle(zoom = 22) { if (this.pending) { this.zoom = zoom; this.pending = null; this.redraw(); } this.fire("idle"); }
+    setMapTypeId(type) { this.type = type; }
   }
   class Data extends Thing {} Data.MultiPolygon = class {};
-  window.google = { maps: { Map, Marker, LatLng, Data, Polyline: Thing, Polygon: Thing, OverlayView: Thing, Size: class {}, Point: class {}, LatLngBounds: class { extend() {} }, SymbolPath: { CIRCLE: 0 }, event: { clearInstanceListeners() {} } } };
+  window.google = { maps: { Map, Marker, LatLng, Data, Polyline, Polygon, OverlayView, Size: class {}, Point: class {}, LatLngBounds: class { extend() {} }, SymbolPath: { CIRCLE: 0 }, event: { clearInstanceListeners() {} } } };
   window[new URL(document.currentScript.src).searchParams.get("callback")]();
 })();`;

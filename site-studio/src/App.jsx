@@ -6,7 +6,8 @@ import { AccountMenu, PendingNotice } from './AccountMenu.jsx';
 import { Message } from './ui/Message.jsx';
 import MapCanvas from './MapCanvas.jsx';
 import AddressSearch from './AddressSearch.jsx';
-import MapSources, { GoogleLine } from './MapSources.jsx';
+import MapSources, { GoogleLine, PictureLine } from './MapSources.jsx';
+import { createMapPictures } from './mapPictures.js';
 import { MAP_TEXT, createMapChoice } from './mapChoice.js';
 import { askGoogleKey } from './mapsKeyClient.js';
 import AlignmentGuide from './AlignmentGuide.jsx';
@@ -123,6 +124,8 @@ const EMPTY_SURVEY_NOTES=[];
 const PRESSED_OVER_TYPING={'data-keeps-typed':true,onMouseDown:event=>event.preventDefault()};
 const TYPE_ICONS={camera:VideoCamera,reader:CreditCard,light:Lightbulb,door:Door,sensor:BellRinging,intercom:Phone,switch:Network,cabinet:HardDrives};
 const TYPE_META=Object.fromEntries(Object.entries(DEVICE_TYPES).map(([type,meta])=>[type,{...meta,Icon:TYPE_ICONS[type]||Cube}]));
+// What the aerial map without a key says of itself for as long as it is shown (version 6 story 2.7, E07-REQ-54).
+const AERIAL_NOTE='USGS aerial · U.S. coverage · dates & detail vary';
 function IconButton({label,children,...props}) {return <button className="icon-button" title={label} aria-label={label} {...props}>{children}</button>}
 function NumberField({label,value,onChange,min,max,step=1,unit,digits}) {
   const [draft,setDraft]=useState(String(value));
@@ -370,7 +373,10 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, roleMark, bac
   const [reviewRevision, setReviewRevision] = useState(null);
   const [notice,setNotice]=useState(''),[noticeCount,setNoticeCount]=useState(0);
   const [windowNoticeHost,setWindowNoticeHost]=useState(null);
-  const [mapError,setMapError]=useState('');
+  // Which line is said of pictures that are missing (mapPictures.js; E07-REQ-51 to 53). MapCanvas.jsx counts them.
+  const [mapPictures]=useState(createMapPictures);
+  const pictureLine=useSyncExternalStore(mapPictures.subscribe,mapPictures.view);
+  const sourceOpener=useRef(null);
   const [measurement,setMeasurement]=useState(null);
   const [changed,setChanged]=useState(false);
   const [importBusy,setImportBusy]=useState(false),[choosingFile,setChoosingFile]=useState(false);
@@ -1362,8 +1368,8 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, roleMark, bac
     finally{if(token===importRequest.current.token)setImportBusy(false)}
   }
   // `style` is the own map's kind; Google's map opens in the kind that is chosen then.
-  function chooseOwnMap(style){setMapError('');setMapStyle(style);mapChoice.send({type:'chooseOwn'});}
-  function chooseGoogleMap(){setMapError('');mapChoice.send({type:'chooseGoogle'});}
+  function chooseOwnMap(style){setMapStyle(style);mapChoice.send({type:'chooseOwn'});}
+  function chooseGoogleMap(){mapChoice.send({type:'chooseGoogle'});}
   function toggleSourceMenu(){mapChoice.send({type:sourceMenu?'close':'open'});}
   // A place that was found moves the view and nothing else: the tool, the selection and everything begun stay (version 6
   // story 2.7, E07-REQ-35). On a phone the open panel closes, so that the map can be seen.
@@ -1376,8 +1382,12 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, roleMark, bac
   }
   const isGoogleShown=mapView.shown==='google';
   const basemapLabel=isGoogleShown?MAP_TEXT.name:mapStyle==='satellite'?'USGS Imagery':'OpenStreetMap';
-  // A line about the map that was shown says nothing of the one shown now.
-  useEffect(()=>{setMapError('')},[isGoogleShown]);
+  // Each takes its own button away: the focus goes to the button of the list of maps.
+  function offerForPictures(line){
+    sourceOpener.current?.focus();
+    if(line==='street')mapChoice.send({type:'open'});else chooseOwnMap('street');
+  }
+  function dismissPictures(source){sourceOpener.current?.focus();mapPictures.send({type:'dismiss',source});}
   const openNav=tab=>{setActiveTab(tab);if(tab!=='Design')setModal(tab.toLowerCase())};
   const closeModal=()=>{cancelImport();setModal(null);setActiveTab('Design')};
   const exportAction=whole=>exportProject(whole).catch(cause=>toast(cause.message || 'Export failed. Please try again.'));
@@ -1951,20 +1961,23 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, roleMark, bac
         <div className="sidebar-bottom">{mayEdit&&<button className="button secondary import-button" onClick={()=>setModal('import')}><UploadSimple size={19}/>Import site plan</button>}<div className="workspace-label"><Buildings size={17}/><div>{shared?'Shared project':'Local proof of concept'}<small>{live.floors.length} floors{allDevices&&' · '+allDevices.length+' devices'}</small></div>{mayEdit&&<IconButton label="Open saved project" onClick={openProjectFile}><UploadSimple size={16}/></IconButton>}</div></div>
       </aside>
       <section className="map-viewport" aria-label="Interactive site design map" onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();if(mayEdit)importImage(e.dataTransfer.files[0])}}>
-        <MapCanvas mayEdit={mayEdit} plan={displayPlan} alignment={alignment} onAlignmentPick={pickAlignmentPoint} onAlignmentError={setAlignmentError} onAlignmentCancel={cancelAlignment} devices={shownDevices} visibleTypes={visibleTypes} selected={selected} tool={tool} choice={mapChoice} mapStyle={mapStyle} barriers={barriers} barrierDraft={barrierDraft} coverage={coverageData} showCoverage={showCoverage} surveyNotes={surveyNotes} surveyDraft={currentSurvey===newSurvey?newSurvey:null} surveyDeviceId={surveyDevice?.id} suspendCoverage={surveying} onSurveyPoint={point=>createSurvey({kind:'point',...point})} zones={zones} zoneDraft={zoneDraft} activeZoneId={activeZone?.id} zoneResult={zoneResult} onZonePoint={pickZonePoint} onZoneBoundaryChange={(id,points)=>changeZone(id,{points})} coverageArea={floor.coverageArea} coverageAreaDraft={coverageAreaDraft} onCoverageAreaPoint={pickCoverageAreaPoint} onCoverageAreaChange={changeCoverageArea} onBarrierPoint={pickBarrierPoint} onBarrierChange={changeBarrier} routes={routes} routeDraft={routeDraft} onRoutePoint={pickRoutePoint} onRouteChange={changeRoute} onSelect={selection=>{if(!routeDraft&&!barrierDraft&&!coverageAreaDraft&&!zoneDraft)choose(selection)}} onPlanChange={changePlan} onDeviceChange={changeDevice} onPlace={place} onMeasure={setMeasurement} onMapReady={mapReady} onDeviceHeld={id=>{if(id!==null){heldOnMap.current.add(id);return}heldOnMap.current.clear();queue?.judgeNews()}} onError={message=>setMapError(message)}/>
+        <MapCanvas mayEdit={mayEdit} plan={displayPlan} alignment={alignment} onAlignmentPick={pickAlignmentPoint} onAlignmentError={setAlignmentError} onAlignmentCancel={cancelAlignment} devices={shownDevices} visibleTypes={visibleTypes} selected={selected} tool={tool} choice={mapChoice} pictures={mapPictures} mapStyle={mapStyle} barriers={barriers} barrierDraft={barrierDraft} coverage={coverageData} showCoverage={showCoverage} surveyNotes={surveyNotes} surveyDraft={currentSurvey===newSurvey?newSurvey:null} surveyDeviceId={surveyDevice?.id} suspendCoverage={surveying} onSurveyPoint={point=>createSurvey({kind:'point',...point})} zones={zones} zoneDraft={zoneDraft} activeZoneId={activeZone?.id} zoneResult={zoneResult} onZonePoint={pickZonePoint} onZoneBoundaryChange={(id,points)=>changeZone(id,{points})} coverageArea={floor.coverageArea} coverageAreaDraft={coverageAreaDraft} onCoverageAreaPoint={pickCoverageAreaPoint} onCoverageAreaChange={changeCoverageArea} onBarrierPoint={pickBarrierPoint} onBarrierChange={changeBarrier} routes={routes} routeDraft={routeDraft} onRoutePoint={pickRoutePoint} onRouteChange={changeRoute} onSelect={selection=>{if(!routeDraft&&!barrierDraft&&!coverageAreaDraft&&!zoneDraft)choose(selection)}} onPlanChange={changePlan} onDeviceChange={changeDevice} onPlace={place} onMeasure={setMeasurement} onMapReady={mapReady} onDeviceHeld={id=>{if(id!==null){heldOnMap.current.add(id);return}heldOnMap.current.clear();queue?.judgeNews()}}/>
         {saveStatus==='error'&&<div className="autosave-warning" role="alert">Local save failed. Export your project to keep a copy. {saveError}</div>}<div className={'map-topbar'+(alignment?.phase==='source'?' marking-drawing':'')}>
           <AddressSearch key={project.id} isCovered={isCovered} onLocation={locateProperty} onPlacePlan={bringPlanTo} onImportPlan={()=>setModal('import')} planLocked={plan.locked||Boolean(alignment)} disablePlanActions={Boolean(alignment)} mayEdit={mayEdit} canMovePlan={!shared||isPlaced}/>
-          <MapSources view={mapView} label={basemapLabel} mapStyle={mapStyle} isOpen={sourceMenu} onToggle={toggleSourceMenu} onClose={closeSourceMenu} onOwn={chooseOwnMap} onGoogle={chooseGoogleMap}>
-            <div className="basemap-style" role="group" aria-label="Map view"><button type="button" className="ui-button" aria-pressed={mapStyle==='street'} onClick={()=>{setMapStyle('street');setMapError('')}}>Street</button><button type="button" className="ui-button" aria-pressed={mapStyle==='satellite'} onClick={()=>{setMapStyle('satellite');setMapError('')}}>Satellite</button></div>
+          <MapSources view={mapView} label={basemapLabel} mapStyle={mapStyle} isOpen={sourceMenu} onToggle={toggleSourceMenu} onClose={closeSourceMenu} onOwn={chooseOwnMap} onGoogle={chooseGoogleMap} openerRef={sourceOpener}>
+            <div className="basemap-style" role="group" aria-label="Map view"><button type="button" className="ui-button" aria-pressed={mapStyle==='street'} onClick={()=>setMapStyle('street')}>Street</button><button type="button" className="ui-button" aria-pressed={mapStyle==='satellite'} onClick={()=>setMapStyle('satellite')}>Satellite</button></div>
           </MapSources>
         </div>
         {isBlankFloor&&<div className="blank-floor-card"><Stack size={26}/><strong>{building?.name} / {floor.name}</strong>{mayEdit?<><p>{isMissing?missingLine(plan):'Import a drawing for this floor, or place equipment directly on the map.'}</p><button className="button primary" onClick={()=>setModal('import')}><UploadSimple size={17}/>Import floor drawing</button></>:<p>{isMissing?missingLine(plan):'No drawing or devices on this floor yet.'}</p>}</div>}
         {/* Always there, so that a screen reader is told of the line (version 6 story 2.6, E06-REQ-12, 13, 26). */}
         {shared&&<div className="floor-line" role="status">{shownGoneText&&<p className="ui-notice">{shownGoneText}{shownGoneCount>0&&<button type="button" className="ui-button ui-button-quiet" onClick={()=>showDeleted('floor',floor.id)}>{SHARED_PROJECT_MESSAGES.showNotSaved(shownGoneCount)}</button>}</p>}{floorLineText&&<p className="ui-notice">{floorLineText}</p>}</div>}
         <div className="north"><NavigationArrow size={22} weight="fill"/><span>N</span></div>
+        {/* The line at the foot of the map is put away during an alignment, which is made on the aerial map: it is said
+            above it then (version 6 story 2.7, E07-REQ-54). */}
+        {alignment&&!isGoogleShown&&mapStyle==='satellite'&&<div className="alignment-imagery-note ui-notice">{AERIAL_NOTE}</div>}
         {!alignment&&toolText&&<div className={'map-hint'+(isMissing&&tool==='select'?' drawing-hint':'')}><Crosshair size={16}/><span>{toolText}</span></div>}
         <div className="map-lines"><GoogleLine line={mapView.line} onDismiss={()=>mapChoice.send({type:'dismiss'})}/>
-        {mapError&&<div className="ui-warning map-error"><WarningCircle size={18}/><span>{mapError}</span>{(isGoogleShown||mapStyle==='satellite')&&<button type="button" className="ui-button" onClick={()=>chooseOwnMap('street')}>Use street map</button>}<IconButton label="Dismiss map message" onClick={()=>setMapError('')}><X size={16}/></IconButton></div>}</div>
+        <PictureLine line={pictureLine} onOffer={offerForPictures} onDismiss={dismissPictures}/></div>
         {measurement!==null&&<div className="measurement"><Ruler size={18}/><strong>{measurement.toFixed(1)} m</strong><span>measured distance</span><IconButton label="Clear measurement" onClick={()=>{setMeasurement(null);setTool('select')}}><X size={15}/></IconButton></div>}
         {!alignment && !surveying && activeZone && !zoneDraft && <section className="coverage-map-card zone-map-card" aria-label="Security zone review">
           <div className="coverage-map-heading">
@@ -2011,7 +2024,7 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, roleMark, bac
             </>}
           </>}
         </section>}
-        <div className="map-bottom"><div className="canvas-note"><span className="small-dot"/>Geometric coverage estimate{!isGoogleShown&&mapStyle==='satellite'&&<span className="imagery-source-note">USGS aerial · U.S. coverage · dates & detail vary</span>}</div><div className="tool-dock" role="toolbar" aria-label="Map drawing tools">{[{type:'select',label:'Select',Icon:Cursor},{type:'camera',label:'Camera',Icon:VideoCamera},{type:'reader',label:'Reader',Icon:CreditCard},{type:'light',label:'Light',Icon:Lightbulb},{type:'wall',label:'Wall',Icon:Wall},{type:'obstacle',label:'Obstacle',Icon:Polygon},{type:'zone',label:'Zone',Icon:Polygon},{type:'survey',label:'Survey',Icon:NotePencil},{type:'coverage',label:'Coverage',Icon:Stack},{type:'catalog',label:'Catalog',Icon:Package},{type:'route',label:'Cable',Icon:Path},{type:'ruler',label:'Measure',Icon:Ruler}].filter(({type})=>mayEdit||['select','coverage','ruler'].includes(type)).map(({type,label,Icon})=><button key={type} aria-label={label+' tool'} className={tool===type?'active':''} onClick={()=>{if(type==='survey'){startSurveyPin();return;}if(type==='zone'){startZone();return;}if(type==='coverage'){openCombinedCoverage();return;}if(type==='wall'||type==='obstacle'){startBarrier(type);return}if(type==='catalog'){setModal('equipment');return}if(type==='route'){startRoute();return}clearZoneDraft();setCoverageAreaDraft(null);setCoverageAreaError('');setRouteDraft(null);setBarrierDraft(null);setBarrierError('');setPlacementItem(null);setTool(type);if(type==='ruler')setMeasurement(null)}} aria-pressed={tool===type}><Icon size={22} weight={tool===type?'fill':'regular'}/><span>{label}</span></button>)}</div><div className="map-controls"><IconButton label="Fit plan" onClick={fitFloor}><ArrowsOut size={19}/></IconButton><div className="zoom-group"><IconButton label="Zoom in" onClick={()=>mapApi.current?.zoomIn()}><Plus size={19}/></IconButton><IconButton label="Zoom out" onClick={()=>mapApi.current?.zoomOut()}><Minus size={19}/></IconButton></div></div></div>
+        <div className="map-bottom"><div className="canvas-note"><span className="small-dot"/>Geometric coverage estimate{!isGoogleShown&&mapStyle==='satellite'&&<span className="imagery-source-note">{AERIAL_NOTE}</span>}</div><div className="tool-dock" role="toolbar" aria-label="Map drawing tools">{[{type:'select',label:'Select',Icon:Cursor},{type:'camera',label:'Camera',Icon:VideoCamera},{type:'reader',label:'Reader',Icon:CreditCard},{type:'light',label:'Light',Icon:Lightbulb},{type:'wall',label:'Wall',Icon:Wall},{type:'obstacle',label:'Obstacle',Icon:Polygon},{type:'zone',label:'Zone',Icon:Polygon},{type:'survey',label:'Survey',Icon:NotePencil},{type:'coverage',label:'Coverage',Icon:Stack},{type:'catalog',label:'Catalog',Icon:Package},{type:'route',label:'Cable',Icon:Path},{type:'ruler',label:'Measure',Icon:Ruler}].filter(({type})=>mayEdit||['select','coverage','ruler'].includes(type)).map(({type,label,Icon})=><button key={type} aria-label={label+' tool'} className={tool===type?'active':''} onClick={()=>{if(type==='survey'){startSurveyPin();return;}if(type==='zone'){startZone();return;}if(type==='coverage'){openCombinedCoverage();return;}if(type==='wall'||type==='obstacle'){startBarrier(type);return}if(type==='catalog'){setModal('equipment');return}if(type==='route'){startRoute();return}clearZoneDraft();setCoverageAreaDraft(null);setCoverageAreaError('');setRouteDraft(null);setBarrierDraft(null);setBarrierError('');setPlacementItem(null);setTool(type);if(type==='ruler')setMeasurement(null)}} aria-pressed={tool===type}><Icon size={22} weight={tool===type?'fill':'regular'}/><span>{label}</span></button>)}</div><div className="map-controls"><IconButton label="Fit plan" onClick={fitFloor}><ArrowsOut size={19}/></IconButton><div className="zoom-group"><IconButton label="Zoom in" onClick={()=>mapApi.current?.zoomIn()}><Plus size={19}/></IconButton><IconButton label="Zoom out" onClick={()=>mapApi.current?.zoomOut()}><Minus size={19}/></IconButton></div></div></div>
       </section>
       <aside className={'inspector'+(alignment?' alignment-inspector':'')}>
         {alignment?<AlignmentGuide alignment={alignment} error={alignmentError} onBack={backAlignment} onNext={()=>{setAlignment(a=>({...a,phase:'target',targetPoints:[]}));setAlignmentError('')}} onRestart={restartAlignment} onCancel={cancelAlignment} onApply={applyAlignment} onOpacity={value=>setAlignment(a=>({...a,previewOpacity:value}))}/>:currentSurvey&&!mayEdit?<SurveyNoteView key={floor.id + ':' + currentSurvey.id} note={currentSurvey} device={surveyDevice} floorName={floor.name} {...savedAs(noteItem(currentSurvey.id))}

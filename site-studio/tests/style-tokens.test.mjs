@@ -110,6 +110,7 @@ const EXPECTED_TOKENS = [
   ["--target-action", "48px"],
   ["--target-desktop", "32px"],
   ["--target-dense", "24px"],
+  ["--layer-map-note", "410"],
   ["--layer-map-line", "440"],
   ["--layer-map-google-line", "705"],
   ["--layer-map-menu", "710"],

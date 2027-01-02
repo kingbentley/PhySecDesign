@@ -48,6 +48,12 @@ export const MAP_TEXT = Object.freeze({
   refused: "Google refused this installation's Google Maps key, so another map is shown. Ask an administrator to check the key.",
 });
 
+/**
+ * The view that one map engine gives the next (E07-REQ-47): the same middle, and the zoom as a whole number within what
+ * both maps have, 3 to 22. Google's map can stand between two zooms.
+ */
+export const handedView = ({ lat, lng, zoom }) => ({ lat, lng, zoom: Math.min(22, Math.max(3, Math.round(zoom))) });
+
 const START = Object.freeze({ isEnded: false, asked: 0, list: null, choice: 'own', shown: 'own', frame: null, line: null, isHeld: false });
 
 export const initialChoice = () => START;

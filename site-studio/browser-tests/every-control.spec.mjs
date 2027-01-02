@@ -581,6 +581,9 @@ test("Every control of an Editor: each that changes the project adds one entry n
         })),
       // The map says over its middle that no satellite picture loads in these tests.
       nothing(VIEW, "map / button / Use street map", aligning(0)),
+      // Said of the street map, whose pictures do not load in these tests either; it opens the list of maps.
+      // The other map and back asks for the pictures anew, and the line about them is there again.
+      nothing(VIEW, "map / button / Choose another map", async () => { await reset(); await pressIn(page.locator(".map-topbar"), "Satellite"); await pressIn(page.locator(".map-topbar"), "Street"); }),
       nothing(VIEW, "map / button / Dismiss map message", aligning(0)),
       nothing(VIEW, "map / button / Fit plan"),
       nothing(VIEW, "map / button / Zoom in"),

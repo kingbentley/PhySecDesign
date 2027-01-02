@@ -12,5 +12,5 @@ await walk(async (browser) => {
   await at(0.35, 0.29); await page.waitForTimeout(300); await at(0.65, 0.47); await page.waitForTimeout(900); await shot(page, "align-3-preview"); await button(page, "Apply alignment").click(); await page.waitForTimeout(500); await say(page, "align-applied");
   await page.getByLabel("Search address or coordinates").fill("99"); await button(page, "Search property").click(); await page.waitForTimeout(500); await say(page, "search-short");
   await page.getByLabel("Search address or coordinates").fill("41.8898, -87.6366"); await button(page, "Search property").click(); await page.waitForTimeout(900); await say(page, "search-coordinates");
-  await button(page, "Choose map provider").click(); await say(page, "map-menu"); await page.getByRole("button", { name: /^Google Maps/ }).click(); await page.waitForTimeout(400); await say(page, "google-dialog");
+  await page.getByRole("button", { name: /choose map provider$/ }).click(); await page.waitForTimeout(400); await say(page, "map-menu");
 });

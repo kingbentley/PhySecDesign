@@ -612,14 +612,18 @@ PDF checks: node --test tests/pdf-import.test.mjs
 
 ## Maps
 
-OpenStreetMap street maps work immediately through Leaflet. Satellite mode uses public USGS aerial imagery for U.S. properties, including dynamic NAIP Plus imagery at close zoom. Map-style switches preserve the viewport and design coordinates. Imagery age and detail vary; the sample drawing is fictional, and roof edges in aerial images are not surveyed ground control. The map menu also offers the official Google Maps JavaScript API with street/satellite views. It is offered to signed-in people once an administrator has saved the installation's Google Maps key in Settings; nobody types a key in the workspace. Their browsers get that key, so restrict it in Google Cloud to the installation's public address and to the Maps JavaScript API. It is not included in exported project files. Google rendering is implemented but requires live credential testing.
+OpenStreetMap street maps work at once through Leaflet. **Satellite** without a key uses public USGS aerial imagery, which covers the United States only, with USGS's NAIP Plus mosaic from zoom 16; the date and detail of the imagery vary, and roof edges in it are not surveyed ground control. Changing the map keeps the middle, the zoom and the places of the design; the choice is the open page's own and is not saved. Each map is asked for from the person's browser, so its provider sees the area looked at and the browser's network address.
+
+A line over the map says when at least four pictures in sight (all of them, where fewer are in sight) could not be loaded, names which, and goes when they have come or the map is changed (`src/mapPictures.js`, `src/tileWatch.js`). Google's own maps report no missing pictures.
+
+The list of maps also offers the official Google Maps JavaScript API with street and satellite views. It is offered to signed-in people once an administrator has saved the installation's Google Maps key in Settings; nobody types a key in the workspace. Their browsers get that key, so restrict it in Google Cloud to the installation's public address and to the Maps JavaScript API, and set a limit on requests; removing it in Settings does not end it at Google. It is not included in exported project files. Nothing of it was tried against Google itself, as there is no key: not that the saved key loads the map, that a restricted key is accepted from the app's own frame, what Google does for a refused or exhausted key, where its overlay lays the drawing, its zoom at the closest levels, touch, WebKit, or how long `google.maps.Marker` goes on working.
 
 Official references:
 - https://leafletjs.com/reference-1.9.4.html
 - https://developers.google.com/maps/documentation/javascript/get-api-key
 - https://operations.osmfoundation.org/policies/tiles/
 
-Address lookup uses Photon (OpenStreetMap data) on explicit submission, with cancellation, a 10-second timeout, and a bounded result cache. The public demo service is suitable for moderate prototype use, with no uptime guarantee. For deployment, set VITE_GEOCODING_URL to a suitable hosted or self-managed Photon endpoint.
+Address lookup uses Photon (OpenStreetMap data), asked from the person's browser on a press alone, with the typed words, the number of results and the language; coordinates, and whatever looks like them or a map link, are never sent (`src/geocoding.js`). A search is cancelled when the words change, gives up after 10 seconds, and its answers are kept for the open project alone. The public service promises no availability and slows extensive use down. To use another, set `VITE_GEOCODING_URL` to a Photon endpoint when the app is built; the self-hosted image's build does not take it.
 
 Additional source references:
 - https://github.com/komoot/photon#demo-server

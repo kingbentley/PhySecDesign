@@ -21,14 +21,17 @@
 .basemap-style button:hover:not([aria-pressed=true]){background:var(--color-accent-soft)}
 
 .map-lines{position:absolute;left:18px;right:18px;top:144px;z-index:var(--layer-map-line);display:flex;flex-direction:column;align-items:stretch;gap:6px;pointer-events:none}
-.map-lines:has(.map-google-line>*){z-index:var(--layer-map-google-line)}
+/* A line with a Dismiss button lies over a phone's coverage card while it is there, or the card would hide it. */
+.map-lines:has(.map-google-line>*),.map-lines:has(.map-picture-line>*){z-index:var(--layer-map-google-line)}
 .map-lines .map-error,.map-lines .map-line{display:flex;align-items:center;gap:10px;padding:10px;font-size:var(--text-xs)}
 /* A line with a control takes a press; the one that says Google Maps is opened takes none and no more room than its
    words, as the map under it is in use (E07-REQ-19). */
 .map-lines .map-error{pointer-events:auto}
 .map-lines .map-line{align-self:center}
 .map-error>span{flex:1}
-.map-error>button{font-size:var(--text-xs);color:var(--color-accent-text);text-decoration:underline;white-space:nowrap}
+.map-error>button,.map-line-offer{font-size:var(--text-xs);color:var(--color-accent-text);text-decoration:underline;white-space:nowrap}
+.map-line-offer{display:inline-block;border:0;background:none;padding:6px 10px;min-height:var(--target-desktop)}
+.map-picture-line>.map-error{line-height:1.4}
 .map-line-dismiss{display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;min-width:var(--target-desktop);min-height:var(--target-desktop);border:0;background:none}
 
 @media(max-width:1250px){.source-wrap .map-source{gap:7px;padding:4px 9px}.basemap-style button{line-height:13px;padding:4px 8px}}
@@ -36,3 +39,15 @@
 @media(min-width:1251px){.map-source{font-size:var(--text-sm)}}
 @media(max-width:850px){.map-source span{max-width:none}}
 @media(max-width:500px){.map-source{min-height:35px;padding:4px 8px}.map-source span{max-width:80px}}
+@media(max-width:500px){.map-lines{left:8px;right:8px}.map-picture-line>.map-error{gap:4px;padding:6px 4px 6px 8px}.map-picture-line>.map-error>svg{display:none}}
+/* On a narrow page the guide of an alignment lies over the line about missing pictures, as it did before. */
+@media(max-width:850px){.aligning .map-lines:not(:has(.map-google-line>*)){z-index:var(--layer-map-line)}}
+/* Where the aerial pictures are, during an alignment: under the search, and taking no press, as points are marked there. */
+.alignment-imagery-note{position:absolute;left:18px;top:68px;max-width:calc(100% - 210px);z-index:var(--layer-map-note);padding:4px 8px;font-size:var(--text-xs);line-height:1.4;pointer-events:none}
+@media(max-width:500px){.alignment-imagery-note{left:8px;max-width:calc(100% - 190px)}}
+/* The line about a floor (shared-project.css) keeps its place under the search, and goes down for Google's lines. The
+   line about missing pictures has a button, which that line must not lie over: it starts below it, and waits while
+   there is no room, beside Google's line and on a narrow page. */
+.map-viewport:has(.floor-line p) .map-picture-line{margin-top:56px}
+.map-viewport:has(.floor-line p):has(.map-google-line>*) .map-picture-line{display:none}
+@media(max-width:850px){.map-viewport:has(.floor-line p) .map-picture-line{display:none}}

@@ -26,6 +26,15 @@ The chapters explain the messages of each task: [installing and recovery](02-ins
 | "This page was showing a different account from the one now signed in. Nothing was changed." | Someone else signed in, in another tab of this browser. | Reload the page and check the name at the top right. |
 | "…must be sent over HTTPS…" or "This address must be reached over HTTPS: use https:// instead of http://." | The address starts with `http://`. | Type it with `https://`. |
 
+## The map is empty or Google Maps is missing
+
+| What you see | What to do |
+| --- | --- |
+| A line that says map pictures could not be loaded, or that Google Maps could not be opened or refused the key | See [Choose a map](07-designing.md#choose-a-map). Your design is not lost: it does not depend on the pictures. |
+| **Google Maps** is not in the list of maps | An administrator has to [save a Google Maps key](05-projects-settings-and-activity.md#save-a-google-maps-key). If the list says that the key cannot be read, it has to be saved again. |
+| A blank aerial map outside the United States | The aerial pictures cover the United States only. Select **Street**. |
+| A message under the search field | See [Find the property on the map](07-designing.md#find-the-property-on-the-map). |
+
 ## Messages for the person who runs the server
 
 | Message | What it means | What to do |

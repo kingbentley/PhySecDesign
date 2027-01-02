@@ -123,7 +123,7 @@ export const READING = [
   /^sidebar \/ button \/ (Zone 1Other area(Saved)?|Site visitMap pin(Saved)?|Device checkC-01(Saved)?|Wall 13 m(Saved)?|Obstruction 12 m(Saved)?|Cable route 1(Saved)?)$/,
   // The map
   /^map \/ field \/ (Search address or coordinates|Coverage view)$/,
-  /^map \/ button \/ (Clear address search|Search property|Dismiss located property|Dismiss search results|Test HallExample Street 1, Springfield|(OpenStreetMap|USGS Imagery|Google Maps), choose map provider|Street|Satellite|Use street map|Dismiss map message|Dismiss Google Maps message)$/,
+  /^map \/ button \/ (Clear address search|Search property|Dismiss located property|Dismiss search results|Test HallExample Street 1, Springfield|(OpenStreetMap|USGS Imagery|Google Maps), choose map provider|Street|Satellite|Use street map|Choose another map|Dismiss map message|Dismiss Google Maps message)$/,
   /^map \/ button \/ (OpenStreetMapStreet map · no key needed|USGS ImagerySatellite \/ aerial · U\.S\. coverage|Google MapsStreet & satellite)$/,
   /^map \/ button \/ (Select|Coverage|Measure) tool$/,
   /^map \/ button \/ (Fit plan|Zoom in|Zoom out|Clear measurement)$/,

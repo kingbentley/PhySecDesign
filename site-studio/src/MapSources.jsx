@@ -1,13 +1,15 @@
 import { useRef } from 'react';
 import { Buildings, CaretDown, Check, MapPin, MapTrifold, Stack, WarningCircle, X } from '@phosphor-icons/react';
 import { MAP_TEXT, listEntry } from './mapChoice.js';
+import { PICTURE_TEXT } from './mapPictures.js';
 import './map-sources.css';
 
 // The list of maps at the top right of the map, and the line above the map about Google Maps (version 6 story 2.7,
-// part 1). `view` is what mapChoice.js's `view()` answers; the key is not in it. `children` is the street and satellite
+// parts 1 and 3). `view` is what mapChoice.js's `view()` answers; the key is not in it. `children` is the street and satellite
 // switch, under the button.
-export default function MapSources({ view, label, mapStyle, isOpen, onToggle, onClose, onOwn, onGoogle, children }) {
-  const opener = useRef(null);
+export default function MapSources({ view, label, mapStyle, isOpen, onToggle, onClose, onOwn, onGoogle, openerRef, children }) {
+  const own = useRef(null);
+  const opener = openerRef ?? own;
   const isGoogle = view.shown === 'google';
   const entry = isOpen ? listEntry(view.list, view.shown) : { isOffered: false, line: null, said: '' };
   // The choice takes its own button away: the focus goes back to what opened the list.
@@ -55,6 +57,24 @@ export function GoogleLine({ line, onDismiss }) {
         <div className="ui-warning map-error">
           <WarningCircle size={18}/><span>{MAP_TEXT[line]}</span>
           <button type="button" className="ui-button map-line-dismiss" aria-label="Dismiss Google Maps message" onClick={onDismiss}><X size={16}/></button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * What is said of pictures that are missing, and what is offered for it (E07-REQ-51): the list of maps for the street
+ * map, the street map for the aerial ones. `line` is what mapPictures.js answers, or null. The region stays on the page.
+ */
+export function PictureLine({ line, onOffer, onDismiss }) {
+  return (
+    <div className="map-picture-line" aria-live="polite">
+      {line && (
+        <div className="ui-warning map-error">
+          {/* The offer follows the words in the line of text, so that on a phone the line is no taller than it must be. */}
+          <WarningCircle size={18}/><span>{PICTURE_TEXT[line]} <button type="button" className="ui-button map-line-offer" onClick={() => onOffer(line)}>{line === 'street' ? 'Choose another map' : 'Use street map'}</button></span>
+          <button type="button" className="ui-button map-line-dismiss" aria-label="Dismiss map message" onClick={() => onDismiss(line)}><X size={16}/></button>
         </div>
       )}
     </div>

@@ -7,6 +7,8 @@ import 'leaflet/dist/leaflet.css';
 import { planPointToLatLng, latLngToPlanPoint } from './alignment.js';
 import { hasPlacement } from './projectModel.js';
 import { CABLE_TYPES, routePoints, routeLengthMeters } from './cables.js';
+import { handedView } from './mapChoice.js';
+import { watchTiles } from './tileWatch.js';
 
 const EARTH = 6371008.8;
 const radians = (value) => value * Math.PI / 180;
@@ -87,12 +89,14 @@ function highResolutionAerial(current) {
     onAdd(map) {
       this._map = map;
       this._sequence = 0;
+      // The one picture of a view, as the pictures in sight (mapPictures.js): none below zoom 16.
+      const tell = (inSight, come = 0, missing = 0) => current.current.pictures.send({ type: 'counts', source: 'closer', inSight, come, missing });
       this._refresh = () => {
         const sequence = ++this._sequence;
         window.clearTimeout(this._timeout);
         this._pending?.remove();
         this._pending = null;
-        if (map.getZoom() < 16) { this._image?.remove(); this._image = null; return; }
+        if (map.getZoom() < 16) { this._image?.remove(); this._image = null; tell(0); return; }
         const bounds = map.getBounds();
         const southwest = L.CRS.EPSG3857.project(bounds.getSouthWest());
         const northeast = L.CRS.EPSG3857.project(bounds.getNorthEast());
@@ -108,6 +112,7 @@ function highResolutionAerial(current) {
         });
         const image = L.imageOverlay('https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPPlus/ImageServer/exportImage?' + parameters, bounds, { pane: 'tilePane', opacity: 0, interactive: false, zIndex: 2 });
         this._pending = image;
+        tell(1);
         image.once('load', () => {
           if (!this._map || this._sequence !== sequence) return;
           window.clearTimeout(this._timeout);
@@ -115,14 +120,14 @@ function highResolutionAerial(current) {
           image.setOpacity(1);
           this._image = image;
           this._pending = null;
-          current.current.onError?.('');
+          tell(1, 1);
         });
         const failed = () => {
           if (!this._map || this._sequence !== sequence) return;
           window.clearTimeout(this._timeout);
           image.remove();
           this._pending = null;
-          current.current.onError?.('Detailed aerial imagery could not load. The overview imagery remains available; retry by moving the map or choose Street.');
+          tell(1, 0, 1);
         };
         image.once('error', failed);
         this._timeout = window.setTimeout(failed, 20000);
@@ -281,13 +286,16 @@ function makeLeaflet(host, current, viewport) {
   planPane.style.pointerEvents = 'none';
   let basemap = null;
   let displayedStyle = null;
-  let tileErrors = 0;
+  let unwatch = null;
+  const say = (event) => current.current.pictures.send(event);
   function updateBasemap() {
     const style = current.current.mapStyle === 'satellite' ? 'satellite' : 'street';
     if (displayedStyle === style) return;
+    unwatch?.();
     basemap?.remove();
+    // Another map: nothing that was said of the one before is true of it (E07-REQ-52).
+    say({ type: 'reset' });
     displayedStyle = style;
-    tileErrors = 0;
     const source = style === 'satellite'
       ? {
           url: 'https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile/{z}/{y}/{x}',
@@ -300,15 +308,13 @@ function makeLeaflet(host, current, viewport) {
           attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a> contributors',
         };
     const tiles = L.tileLayer(source.url, { maxNativeZoom: source.maxNativeZoom, maxZoom: 22, attribution: source.attribution });
-    tiles.on('tileerror', () => {
-      if (++tileErrors === 4) current.current.onError?.(style === 'satellite'
-        ? 'Aerial imagery could not load for this area. USGS imagery is intended for U.S. sites; try Street or configured Google Maps.'
-        : 'Some street map tiles could not load. Check your connection or switch the basemap.');
-    });
+    const asked = style === 'satellite' ? 'aerial' : 'street';
+    unwatch = watchTiles(map, tiles, { maxNativeZoom: source.maxNativeZoom, tell: (counts) => say({ type: 'counts', source: asked, ...counts }) });
     basemap = style === 'satellite' ? L.layerGroup([tiles, highResolutionAerial(current)]) : tiles;
     basemap.addTo(map);
   }
   updateBasemap();
+  map.on('movestart', () => say({ type: 'moved' }));
   L.control.scale({ position: 'bottomleft', imperial: false, maxWidth: 100 }).addTo(map);
   let scene = L.layerGroup().addTo(map);
   const coveragePane = map.createPane('physecCoveragePane');
@@ -709,7 +715,7 @@ function makeLeaflet(host, current, viewport) {
     goTo: (lat, lng, zoom = 19) => map.setView([lat, lng], limit(zoom, 3, 22)),
     getCenter: () => { const p = map.getCenter(); return { lat: p.lat, lng: p.lng }; },
     getView: () => { const p = map.getCenter(); return { lat: p.lat, lng: p.lng, zoom: map.getZoom() }; },
-    destroy: () => { current.current.onDeviceHeld?.(null); resizeObserver.disconnect(); planNode?.remove(); map.off('zoom viewreset move', updateImage); map.remove(); },
+    destroy: () => { current.current.onDeviceHeld?.(null); resizeObserver.disconnect(); planNode?.remove(); map.off('zoom viewreset move', updateImage); unwatch?.(); map.remove(); say({ type: 'reset' }); },
   };
 }
 
@@ -1169,7 +1175,7 @@ export default function MapCanvas({ mayEdit = true, ...given }) {
     const leave = () => {
       if (!engine.current) return;
       // A provider's map that cannot answer or be taken down is left as it is: the next map is made all the same (INV-5).
-      try { viewport.current = engine.current.getView(); engine.current.destroy(); } catch { /* the view last kept serves */ }
+      try { viewport.current = handedView(engine.current.getView()); engine.current.destroy(); } catch { /* the view last kept serves */ }
       // A measurement is drawn on the map that goes: its length goes with its line.
       current.current.onMeasure?.(null);
       engine.current = null;
