@@ -1304,6 +1304,7 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   owner: story 2.7.
   Status: open, deferred (2026-12-10; D-9, D-10 and D-18 ruled (a), Kevin; D-17 Claude, accepted on Kevin's instruction).
   update (2027-01-02, story 2.7 refined; Claude, accepted on the product owner's instruction): taken by story 2.7, its first part (E07-REQ-01 to 26), which closes it.
+  Status: closed (2027-01-02; Claude, accepted on the product owner's instruction): built by story 2.7, its first part. One route, `GET /api/v1/maps/google-key`, answers it to signed-in people alone (`server-tests/maps-key.test.ts`), the dialog is gone, and the Maps notice's words are true. Not tried against Google itself.
 
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-settings-installation-sign/decisions.md` (D-16, D-17; criterion 18, limit 12)
   summary: Story 1.15's criterion 18 says a revision restore leaves settings unchanged. No revision restore exists yet, so the criterion is met by statement and its evidence is deferred. Story 4.2, which builds the restore, shows that settings (`settings`, `installation_settings`, `settings_secrets`) are unchanged by one.
@@ -1819,6 +1820,7 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   owner: the story that replaces the dialog (story 2.7 removes the prototype's per-session key dialog, by the entry under "Deferred from: story 1.15 spec, frozen (2026-12-10)").
   Status: open, deferred (2026-12-19; Claude, accepted on the product owner's instruction).
   update (2027-01-02, story 2.7 refined; Claude, accepted on the product owner's instruction): taken by story 2.7, its first part (E07-REQ-26): the dialog goes, and no other field takes its place.
+  Status: closed (2027-01-02; Claude, accepted on the product owner's instruction): built by story 2.7, its first part. A key that a browser's password manager already keeps cannot be reached from the page; the manual's part (version 6 story 2.7, its third part) says to delete it there.
 
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-experiment-r13-email-by-smtp/evidence.md` (Deferred items taken, DW 543)
   summary: The clock after a password hash inside a Durable Object is measured (0 ms later on Cloudflare, about 207 ms later self-hosted), but the ruling on story 1.6's D-15 guard stays open. See the entry under "Deferred from: story 1.6 spec 1 review (2026-11-26)".
@@ -2831,4 +2833,16 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-property-lookup-and-map-views/epic-property-lookup-and-map-views.md`
   summary: Every page loads its typeface from Google (`@import` of `fonts.googleapis.com` at the top of `site-studio/src/styles.css`), also in an installation that never uses Google Maps, and before anyone has signed in. So Google learns of each visitor's address, and a closed network shows another typeface. Seen while the hosts that the page asks were listed for story 2.7; the files could be served by the installation.
   owner: none named (proposed: the product owner decides, with the full content security policy of `accepted-limits.md`, story 1.1, row 10).
+  Status: open, deferred (2027-01-02; Claude, accepted on the product owner's instruction).
+
+## Deferred from: story 2.7, its first part (2027-01-02)
+
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-property-lookup-and-map-views/tickets/story-google-maps-is-there-for-every-member-with-the-key-an-administ-result.md`
+  summary: The user manual and its tools still describe the typed Google Maps key: `docs/user-manual/07-designing.md` (the list of things not saved, and "Google Maps: asks for a Maps JavaScript API key of your own"), `05-projects-settings-and-activity.md` ("It has no effect yet"), `COVERAGE.md` (two lines) and `tools/12-align-and-search.mjs`, which chooses Google Maps to read the window that is gone. A key that a browser's password manager kept from that window cannot be reached from the page: the manual says to delete it there.
+  owner: version 6 story 2.7, its third part (E07-REQ-56, 57).
+  Status: open, deferred (2027-01-02; Claude, accepted on the product owner's instruction).
+
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-property-lookup-and-map-views/tickets/story-google-maps-is-there-for-every-member-with-the-key-an-administ-result.md`
+  summary: The box of the address search (`.search-wrap`) stretches to the height of the map's top bar and takes presses where it draws nothing, so a device under its lower edge cannot be pressed. Older than this part: seen when the street and satellite switch below the list of maps grew by 2 px and an older test's finger no longer reached its camera. And on a phone the coverage card of a camera (layer 700) lies over the search's results, as it did over the open list of maps until this part raised the list.
+  owner: version 6 story 2.7, its second part (search).
   Status: open, deferred (2027-01-02; Claude, accepted on the product owner's instruction).

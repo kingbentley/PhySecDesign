@@ -773,6 +773,16 @@ Entered on 2027-01-01 with the last part (SCRUM-454), from `decisions.md` ("Limi
 | 17 | A Linux server with SELinux is not checked | The folders `certificates/` and `authorities/` are mounted without an SELinux label, so an enforcing server may keep the containers from reading them. The README and the manual say it is not checked. | Review of part 4 | `tickets/initiative-shared-project/tickets/epic-run-site-survey-design-on-your/decisions.md` | Claude, accepted on the product owner's instruction, 2027-01-01 | 9.1 | Not tracked | high |
 | 18 | A runtime that hangs without ending stays `unhealthy` until someone restarts it | Docker starts again only a container that ends. The manual and the README give `docker compose restart app` or `web` for a container that says `(unhealthy)` for more than a few minutes. | Review of the whole story | `tickets/initiative-shared-project/tickets/epic-run-site-survey-design-on-your/tickets/story-an-operator-s-settings-outlive-a-new-image-and-the-manual-le-result.md` | Claude, accepted on the product owner's instruction, 2027-01-01 | 9.7 | Not tracked | high |
 
+## Story 2.7: Property lookup and map views
+
+Entered on 2027-01-02 with its first part.
+
+| # | Limit | What and why | Ref | Source | Ruled | Owner | DW | Conf. |
+|---|---|---|---|---|---|---|---|---|
+| 1 | Whoever was signed in can have copied the Google Maps key | A browser that draws Google's map has to have it. Removing it in Settings, signing out or deactivating someone does not end it: that is done in Google Cloud, where it is also restricted. Settings says so. | E07-REQ-10 | `tickets/initiative-shared-project/tickets/epic-property-lookup-and-map-views/epic-property-lookup-and-map-views.md` | Claude, accepted on the product owner's instruction, 2027-01-02 | None | Not tracked | high |
+| 2 | While Google's map is shown, Google's script is in a frame of the app's own origin | It could read the page, as on every site that uses it. It is loaded only once a person has chosen Google Maps, and goes with the map. The browser may keep the script's address, which holds the key, in its cache. | E07-REQ-18, 25 | `tickets/initiative-shared-project/tickets/epic-property-lookup-and-map-views/epic-property-lookup-and-map-views.md` | Claude, accepted on the product owner's instruction, 2027-01-02 | None | Not tracked | high |
+| 3 | A distance being measured goes when the map is exchanged for Google's, or back | The ruler's points are the map engine's own, as before this story at a change to Google. Walls, zones, routes, areas, alignments and drags are the workspace's and stay. | E07-REQ-19, 21 | `tickets/initiative-shared-project/tickets/epic-property-lookup-and-map-views/tickets/story-google-maps-is-there-for-every-member-with-the-key-an-administ-result.md` | Claude, accepted on the product owner's instruction, 2027-01-02 | None | Not tracked | high |
+
 ## CI, Codacy and housekeeping (not tied to one story)
 
 | # | Limit | Source | Ruled | Owner | DW | Conf. |
