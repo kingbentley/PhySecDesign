@@ -94,6 +94,8 @@ describe("the route declarations", () => {
       // Story 1.17, spec 6: emailing an invitation.
       ["invitationEmail", "POST"],
       ["invite", "POST"],
+      // Version 6 story 2.7: the saved Google Maps key, for a signed-in person's browser.
+      ["mapsGoogleKey", "GET"],
       ["project", "GET"],
       // Story 2.1: a change to a project's saved items.
       ["projectChange", "POST"],

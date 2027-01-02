@@ -4,10 +4,12 @@ import {
   DEFAULT_SESSION_IDLE_MINUTES,
   DEFAULT_STANDARD_USERS_CREATE,
   isStrictPublicAddress,
+  secretAssociatedData,
   SECRET_LAST_CHARACTERS,
   SECRET_SETTING_NAMES,
   type InstallationGroup,
   type KeySettingName,
+  type MapsGoogleKeyReply,
   type MapsGroup,
   type SavedPasswordState,
   type SavedSecretState,
@@ -25,7 +27,7 @@ import { installationNameField } from "../../shared/setup";
 import type { Actor } from "../../shared/actor";
 import { OperationRefusal } from "../objects/ObjectBase";
 import type { ActivityLog } from "./activityLog";
-import type { KeyStatus } from "./keyGuard";
+import { keyAttempt, type KeyGuard, type KeyStatus } from "./keyGuard";
 import { SETTINGS_TABLE, USERS_TABLE } from "./setupStore";
 import { TWO_STEP_RULE_TWO_STEP_TABLE } from "./twoStepRule";
 import { keyRefusal } from "./twoStepStore";
@@ -88,7 +90,8 @@ import { keyRefusal } from "./twoStepStore";
 // - Story 1.17 (spec 1): the Email group is `EmailStore`'s (emailStore.ts), with its own table; the
 //   settings read's operation joins it to `read`'s groups. Its key is a row of `settings_secrets`, so
 //   this store writes it (`saveSecret`, `removeSecret`), as it does the map key, and appends the
-//   group's entries (`recordChanges`). Story 1.18: the mail server's password is another, and this store
+//   group's entries (`recordChanges`). Version 6 story 2.7: the map key is read back for a signed-in person's browser
+//   (`readMapKey`, `mapKeyAnswer`), the one place a saved secret leaves the server. Story 1.18: the mail server's password is another, and this store
 //   deletes the group's secrets that this version cannot name (`dropUnnamedEmailSecrets`).
 
 export const INSTALLATION_SETTINGS_TABLE = "installation_settings";
@@ -139,7 +142,16 @@ const DEFAULT_ROW: InstallationSettingsRow = {
 /** The settings read as the installation object answers it: all but the host's kind, which the Worker adds (story 1.18, D-15). */
 export type StoredSettings = Omit<SettingsReadReply, "host">;
 
+/**
+ * The saved Google Maps key as read before the deciding step (version 6 story 2.7): the stored ciphertext it was
+ * read from and what that gave, or null with none saved. It holds the key in clear, for one request.
+ */
+export type MapKeyRead = { ciphertext: string; answer: Extract<MapsGoogleKeyReply, { state: "ready" | "unreadable" }>; damaged: boolean } | null;
+
 export class SettingsStore {
+  /** Whether this start of the object has logged a saved map key that does not decrypt under the right key. */
+  private mapKeyLogged = false;
+
   constructor(
     private readonly storage: DurableObjectStorage,
     private readonly activityLog: ActivityLog,
@@ -316,6 +328,44 @@ export class SettingsStore {
   /** Whether the account's own two-step verification is on: it has a `two_step` row. */
   private hasTwoStep(accountId: string): boolean {
     return this.sql.exec(`SELECT 1 FROM ${TWO_STEP_RULE_TWO_STEP_TABLE} WHERE account_id = ?`, accountId).toArray().length > 0;
+  }
+
+  /** The stored ciphertext of the Google Maps key, or null with none saved. */
+  private mapKeyCiphertext(): string | null {
+    return (
+      this.sql.exec<{ ciphertext: string }>(`SELECT ciphertext FROM ${SETTINGS_SECRETS_TABLE} WHERE name = 'google_maps_key'`).toArray()[0]
+        ?.ciphertext ?? null
+    );
+  }
+
+  /**
+   * The saved Google Maps key, decrypted for a browser (version 6 story 2.7, E07-REQ-01, 06), before the gate has
+   * decided: it writes nothing to the store. No deployment key, or another one, is `unreadable`, of which `keyGuard`
+   * logs its one line; so is a value the right key does not decrypt.
+   */
+  async readMapKey(keyGuard: KeyGuard, deploymentKey: string | null | undefined): Promise<MapKeyRead> {
+    const ciphertext = this.mapKeyCiphertext();
+    if (ciphertext === null) return null;
+    const attempt = await keyAttempt(() => keyGuard.decrypt(deploymentKey, ciphertext, secretAssociatedData("google_maps_key")));
+    if ("refusal" in attempt) return { ciphertext, answer: { state: "unreadable" }, damaged: false };
+    if (!attempt.value) return { ciphertext, answer: { state: "unreadable" }, damaged: true };
+    return { ciphertext, answer: { state: "ready", key: new TextDecoder().decode(attempt.value) }, damaged: false };
+  }
+
+  /**
+   * The answer for an admitted person (E07-REQ-05): `none` with no key saved now, what was read when it was read from
+   * the value saved now, and null when that has changed, for the caller to read and decide again. Synchronous: in the
+   * deciding step. A damaged value gets one log line for each start, naming no value.
+   */
+  mapKeyAnswer(read: MapKeyRead): MapsGoogleKeyReply | null {
+    const current = this.mapKeyCiphertext();
+    if (current === null) return { state: "none" };
+    if (read?.ciphertext !== current) return null;
+    if (read.damaged && !this.mapKeyLogged) {
+      this.mapKeyLogged = true;
+      console.log(JSON.stringify({ event: "map_key_unreadable", object: "installation" }));
+    }
+    return read.answer;
   }
 
   /** The Maps group as stored (D-9, D-10): its version and the key's state, never the key or its ciphertext. */

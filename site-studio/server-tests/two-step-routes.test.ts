@@ -766,6 +766,7 @@ describe("the reply sweep (criterion 20)", { timeout: 300_000 }, () => {
       twoStepRecoveryCodes: () => post(installed.env, TWO_STEP_RECOVERY_CODES_PATH, { accountId: accountId, password: WRONG, code: "123456" }, { cookies }),
       twoStepTurnOff: () => post(installed.env, TWO_STEP_TURN_OFF_PATH, { accountId: accountId, password: WRONG }, { cookies }),
       deploymentKeyState: () => get(installed.env, KEY_STATE_PATH),
+      mapsGoogleKey: () => get(installed.env, ROUTES.mapsGoogleKey.path, { cookies }),
       // Story 1.6, spec 4a.
       sessionUse: () => post(installed.env, ROUTES.sessionUse.path, {}, { cookies }),
       account: () => get(installed.env, ROUTES.account.path, { cookies }),

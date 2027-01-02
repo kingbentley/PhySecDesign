@@ -519,6 +519,18 @@ export const settingsMapsInput = z
  * The Maps save's reply (D-2, D-10): the group as stored, with its version and the key's state only
  * (its last 4 characters, who saved it and when), and what changed: saved, replaced or removed.
  */
+/**
+ * What `GET /api/v1/maps/google-key` answers a signed-in person (version 6 story 2.7, E07-REQ-01, 06): that no Google
+ * Maps key is saved, the saved key, or that the saved one cannot be read. Nothing of who saved it, when, or why it
+ * cannot be read. It is the one reply that holds a saved secret.
+ */
+export const mapsGoogleKeyReply = z.discriminatedUnion("state", [
+  z.object({ state: z.literal("none") }).strict(),
+  z.object({ state: z.literal("ready"), key: z.string().min(1) }).strict(),
+  z.object({ state: z.literal("unreadable") }).strict(),
+]);
+export type MapsGoogleKeyReply = z.infer<typeof mapsGoogleKeyReply>;
+
 export const settingsMapsReply = z.object({ maps: mapsGroupReply, changes: z.array(secretChangeReply).max(1) }).strict();
 export type SettingsMapsReply = z.infer<typeof settingsMapsReply>;
 
