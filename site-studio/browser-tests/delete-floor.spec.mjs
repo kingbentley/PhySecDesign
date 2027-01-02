@@ -374,6 +374,8 @@ test("without a server, restoring a revision keeps the floor added since and the
   await expect(names).toHaveText(["Ground floor", "Added since"]);
   await expect(buildings(page).locator(".floor-building-toggle")).toContainText("Head office");
   await page.getByRole("button", { name: "Undo", exact: true }).click();
+  // On a phone the step back closes the project panel, as the map shows another floor.
+  await showBuildings(page);
   await expect(names).toHaveText(["Added since"]);
   await expect(buildings(page).locator(".floor-building-toggle")).toContainText("Head office");
 });
