@@ -214,19 +214,23 @@ A floor or building can be deleted only while you are connected.
 
 A floor that you are not on, and on which nothing of yours is unsaved, goes from the list by itself. A floor that you are on stays, marked "Deleted by *name*" (a Viewer reads "someone else"), and a line above the map says "*floor* was deleted by *name*. Nothing more can be saved on it. Choose another floor." It goes from the list once you open another floor.
 
-What you typed, drew or placed there and had not saved stays, and is listed as "not saved: its floor was deleted." (or "its building"). The line above the map and the list on the left then have a button such as **3 items not saved**. It opens the window "*floor* was deleted".
+What you typed, drew or placed there and had not saved stays, and is listed as "not saved: its floor was deleted." (or "its building"). The line above the map and the list on the left then have a button such as **3 items not saved**. It opens the window "*floor* was deleted". The button of a deleted building in the list opens the window "*building* was deleted", which lists what you have not saved on all its floors.
 
 | Button | What it does |
 | --- | --- |
 | **Copy**, **Copy all** | Copies your values as text. |
 | **Add it again as a new floor** (with the number of items) | For an Editor. Makes a new floor with the same name, the place of its drawing, its analysis settings and everything that you still have on it. |
-| **Let it all go** | Drops all of it. Nothing is sent. |
+| **Add** *floor* **again as a new floor** (with the number of items) | For an Editor, in the window of a deleted building. The same, for one floor: there is a button for each floor with something unsaved. |
+| **Let it all go** | For an Editor. Drops all of it. Nothing is sent. |
 | **Close** | Closes the window and keeps everything as it is. |
+
+After you add a floor again, the window closes. To add another floor of a deleted building, open that window again. Floors of one deleted building go into one new building.
 
 The floor that is added again is a new one. Its devices get new numbers from the installation. If its building was deleted too, it goes into the building of that name, or into a new one with that name. The page says "*floor* was added again and is being saved.", and opens the floor once it is saved, unless you have started something else. Where a save of yours had no answer before the floor was deleted, the page also says that some of it may have been saved before.
 
-- The new floor is saved first, and then what is on it. Until then each item says "Waiting for *floor* to be saved.", and the floor cannot be opened.
+- The new floor is saved first, and then what is on it. Until then each item says "Waiting for *floor* to be saved.", and the floor cannot be opened. Where the floor is the first of a new building, the items name the building: "Waiting for *building* to be saved."
 - If the floor cannot be saved, for example because another floor has that name by now, it stays **Unsaved** with the reason. Change its name under **Manage**.
+- "First choose “Save again” in the list of unsaved items, or type the value again: a text that you typed is not taken in yet." means that you had typed a value there when your role was taken away, and have the role back.
 - "Finish or cancel what you are doing there, and wait for what is being saved, then add it again." means that you are still drawing or typing on that floor, or a save is on its way.
 
 ## Find the property on the map

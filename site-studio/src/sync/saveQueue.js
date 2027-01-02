@@ -486,8 +486,10 @@ export function createSaveQueue({ items, unloaded = [], onFloor, onDeviceNews, o
     const named = !entry.isMarked && maySend() && awaited(entry, changeOf(entry));
     // By its name, as its number is not final.
     if (named) {
-      const shown = named.object ?? named.last;
-      return waitingFor(shown.name?.trim() || ITEM_KINDS[named.item].about(shown).kind);
+      // A new building's first floor has no row of its own: the building that brings it is named, which the person sees.
+      const waited = [...entries.values()].find(other => other.held === null && broughtBy(other) === itemKey(named)) ?? named;
+      const shown = waited.object ?? waited.last;
+      return waitingFor(shown.name?.trim() || ITEM_KINDS[waited.item].about(shown).kind);
     }
     // Listed only as an earlier change may still arrive: the store held what the page shows when it was last heard of, so
     // "not saved:" is not said of it.
@@ -712,7 +714,8 @@ export function createSaveQueue({ items, unloaded = [], onFloor, onDeviceNews, o
   /**
    * The person's "Let it all go" for the deleted floor or building (E06-REQ-46): every unsaved edit there is given up and
    * taken off the page, and nothing is sent. Answers `{ refused }` and does nothing: 'over', it is not a deleted one on
-   * the page; 'viewer'; 'busy', something there is begun or on its way. Else `{ isDone: true }`. Called from a press.
+   * the page; 'viewer'; 'busy', something there is begun or on its way. Else `{ isDone: true }`, or `{ isFailed }` where the
+   * page failed as it was shown the result. Called from a press.
    */
   function letGo(place) {
     if (!isOpen || isBroken || !gone.has(itemKey(place))) return { refused: 'over' };
@@ -721,16 +724,19 @@ export function createSaveQueue({ items, unloaded = [], onFloor, onDeviceNews, o
     const { refused, mine } = claim(entry => (entry.item === 'building' ? place.item === 'building' && entry.id === place.id : floors.has(entry.floorId)));
     if (refused) return { refused };
     giveUp(mine);
-    return { isDone: true };
+    // The page failed as it was shown the result, and its own line says what became of it.
+    return isBroken ? { isFailed: true } : { isDone: true };
   }
 
   /**
    * The person's "Add it again as a new floor" (E06-REQ-61, 64). `show()` has the page draw the new floor with everything
-   * that it has on the deleted floor `floorId` (floorAgain.js), and give that to `take`; it throws, or answers false,
-   * where the page did not. Only then is the old floor's unsaved work given up, in the same step: so each item is at every
-   * moment on one of the two floors, and nothing is sent between. Answers `{ refused }` as `letGo` does, 'failed' among
-   * them, and has then done nothing; else `{ mayBeSaved }`, whether any of it may have been saved before the floor was
-   * deleted. Called from a press.
+   * that it has on the deleted floor `floorId` (floorAgain.js), and give that to `take`. `show` may throw or answer false
+   * only when it did not draw: nothing here takes back what `take` was given. Only once it has drawn is the old floor's
+   * unsaved work given up, in the same step: so each item is at every moment on one of the two floors. `take` also goes
+   * on with what waits, and so would send a request of the old floor once more before it is let go: nothing is sent
+   * until that is done. Answers `{ refused }` as `letGo` does, 'failed' among them, and has then done nothing; else
+   * `{ mayBeSaved }`, whether any of it may have been saved before the floor was deleted, or `{ isFailed }` as `letGo`
+   * does. Called from a press.
    */
   function addAgain(floorId, show) {
     if (!isOpen || isBroken) return { refused: 'over' };
@@ -752,7 +758,8 @@ export function createSaveQueue({ items, unloaded = [], onFloor, onDeviceNews, o
     if (isShown) giveUp(mine);
     isHolding = false;
     void start();
-    return isShown ? { mayBeSaved } : { refused: 'failed' };
+    if (!isShown) return { refused: 'failed' };
+    return isBroken ? { isFailed: true } : { mayBeSaved };
   }
 
   /**
@@ -1708,7 +1715,7 @@ export function createSaveQueue({ items, unloaded = [], onFloor, onDeviceNews, o
   }
 
   async function run() {
-    // Nothing is begun between the new floor and the letting go of the old one (`addAgain`).
+    // `take` calls here as the new floor is drawn, before the old one's work is let go (`addAgain`).
     if (running || isHolding) return;
     running = true;
     try {

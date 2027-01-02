@@ -52,6 +52,8 @@ export const SHARED_PROJECT_MESSAGES = {
   deletedTitle: name => `${name} was deleted`,
   // Version 6 story 2.6, part 5: unsaved work on a deleted floor, added again as a new one (E06-REQ-61 to 65).
   addAgain: count => (count ? `Add it again as a new floor, with ${count === 1 ? '1 item' : `${count} items`}` : 'Add it again as a new floor'),
+  // In a deleted building's window there is a button for each floor, which names it.
+  addFloorAgain: (name, count) => `Add ${name} again as a new floor${count ? `, with ${count === 1 ? '1 item' : `${count} items`}` : ''}`,
   addedAgain: name => `${name} was added again and is being saved.`,
   mayBeSavedBefore: 'Some of it may have been saved before the floor was deleted.',
   addAgainOver: 'There is nothing here to add again any more. Close this window.',

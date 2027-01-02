@@ -3,7 +3,7 @@ title: "Unsaved work on a deleted floor can be added again, and the whole is des
 ticket: 5
 status: done
 interactive: false
-review: "the builder's own reading; the separate review that the ticket asks for is still to be done by a fresh agent"
+review: "the builder's own reading; a separate review and a walk through the app, whose findings are fixed (section \"Separate review\"); the fixes were not reviewed again"
 baseline_revision: "f09617d1c129fea67c4d01325aef38ece620fab2"
 ---
 
@@ -48,6 +48,33 @@ What is on its way or looked for on the old floor refuses the press, with a line
 39. Ruling: `known` answers nothing for what is on a deleted floor, as `saved` and `mayHold` did already. Cost if wrong: one condition.
 40. Ruling: the random runs with floors added again are runs of their own (as ruling 28), and no least number asks for a route added again or for a second building of a deleted one's name, which too few runs reach. Fixed tests have both.
 41. Ruling: two changes to the model of the random runs, each for a failure that was the model's and happens without this part: what was let go and stayed on the page as it was, set to the same value, is no edit in the deletion runs too (seeds 823 and 2465); and a page that was just drawn is looked at only once what that has the queue judge is judged (seeds 283 and 1735). Seed 283 failed the same way on the source from before.
+42. Ruling: in the window of a deleted building there is one button for each of its floors with something unsaved, which names the floor; a floor's own window keeps its words. The window closes after each press, so a second floor needs the window again. Cost if wrong: one press more for each further floor.
+43. Ruling: `isHolding` stays, against finding L4. It does change a result: where the queue had stopped and a request of the deleted floor was due to be sent again, `take` of the new floor clears the stop and would send that request before the old floor is let go. A unit test now fails without it, and the comments say what it is for. `show` may throw or answer false only when it did not draw, as written at `addAgain`. Cost if wrong: one variable.
+44. Ruling: "Let it all go" answers a page that failed as "Add it again" does (finding L1), as both end in `giveUp`. Cost if wrong: one line.
+45. Ruling: the buttons of the window wrap in their row, and below 600 px lie one below the other. A floor's name longer than the window breaks inside its button, which grows. Cost if wrong: one rule of `shared-project.css`.
+
+## Separate review
+
+The findings of the separate review (M1, L1 to L4, and two more) and of a walk through the app (W1), fixed in one round, 2027-01-02. Nothing of how data is kept changed: nothing in `shared/`, no server file, and neither the form of kept edits nor what is sent for an item.
+
+| ID | Finding | What was done | Test that fails without it |
+| --- | --- | --- | --- |
+| M1 | A deleted building's window lists all floors, but its one button added one floor and did not say which | One button for each floor with something unsaved (ruling 42); the manual | `project-floor-again`, the building with two floors, at 1280 and 375 |
+| W1 | The window's buttons cut their texts off; a long one ran out of the window on the left | Ruling 45 | `expectWholeButtons` in the floor's window and the building's, at both widths, with names of 80 letters. It measures where the text and the button lie: `scrollWidth` did not see a row that ran out to the left |
+| L1 | A page that failed as the old work was let go still said it was added again | `addAgain` and `letGo` answer `isFailed`; no message (ruling 44) | unit, both ways out |
+| L2 | Items of a new building's first floor named a floor that has no row | The line names the building | unit |
+| L3 | Guards without a test | A test for each | unit: looked for in the project (`claim`, both ways out); `known` of a deleted floor's drawing's place; `taken` in `floorAgain`; `hasGone` of a new floor that was let go (`dropped`). Browser: a text kept since the role was lost, and "Save again" followed as the line says |
+| L4 | `isHolding` seemed to change nothing | Kept (ruling 43) | unit: nothing of the deleted floor is sent between the new floor and the letting go |
+| More | A first `compose` that throws said that something is missing | `made` stays undefined there | `project-floor-again`, the name taken: a made-up failure of the identifiers |
+| More | The manual said "For an Editor" of adding again only | Said of "Let it all go" too | none: manual |
+
+Each of these tests was seen to fail with its line taken out or put back as before, then the line was restored.
+
+The manual's chapter 7 says the buttons of a building's window, that the window closes after each press, the waiting line of a new building, and the line about a typed text. The PDF was built again with `docs/user-manual/tools/build-pdf.mjs` (91 pages), and page 67 was looked at.
+
+Tests after these fixes (container, `workerd`, Chromium, nothing on Cloudflare): type check no error; build succeeded; unit tests 2,655, of which 2,647 passed and 8 skipped (`tests/floor-again.test.mjs`: 27); `test:sites` 4 passed; server `project-floor-again* put-back*` 74 in 5 files, all passed; browser `project-floor-again project-deleted-floor delete-floor shared-classes` 46, all passed.
+
+Not checked after the fixes: WebKit; a real screen reader; a finger; the other browser and server files, which CI runs; the manual was not followed step by step by hand.
 
 ## Found while building, and fixed
 

@@ -8,8 +8,8 @@ import { signInServers } from "./playwright.config.mjs";
 import { SECOND, buildings, person, setUpSecondServer, showBuildings, signInThroughApi, stayLocal, untilClosed } from "./project-test-helpers.mjs";
 import { expectSharedClasses } from "./shared-classes.mjs";
 import { completeSetupThroughApi, emailFor } from "./two-step-helpers.mjs";
-import { CHANGE_PATH, expectAccessible, open, openedBy, signInAgain, status } from "./wall-helpers.mjs";
-import { clearMap, clickMap, inspector, pressIn, pressTool, sidebar } from "./workspace-helpers.mjs";
+import { CHANGE_PATH, close, expectAccessible, holdTimers, list, open, openList, openedBy, setRole, signInAgain, status } from "./wall-helpers.mjs";
+import { clearMap, clickMap, field, inspector, pressIn, pressTool, sidebar } from "./workspace-helpers.mjs";
 
 test.describe.configure({ timeout: 180_000 });
 test.use({ actionTimeout: 20_000 });
@@ -31,6 +31,23 @@ test.beforeEach(async ({ request, context }, testInfo) => {
   await completeSetupThroughApi(request, first);
   await setUpSecondServer(request, second);
 });
+
+/**
+ * Every button under a window of a deleted place lies inside the window and has its whole text inside it, with room round
+ * it. The place of the text is measured too: a row that is set to the right runs out of the window on the left, where
+ * nothing scrolls.
+ */
+async function expectWholeButtons(window_) {
+  await expect.poll(() => window_.locator(".modal-actions button").evaluateAll((buttons) => buttons.filter((button) => {
+    const range = document.createRange();
+    range.selectNodeContents(button);
+    const [box, text, inside] = [button.getBoundingClientRect(), range.getBoundingClientRect(), button.closest("dialog").getBoundingClientRect()];
+    return button.scrollHeight > button.clientHeight || button.scrollWidth > button.clientWidth
+      || box.left < inside.left || box.right > inside.right
+      || text.top - box.top < 4 || box.bottom - text.bottom < 4 || text.left - box.left < 8 || box.right - text.right < 8;
+  }).map((button) => button.textContent)), "no button cuts off its text").toEqual([]);
+  expect(await window_.evaluate((element) => element.scrollWidth <= element.clientWidth), "no scrolling sideways").toBe(true);
+}
 
 /** Chooses the floor `name` and waits until it is shown; a phone opens the list first, which the choice closes. */
 async function choose(page, name) {
@@ -98,7 +115,7 @@ for (const width of [1280, 375]) {
     await expect(window_.getByRole("listitem")).toHaveCount(4);
     await expectSharedClasses(page, { within: "dialog.modal[open] .deleted-panel" });
     await expectAccessible(page, "dialog.modal[open]");
-    expect(await window_.evaluate((element) => element.scrollWidth <= element.clientWidth), "no scrolling sideways").toBe(true);
+    await expectWholeButtons(window_);
     await press(page, window_.getByRole("button", { name: "Add it again as a new floor, with 4 items" }));
     await expect(window_).toHaveCount(0);
     await expect(toast(page)).toContainText(/Loft (was added again and is being saved|added)\./);
@@ -298,6 +315,14 @@ for (const width of [1280, 375]) {
     await panel(page, "Loft").getByRole("button", { name: "Close", exact: true }).click();
     await pressIn(inspector(page), "Cancel");
     await press(page, floorLine(page).getByRole("button", { name: "1 item not saved" }));
+    // A page that fails as it makes the new floor says that it failed, not that something on the floor is missing.
+    await page.evaluate(() => {
+      window.realRandomUUID = Crypto.prototype.randomUUID;
+      Crypto.prototype.randomUUID = () => { window.madeUp = true; throw new Error("made up"); };
+    });
+    await press(page, addIt);
+    await expect(panel(page, "Loft").locator("p.save-reason[role=status]")).toHaveText("It could not be added again. Nothing was changed.");
+    expect(await page.evaluate(() => { Crypto.prototype.randomUUID = window.realRandomUUID; return window.madeUp; })).toBe(true);
     await press(page, addIt);
     await expect(status(page)).toHaveText("Unsaved 2", SOON);
 
@@ -332,3 +357,107 @@ for (const width of [1280, 375]) {
     await of.other.dispose();
   });
 }
+
+for (const width of [1280, 375]) {
+  test(`${width} wide: the window of a deleted building has a button for each of its floors with something unsaved, whole also with names of 80 letters, and both floors end up in one new building (E06-REQ-62; INV-2, INV-3)`, async ({ page, context, playwright }, testInfo) => {
+    await sized(page, width);
+    const of = await openedBy(page, playwright, testInfo, `building${width}`, "again");
+    const other = await colleague(playwright, of.origin, of.project);
+    const works = crypto.randomUUID();
+    const names = ["A".repeat(80), "C".repeat(80)];
+    const ids = names.map(() => crypto.randomUUID());
+    await other.send(
+      { action: "add", item: "building", id: works, name: "Works", floor: { id: ids[0], name: names[0] } },
+      { action: "add", item: "floor", id: ids[1], buildingId: works, name: names[1] },
+    );
+    await open(page, of.origin, of.project);
+    // Both are read while connected.
+    for (const name of names) await choose(page, name);
+    await context.setOffline(true);
+    for (const name of names) {
+      await choose(page, name);
+      await clearMap(page);
+      await pressTool(page, "Camera");
+      await clickMap(page, [0.4, 0.4]);
+    }
+    await expect(status(page)).toHaveText("Unsaved 2", SOON);
+    await other.send(...ids.map((id) => (held) => ({ action: "delete", item: "floor", id, version: held.floors.find((floor) => floor.id === id).version })));
+    await other.send((held) => ({ action: "delete", item: "building", id: works, version: held.buildings.find((building) => building.id === works).version }));
+    await context.setOffline(false);
+    await expect(floorLine(page)).toContainText("was deleted by", SOON);
+
+    const window_ = panel(page, "Works");
+    const addOf = (name) => window_.getByRole("button", { name: `Add ${name} again as a new floor, with 1 item`, exact: true });
+    // The building's own button in the list: the line above the map opens the window of the floor alone.
+    const openBuilding = async (name) => {
+      await showBuildings(page);
+      await press(page, buildings(page).getByRole("button", { name }));
+    };
+    await openBuilding("2 items not saved in Works");
+    for (const name of names) await expect(addOf(name)).toBeVisible();
+    await expect(window_.getByRole("button", { name: /^Add / })).toHaveCount(2);
+    await expectWholeButtons(window_);
+    await expectSharedClasses(page, { within: "dialog.modal[open] .deleted-panel" });
+    await expectAccessible(page, "dialog.modal[open]");
+    // The floor that is not shown first, then the one that is.
+    await press(page, addOf(names[0]));
+    await expect(window_).toHaveCount(0);
+    await expect(status(page)).toHaveText("Unsaved 1", SOON);
+    await showBuildings(page);
+    // The new floor is opened once it is saved; only then is the window asked for again, from the list.
+    await expect(floorRow(page, names[0])).toHaveAttribute("aria-current", "page", SOON);
+    await openBuilding("1 item not saved in Works");
+    await expect(window_.getByRole("button", { name: /^Add / })).toHaveCount(1);
+    await expectWholeButtons(window_);
+    await press(page, addOf(names[1]));
+    await expect(window_).toHaveCount(0);
+    await expect(status(page)).toHaveText("Saved", SOON);
+
+    const held = await other.read();
+    const [building, ...more] = held.buildings.filter((one) => one.name.value === "Works");
+    expect([building.id === works, more]).toEqual([false, []]);
+    const floors = held.floors.filter((floor) => floor.buildingId === building.id);
+    expect(floors.map((floor) => floor.name.value).sort()).toEqual(names);
+    for (const floor of floors) expect(held.items.filter((item) => item.floorId === floor.id).map((item) => item.item), floor.name.value).toEqual(["device"]);
+    await other.dispose();
+  });
+}
+
+test("A height typed as the role went keeps the floor from being added again until it is taken in with Save again, and is then on the new floor (E03-REQ-13; INV-3)", async ({ page, playwright }, testInfo) => {
+  await sized(page, 1280);
+  const of = await withLoft(page, playwright, testInfo, "typed");
+  await choose(page, "Loft");
+  // The camera's addition gets no answer, so that the store's floor stays empty and can be deleted.
+  await page.route((url) => new URL(url).pathname === CHANGE_PATH, (route) => route.abort());
+  await clearMap(page);
+  await pressTool(page, "Camera");
+  await clickMap(page, [0.4, 0.4]);
+  await expect(status(page)).toHaveText("Unsaved 1", SOON);
+  await holdTimers(page, 2000);
+  await field(inspector(page), "Mounting height").fill("4");
+  await setRole(playwright, of.origin, of.project, of.member, "viewer");
+  await expect(page.locator(".view-only-mark")).toBeVisible(SOON);
+  await of.other.send((held) => ({ action: "delete", item: "floor", id: of.ids.Loft, version: held.floors.find((floor) => floor.id === of.ids.Loft).version }));
+  await expect(floorLine(page)).toContainText("Loft was deleted by", SOON);
+  await setRole(playwright, of.origin, of.project, of.member, "editor");
+  await expect(page.locator(".view-only-mark")).toHaveCount(0, SOON);
+  const open_ = floorLine(page).getByRole("button", { name: /items? not saved/ });
+  await press(page, open_);
+  const addIt = panel(page, "Loft").getByRole("button", { name: "Add it again as a new floor, with 1 item" });
+  await press(page, addIt);
+  await expect(panel(page, "Loft").locator("p.save-reason[role=status]")).toHaveText("First choose \u201cSave again\u201d in the list of unsaved items, or type the value again: a text that you typed is not taken in yet.");
+  await expect(panel(page, "Loft")).toHaveCount(1);
+  await panel(page, "Loft").getByRole("button", { name: "Close", exact: true }).click();
+  // The advice, followed.
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+  await openList(page);
+  await list(page).getByRole("button", { name: "Save again", exact: true }).click();
+  await close(page).click();
+  await press(page, open_);
+  await press(page, addIt);
+  await expect(status(page)).toHaveText("Saved", SOON);
+  const held = await of.other.read();
+  const floor = held.floors.find((one) => one.name.value === "Loft");
+  expect(held.items.filter((item) => item.floorId === floor.id).map((item) => [item.item, item.values.height])).toEqual([["device", 4]]);
+  await of.other.dispose();
+});

@@ -75,6 +75,15 @@
 .floor-deleted-line button,.floor-line button{min-height:var(--target-desktop);padding:0 10px;font-size:var(--text-xs)}
 .deleted-panel ul{margin:0 0 12px;padding:0;list-style:none}
 .deleted-panel li{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:8px;padding:8px 0;border-bottom:1px solid var(--color-control-border);overflow-wrap:anywhere}
+/* Its buttons say in full what they do, some with a floor's name in it. The row wraps, so that a text keeps to one line
+   where there is room, and one that is longer than the window breaks inside its button. On a phone they lie one below the
+   other. */
+.deleted-panel .modal-actions{flex-wrap:wrap}
+.deleted-panel .modal-actions>button{max-width:100%;padding-block:8px;overflow-wrap:anywhere}
+@media(max-width:600px){
+  .deleted-panel .modal-actions{flex-direction:column;align-items:stretch}
+  .deleted-panel .modal-actions>.compare-done{margin-right:0}
+}
 @media(max-width:850px){
  .floor-deleted-line button,.floor-line button{min-height:var(--target-field)}
  /* A short form of the line on a floor that was deleted: with a long name it else covers the map's controls, and beside a

@@ -158,6 +158,11 @@ describe('the floor that is added again (E06-REQ-61, 62; INV-2)', () => {
     assert.deepEqual([joined.project.buildings.length, joined.project.floors.at(-1).buildingId], [2, ANNEXE]);
   });
 
+  test('a new device takes no number that the store has named to this page, also of a device that is not on it', () => {
+    const made = compose(plain(), OTHER, { taken: [cameraNamed('Gone', 'C-07')] });
+    assert.deepEqual(made.project.floors.at(-1).devices.map(device => device.label), ['C-08', 'C-09']);
+  });
+
   test('of a floor that was never loaded is a blank one with its name', () => {
     const project = { buildings: [{ id: BUILDING, name: 'Building A' }], floors: [{ id: OTHER, buildingId: BUILDING, name: 'Loft', notLoaded: true, devicesTold: 0 }] };
     const made = compose(project, OTHER);
@@ -319,6 +324,86 @@ describe('"Add it again" (E06-REQ-61, 63, 64; INV-3)', () => {
   });
 });
 
+describe('what the press may meet, and what is left behind it', () => {
+  /** "Add it again" of `floorId`, with the page drawing it. */
+  const addIt = (made, floorId = OTHER) => made.queue.addAgain(floorId, () => { made.project = compose(made.project, floorId, { isGone: of => made.queue.isOnDeleted(of) }).project; made.queue.take(made.project); });
+
+  test('a page that fails as the old floor’s work is let go says that it failed, not that the work was added or let go', async () => {
+    for (const press of [made => made.again(), made => made.queue.letGo({ item: 'floor', id: OTHER })]) {
+      let isFailing = false, failed = 0;
+      const made = await deletedWithWork({ onFailed: () => { failed += 1; } , onPlaces: () => { if (isFailing) throw new Error('made up'); } });
+      // The old floor goes from the page with the press, as no window shows it.
+      made.shown = SHOWN;
+      isFailing = true;
+      const report = console.error;
+      console.error = () => {};
+      let answer;
+      try {
+        answer = await press(made);
+      } finally {
+        console.error = report;
+      }
+      assert.deepEqual([answer.isFailed, answer.mayBeSaved, answer.isDone, failed], [true, undefined, undefined, 1]);
+    }
+  });
+
+  test('refused while something on it is looked for in the project, for both ways out', async () => {
+    const made = page({ look: () => new Promise(() => {}) });
+    made.shown = OTHER;
+    await made.edit(addWall(OTHER));
+    await made.answer(NO_ANSWER);
+    await made.news(deletion(['floor', OTHER]));
+    made.tries.shift()();
+    await settle();
+    // Too old to be sent again: it is looked for, and the reading has not answered.
+    await made.answer({ status: 409, body: refusalBody('operation_expired') });
+    assert.equal(made.queue.addAgain(OTHER, () => assert.fail('drawn')).refused, 'busy');
+    assert.equal(made.queue.letGo({ item: 'floor', id: OTHER }).refused, 'busy');
+  });
+
+  test('nothing of the deleted floor is sent between drawing the new one and letting the old one go', async () => {
+    const made = page();
+    made.shown = OTHER;
+    await made.edit(addWall(OTHER));
+    await made.answer(NO_ANSWER);
+    // The queue stops, so that the request of the old floor waits, due, until something is edited.
+    await made.edit(addWall(SHOWN));
+    await made.answer({ status: 401, body: refusalBody('not_signed_in') });
+    for (const run of made.tries.splice(0)) run();
+    await settle();
+    await made.news(deletion(['floor', OTHER]));
+    const before = made.sent.length;
+    assert.equal(addIt(made).refused, undefined);
+    await settle();
+    // What waits elsewhere goes on; of the old floor nothing does.
+    assert.ok(made.sent.length > before);
+    assert.deepEqual(made.sent.slice(before).filter(one => one.change.floorId === OTHER), []);
+  });
+
+  test('of what was on a deleted floor the page knows nothing in the store, also of a drawing’s place that it kept', async () => {
+    const made = page({ items: [placement(OTHER)] });
+    made.shown = OTHER;
+    assert.notEqual(made.queue.known({ item: 'placement', id: OTHER }), null);
+    await made.news(deletion(['floor', OTHER]));
+    assert.equal(made.has(OTHER), true);
+    assert.equal(made.queue.known({ item: 'placement', id: OTHER }), null);
+  });
+
+  test('a new floor in a deleted building that was let go is known to be gone, so that nothing kept of it is put back', async () => {
+    const building = page();
+    building.shown = OTHER;
+    const attic = uuid();
+    await building.edit(project => withAdded(project, { item: 'floor', id: attic, buildingId: ANNEXE, name: 'Attic' }, createBlankPlan()));
+    await building.news(deletion(['building', ANNEXE]));
+    await building.answer(notFound('changes.0.buildingId'));
+    assert.equal(building.queue.hasGone({ item: 'floor', id: attic }), true);
+    assert.deepEqual(building.queue.letGo({ item: 'building', id: ANNEXE }), { isDone: true });
+    await settle();
+    assert.equal(building.has(attic), false);
+    assert.equal(building.queue.hasGone({ item: 'floor', id: attic }), true);
+  });
+});
+
 describe('the floor first, and what the server refuses (E06-REQ-63, 65)', () => {
   /** The floor is added again; `made.floorId` is the new one, and its addition is the request out. */
   async function addedAgain() {
@@ -387,7 +472,10 @@ describe('the floor first, and what the server refuses (E06-REQ-63, 65)', () => 
     const first = made.sent[made.before].change;
     assert.deepEqual([first.item, first.name, first.floor], ['building', 'Annexe', { id: floorId, name: 'Loft' }]);
     assert.equal(made.sent.length, made.before + 1);
-    assert.deepEqual(made.row('route', made.floor(floorId).routes[0].id).reasons, [waitingFor('Loft')]);
+    // The new floor has no row of its own: each item names the building, which has one.
+    assert.equal(made.row('floor', floorId), undefined);
+    assert.deepEqual(made.row('route', made.floor(floorId).routes[0].id).reasons, [waitingFor('Annexe')]);
+    assert.deepEqual(made.row('device', made.floor(floorId).devices[0].id).reasons, [waitingFor('Annexe')]);
     await saveAll(made, made.before);
     assert.deepEqual([made.rows.size, made.floor(floorId).name], [0, 'Loft']);
   });
