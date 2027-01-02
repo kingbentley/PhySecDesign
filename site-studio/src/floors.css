@@ -33,7 +33,7 @@
 .floor-row-actions .floor-icon-button{width:21px;height:20px}
 .floor-icon-button:hover{background:#dceee3;color:var(--teal,#007e73)}
 .floor-remove-button:hover{background:#f8e8e2;color:#a55645}
-.floor-icon-button:disabled{opacity:.28}
+.floor-icon-button:disabled,.floor-icon-button[aria-disabled=true]{opacity:.28}
 .floor-add-button,.floor-add-building{display:flex;align-items:center;gap:6px;min-height:30px;padding:6px 7px;text-align:left;color:var(--teal,#007e73);font-size:10px;font-weight:550;border-radius:4px}
 .floor-add-button:hover,.floor-add-building:hover{background:#edf6ee}
 .floor-add-button{margin:3px 0}

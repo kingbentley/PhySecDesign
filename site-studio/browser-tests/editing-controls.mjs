@@ -42,7 +42,7 @@ export const EDITING = [
   // Toolbar and the narrow page's bar
   /^panels \/ button \/ Import plan$/,
   // Buildings and floors
-  /^buildings \/ button \/ (Manage|Done|Rename .+|Remove .+|Add floor|Add building|Cancel|Add|Save)$/,
+  /^buildings \/ button \/ (Manage|Done|Rename .+|Remove .+|Delete .+|Delete|Close|Add floor|Add building|Cancel|Add|Save)$/,
   /^buildings \/ field \/ (Building name|Floor name|New building|New floor in .+)$/,
   // The other lists beside the map
   /^sidebar \/ button \/ (Lock plan|Unlock plan|Draw zone|Pin survey note|Wall|Obstruction|Add cable route|Import site plan|Open saved project|Catalog & equipment)$/,

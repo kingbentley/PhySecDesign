@@ -180,7 +180,7 @@ test("On this page only: finishing a wall says it was applied, and no window or 
   }
 });
 
-test("Not available yet: Revisions, Review and every way to open a project file say so, and no control deletes a floor or renames the project (E01-REQ-25, 33; axe)", async ({ page, playwright }, testInfo) => {
+test("Not available yet: Revisions, Review and every way to open a project file say so, and no control removes a floor with what is on it or renames the project (E01-REQ-25, 33; axe)", async ({ page, playwright }, testInfo) => {
   const { origin } = servers(testInfo)[1];
   const [project] = await secondServerProjects(playwright, origin, [`Not yet ${testInfo.project.name}`]);
   await signInThroughApi(page.context(), origin, SECOND);
@@ -223,7 +223,9 @@ test("Not available yet: Revisions, Review and every way to open a project file 
   }
   // The floor list, managed, with a second floor, which a browser's own project could remove.
   await addFloor(page, "Level 2");
-  await expect(buildings(page).getByRole("button", { name: /remove|delete/i })).toHaveCount(0);
+  // Nothing removes a floor from the page with what is on it; a Delete asks the store, of an empty one alone (2.6).
+  await expect(buildings(page).getByRole("button", { name: /remove/i })).toHaveCount(0);
+  await expect(buildings(page).getByRole("button", { name: /^Delete / })).toHaveCount(3);
   await expect(page.getByRole("button", { name: "Rename project" })).toHaveCount(0);
 });
 

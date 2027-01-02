@@ -13,6 +13,7 @@ import { randomUuid } from '../projectModel.js';
 import { noteNoAnswer } from '../sync/connection.js';
 import { ITEM_KINDS, everyItemIn } from '../sync/itemKinds.js';
 import { createSaveQueue } from '../sync/saveQueue.js';
+import { createPlaceDeletion } from '../placeDeletion.js';
 import { stopReason } from '../sync/unsavedReasons.js';
 import { createWait, waitAfter } from '../sync/waits.js';
 import { noteTwoStepSetupRequired } from '../twoStepRequired.js';
@@ -84,7 +85,8 @@ export const SHARED_NAME_RULES = {
 /**
  * What a change's reply means:
  * - `{ kind: 'saved', items }`.
- * - `{ kind: 'refused', code, reason }`, with `field` when the server named one, `signedOut: true` for a session that ended,
+ * - `{ kind: 'refused', code, reason }`, with `field` when the server named one, `standing` for what keeps a floor or a
+ *   building from being deleted, `signedOut: true` for a session that ended,
  *   `notEditor: true` for a person who may no longer edit, `settled: true` when the project's store refused, so that an
  *   earlier sending of the same request was not saved, and `expired: true` when its identifier's time is out of bounds,
  *   which says nothing of an earlier one.
@@ -119,7 +121,8 @@ export function changeOutcome(reply, accountId) {
   // The server's own words name which limit was met.
   const reason = code === 'item_limit' && typeof reply.body.error.message === 'string' ? reply.body.error.message : known;
   const { field } = reply.body.error;
-  return { kind: 'refused', code, settled, expired, reason, ...(typeof field === 'string' ? { field } : {}), ...(code === 'not_signed_in' ? { signedOut: true } : {}) };
+  const { standing } = reply.body.error;
+  return { kind: 'refused', code, settled, expired, reason, ...(typeof field === 'string' ? { field } : {}), ...(standing ? { standing } : {}), ...(code === 'not_signed_in' ? { signedOut: true } : {}) };
 }
 
 /**
@@ -346,22 +349,52 @@ export function createItemQueue({ contents, accountId, onSignedOut, onRole, onSt
     });
   }
 
+  /**
+   * A deletion's refusal that says something of the person: the page hears of it as of a save's. The request is ended
+   * with it, and nothing waits for the session.
+   */
+  function heardOfPerson({ code, signedOut, notEditor, reason }) {
+    if (notEditor || code === 'project_not_found') onRole?.(null);
+    if (code === 'two_step_setup_required') onSetupOwed();
+    if (signedOut || code === 'account_changed') Promise.resolve(onSignedOut?.(reason)).catch(() => {});
+  }
+
+  // The person's own deletion of a floor or a building (version 6 story 2.6, part 4; placeDeletion.js). It is sent by
+  // itself, not through the queue: the page waits for its answer, and no deletion is ever taken back or kept.
+  const deletion = createPlaceDeletion({
+    later,
+    isOpen: () => isOpen,
+    requestFor: async ({ item, id, version }) => ({ projectId: contents.id, accountId, operationId: operationIdFor(await serverTime()), changes: [{ action: 'delete', item, id, version }] }),
+    send: async (request) => {
+      const outcome = changeOutcome(await ask(request), accountId);
+      if (outcome.noAnswer && isOpen) onNoAnswer();
+      if (outcome.kind === 'refused') heardOfPerson(outcome);
+      return outcome;
+    },
+  });
+
   return {
     ...queue,
+    /** Deletes a floor or a building (`start` of placeDeletion.js). */
+    deletePlace: (place, handlers) => deletion.start(place, handlers),
     /** Takes in a check's operations, as `projectNewsReply` has them (`takeNews` of saveQueue.js). */
     takeNews: operations => queue.takeNews(operations.map(({ at, by, changed, deleted }) => ({ at, by: by ?? WITHHELD, items: asItems(changed), deleted }))),
     tryNow() {
       [wentOn, waited] = [0, 0];
       sessionWait.now();
       renewedWait.now();
+      deletion.tryNow();
       return queue.tryNow();
     },
-    isUnanswered: () => queue.isUnanswered() || (isOpen && sessionUnheard && ['twoStep', 'otherAccount'].some(reason => queue.isStopped(reason))),
+    isUnanswered: () => queue.isUnanswered() || (isOpen && deletion.isUnanswered()) || (isOpen && sessionUnheard && ['twoStep', 'otherAccount'].some(reason => queue.isStopped(reason))),
     open() {
       isOpen = true;
       // One stopped when it was closed waits again.
       for (const reason of ['twoStep', 'otherAccount']) if (queue.isStopped(reason)) waitForSession(reason);
-      return queue.open();
+      const going = queue.open();
+      // A deletion whose wait ran out while the page was closed.
+      deletion.tryNow();
+      return going;
     },
     close() {
       isOpen = false;

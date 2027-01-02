@@ -1834,6 +1834,17 @@ export function createSaveQueue({ items, unloaded = [], onFloor, onDeviceNews, o
     comparing,
     choose,
     letGo,
+    /**
+     * The person's own deletion of a building or a floor was answered: it is learned as the news of a check is, and by the
+     * same rules (version 6 story 2.6, part 4). `said` is `{ by, at }`, empty where someone else had deleted it. Resolves
+     * once the page has been told.
+     */
+    placeDeleted({ item, id }, said = {}) {
+      if (!isOpen || isBroken) return Promise.resolve();
+      if (item === 'floor') goneFloors.add(id);
+      goneNews.push({ item, id, ...said });
+      return judgeKept().then(() => { void run(); });
+    },
     /** Whether the item is on a floor or in a building that was deleted, or is one. */
     isOnDeleted: item => Boolean(entries.get(itemKey(item)) && goneReason(entries.get(itemKey(item)))),
     /** Whether something is begun with the item that is no edit yet, which keeps a press from doing anything. */

@@ -18,6 +18,8 @@ import { SHARED_PROJECT_MESSAGES, barrierEdit, editedBarrier, editedFields, kept
 import { floorsNotLoaded, isLoaded, wholeProject } from './floorLoaded.js';
 import { goneFloor, liveProject, rowsOn, withoutPlaces } from './deletedPlaces.js';
 import DeletedPanel from './DeletedPanel.jsx';
+import { restoredDesign } from './restoredDesign.js';
+import { floorAfter, focusAfter, isLastOne, isUnfinished, refusalLines } from './placeDeletion.js';
 import EveryFloor from './EveryFloor.jsx';
 import { isTakenUp } from './floorTakenUp.js';
 import SaveMark, { saveStateText } from './sync/SaveMark.jsx';
@@ -251,6 +253,15 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, roleMark, bac
   const live=useMemo(()=>liveProject(project,places),[project,places]);
   // The one whose unsaved work the window of it shows.
   const [deletedPlace,setDeletedPlace]=useState(null);
+  // The person's own deletion of a floor or a building (part 4; placeDeletion.js): what is shown under it in the list,
+  // `{ item, id, phase, title?, names?, more? }`, or null; the one whose request is out, `{ item, id, isAnswered }`, or
+  // null; and where the list is to take the focus once one is gone.
+  const [deletion,setDeletion]=useState(null),deleting=useRef(null),[listFocus,setListFocus]=useState(null);
+  /**
+   * Whether the person's deletion of the floor or building is not answered yet. Until then the page keeps it and marks
+   * it as nothing else, also where the news of the deletion has come before the answer (E06-REQ-53).
+   */
+  const isBeingDeleted=(item,id)=>Boolean(deleting.current)&&!deleting.current.isAnswered&&deleting.current.item===item&&deleting.current.id===id;
   // Begun and not finished, which the header does not count: what the note's form and a building's or a floor's say.
   const [noteChanged,setNoteChanged]=useState(false),[typedName,setTypedName]=useState(null);
   // The form of a building or a floor that holds a typed name, `{ item, id, buildingId }`, or null.
@@ -432,29 +443,30 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, roleMark, bac
    * there (version 6 story 2.6, E06-REQ-11); meanwhile the floor shown stays. With `placed`, the caller takes the map to a
    * place on the floor itself: a fit of its items would come after that.
    */
-  function selectFloor(id,{placed=false}={}){
+  function selectFloor(id,{placed=false,keepList=false}={}){
     // A shared project's floor is opened only once the store has it (E03-REQ-47).
     if(id!==floor.id&&shared&&!queue.isHeld({item:'floor',id}))return false;
     const next=project.floors.find(f=>f.id===id);
-    if(id!==floor.id&&next&&!isLoaded(next)){if(!goneFloor(places,next))openWhenRead(id);return false}
+    if(id!==floor.id&&next&&!isLoaded(next)){if(!goneFloor(places,next))openWhenRead(id,{keepList});return false}
     // Another choice ends the one before it (E06-REQ-14).
     giveUpChoice();
-    if(id!==floor.id)showFloor(id,{placed});
+    if(id!==floor.id)showFloor(id,{placed,keepList});
     return true;
   }
-  function showFloor(id,{placed=false}={}){
-    cancelImport();setModal(null);resetEditing();setCompactPanel(null);
+  /** With `keepList`, a phone's list of floors stays open: the person is deleting in it. */
+  function showFloor(id,{placed=false,keepList=false}={}){
+    cancelImport();setModal(null);resetEditing();if(!keepList)setCompactPanel(null);
     setActiveFloor(id);
     // As the page has it by now: a floor that was just read is in it.
     const next=working.current.project.floors.find(f=>f.id===id);if(next&&!placed)openAt(next);
   }
-  function openWhenRead(id){
+  function openWhenRead(id,{keepList=false}={}){
     // What was typed before this press is committed, as by the switch of floors that takes its field away. The floor shown
     // stays, and so may the focus in the field, by a press that moves none (Safari's): what is typed after is what counts.
     flushSync(()=>typedValues.leaveAll());
     const field=document.activeElement?.matches('input, textarea, select')?document.activeElement:null;
     choices.current+=1;
-    chosen.current={id,begun:working.current,forms:formsOpened.current,choices:choices.current,field,text:field?.value};
+    chosen.current={id,keepList,begun:working.current,forms:formsOpened.current,choices:choices.current,field,text:field?.value};
     setFloorWord({kind:'opening',floorId:id});
     floorLine.choose(id,()=>{if(chosen.current?.id!==id)return;chosen.current=null;setFloorWord({kind:'failed',floorId:id})});
   }
@@ -476,7 +488,7 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, roleMark, bac
     if(asked?.id!==floorId)return true;
     chosen.current=null;
     if(isBegunSince(asked))setFloorWord({kind:'openable',floorId});
-    else{setFloorWord(null);flushSync(()=>showFloor(floorId))}
+    else{setFloorWord(null);flushSync(()=>showFloor(floorId,{keepList:asked.keepList}))}
     return true;
   }
   const floorTake=useRef(takeFloor);floorTake.current=takeFloor;
@@ -610,6 +622,8 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, roleMark, bac
     // Whether the page shows the floor, or has anything begun on it or in the building (deletedPlaces.js).
     isPlaceInUse:(item,id)=>{
       const{work,formOpen}=working.current;
+      // The person's own deletion is not answered yet: nothing of it leaves the page before that (E06-REQ-53).
+      if(isBeingDeleted(item,id))return true;
       if(item==='floor')return work.floor.id===id||typedValues.typed().some(text=>text.of.floorId===id)||(formOpen?.item==='floor'&&formOpen.id===id);
       return Boolean(formOpen)&&(formOpen.item==='building'?formOpen.id===id:formOpen.item==='newFloor'&&formOpen.buildingId===id);
     },
@@ -656,6 +670,12 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, roleMark, bac
     const floorIds=learned.filter(({item})=>item==='floor').map(({id})=>id);
     if(!floorIds.length)return;
     for(const record of learned.filter(({item})=>item==='floor')){
+      // The person's own deletion is told once, by what its answer says (part 4): nothing of it here.
+      if(deleting.current?.item==='floor'&&deleting.current.id===record.id){
+        if(chosen.current?.id===record.id){chosen.current=null;choices.current+=1}
+        setFloorWord(word=>(word?.floorId===record.id?null:word));
+        continue;
+      }
       const name=before.floors.find(f=>f.id===record.id)?.name;
       const isChosen=chosen.current?.id===record.id;
       if(isChosen){chosen.current=null;choices.current+=1}
@@ -743,6 +763,7 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, roleMark, bac
   /** What the list of floors asks of a shared project about each name (FloorManager.jsx). */
   const namesInList=shared&&{
     deleted(item,one){
+      if(isBeingDeleted(item,one.id))return null;
       const record=item==='floor'?goneFloor(places,one):places.find(place=>place.item==='building'&&place.id===one.id);
       return record?SHARED_PROJECT_MESSAGES.deletedBy(deleter(record)):null;
     },
@@ -764,6 +785,100 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, roleMark, bac
     mayHold:(item,id)=>queue.mayHold({item,id}),
     formOpened(){formsOpened.current+=1},
   };
+  // The person's own deletion in a shared project (version 6 story 2.6, part 4; E06-REQ-50 to 59).
+  const placeName=(list,{item,id})=>(item==='floor'?list.floors:list.buildings).find(one=>one.id===id)?.name;
+  /** Why the floor or building cannot be deleted as it is the last one, or ''. */
+  const keptAsLast=(item,id)=>(isLastOne({item},live,(kind,each)=>queue.isHeld({item:kind,id:each}))?SHARED_PROJECT_MESSAGES.keepsOne[item]:'');
+  /** Whether the page holds something unsaved or begun on it, as it is now and not as the list was drawn. */
+  function holdsUnfinished(place){
+    const now=working.current;
+    return isUnfinished(place,{project:now.project,rows:now.unsaved,typed:typedValues.typed(),formOpen:now.formOpen,shownFloorId:now.work.floor.id,
+      isBegunOnShown:now.isBegun||heldOnMap.current.size>0});
+  }
+  const deleteHeading=()=>appRef.current?.querySelector('[data-delete-box] .delete-place-title');
+  /** Shows `next` under the floor or building, with the focus on its heading, which a screen reader then reads. */
+  function showDeletion(next){
+    flushSync(()=>setDeletion(next));
+    deleteHeading()?.focus();
+  }
+  function askDelete(item,id){
+    if(deleting.current||!mayEdit)return;
+    const why=keptAsLast(item,id)||(holdsUnfinished({item,id})?SHARED_PROJECT_MESSAGES.unsavedThere[item]:'');
+    showDeletion(why?{item,id,phase:'said',title:why}:{item,id,phase:'asking'});
+  }
+  function confirmDelete(){
+    if(!deletion||deleting.current||!mayEdit)return;
+    const place={item:deletion.item,id:deletion.id};
+    const name=placeName(project,place);
+    // Someone else's deletion has come while the question was open (E06-REQ-56).
+    if(queue.isOnDeleted(place)){showDeletion({...place,phase:'said',title:SHARED_PROJECT_MESSAGES.deletedAlready(name)});return}
+    // Asked again: the question may have been open for a while.
+    const version=queue.known(place)?.version;
+    const why=keptAsLast(place.item,place.id)||(version===undefined||holdsUnfinished(place)?SHARED_PROJECT_MESSAGES.unsavedThere[place.item]:'');
+    if(why){showDeletion({...place,phase:'said',title:why});return}
+    deleting.current={...place,isAnswered:false};
+    const isStarted=queue.deletePlace({...place,version},{
+      mayStill:()=>working.current.mayEdit&&!holdsUnfinished(place),
+      onState:()=>deletionWaits.current(place),
+      onEnd:result=>void deletionEnded.current(place,name,result),
+    });
+    if(isStarted)showDeletion({...place,phase:'sending'});
+    else deleting.current=null;
+  }
+  /** A request of the deletion got no answer. Said once: under the row, or where that cannot be seen as a message. */
+  function noteNotKnown(place){
+    if(deletion?.phase==='unknown')return;
+    flushSync(()=>setDeletion({...place,phase:'unknown'}));
+    if(!deleteHeading()?.checkVisibility())toast(SHARED_PROJECT_MESSAGES.notKnown(placeName(project,place)));
+  }
+  const deletionWaits=useRef(null);deletionWaits.current=noteNotKnown;
+  /** Whether the focus is still with the deletion, so that it is moved with it: not where the person has gone on. */
+  const isFocusWithDeletion=()=>{const at=document.activeElement;return !at||at===document.body||Boolean(at.closest('[data-delete-box]'))};
+  /** The deletion has ended, as `result` of placeDeletion.js says; `name` is the one it had when it was sent. */
+  async function endDeletion(place,name,result){
+    let {kind}=result;
+    const now=working.current,shownName=placeName(now.project,place)??name;
+    // The news may say that it is gone where no answer of this request does.
+    if(kind!=='deleted'&&kind!=='already'&&queue.isOnDeleted(place)){
+      const record=now.places.find(one=>one.item===place.item&&one.id===place.id);
+      kind=record&&isOwn(record)?'deleted':'already';
+    }
+    const isFocused=isFocusWithDeletion();
+    if(kind!=='deleted'&&kind!=='already'){
+      deleting.current=null;
+      const said=kind==='held'?{title:SHARED_PROJECT_MESSAGES.unsavedThere[place.item]}:refusalLines(shownName,result);
+      flushSync(()=>setDeletion({...place,phase:'said',...said}));
+      queue.judgeNews();
+      const heading=deleteHeading();
+      if(isFocused&&heading?.checkVisibility())heading.focus();
+      else toast(said.names?.length?SHARED_PROJECT_MESSAGES.notDeleted(shownName):said.title);
+      return;
+    }
+    const key=focusAfter(now.project,now.places,place);
+    deleting.current={...place,isAnswered:true};
+    flushSync(()=>setDeletion(null));
+    // The same way as the news of it (story 3): the page is marked, and what nothing needs is taken off.
+    await queue.placeDeleted(place,kind==='deleted'?{by:{accountId:account.accountId,name:account.name,tokenName:null},at:new Date().toISOString()}:{});
+    deleting.current=null;
+    afterDeletion.current(place,{name:shownName,kind,key:isFocused?key:null});
+  }
+  const deletionEnded=useRef(null);deletionEnded.current=endDeletion;
+  /** What follows once the page knows that it is gone: said once, the next floor, and the focus (E06-REQ-57, 58). */
+  function followDeletion(place,{name,kind,key}){
+    const now=working.current;
+    const count=place.item==='floor'?rowsOn(now.unsaved,now.project,place).length:0;
+    toast(SHARED_PROJECT_MESSAGES[kind==='deleted'?'deleted':'deletedAlready'](name)+(count?' '+SHARED_PROJECT_MESSAGES.notSavedCount(count):''));
+    // The next floor, unless something has been begun meanwhile, which opening another would drop: the floor then stays,
+    // with its line, until the person chooses.
+    const isBegun=now.busy||now.noteChanged||pointerHeld.current||heldOnMap.current.size>0||typedValues.typed().some(text=>text.of.floorId===place.id)
+      ||Boolean(document.activeElement?.matches('input, textarea, select'));
+    if(place.item==='floor'&&now.work.floor.id===place.id&&!isBegun){
+      const next=floorAfter(now.project,now.places,id=>queue.isHeld({item:'floor',id}),place.id);
+      if(next)selectFloor(next,{keepList:true});
+    }
+    if(key)flushSync(()=>setListFocus({key}));
+  }
+  const afterDeletion=useRef(null);afterDeletion.current=followDeletion;
   function removeFloor(id){
     if(project.floors.length<2)return;
     cancelImport();setModal(null);
@@ -1207,7 +1322,7 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, roleMark, bac
     :(selected.kind==='coverage'||selected.kind==='coverage-area'||coverageAreaDraft)?analysisItem
     :currentBarrier?barrierItem(currentBarrier.id):currentRoute?routeItem(currentRoute.id):currentDevice?deviceItem(currentDevice.id):drawingItem;
   const shownKey=shownItem&&itemKey(shownItem);
-  useLayoutEffect(() => { working.current = { mayEdit, onRole, roleMark, busy: historyLocked || Boolean(modal) || tool === 'ruler' || choosingFile || Boolean(comparing), plan, onSessionLost, project, noteChanged, shownKey, places, formOpen, unsaved: unsavedItems,
+  useLayoutEffect(() => { working.current = { mayEdit, onRole, roleMark, busy: historyLocked || Boolean(modal) || tool === 'ruler' || choosingFile || Boolean(comparing), plan, onSessionLost, project, noteChanged, isBegun: historyLocked || noteChanged || choosingFile || modal === 'import' || modal === 'pdf', shownKey, places, formOpen, unsaved: unsavedItems,
     // What a drawing or a form on the page has begun to change.
     // An area or an alignment on the floor; and a window that a drawing is being chosen in, which will replace its placement.
     openKeys: [barrierDraft && itemKey(barrierItem(barrierDraft.id)), routeDraft && itemKey(routeItem(routeDraft.id)), zoneDraft && itemKey(zoneItem(zoneDraft.id)),
@@ -1598,17 +1713,25 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, roleMark, bac
 
   function restoreRevision(revision) {
     if (historyLocked) return;
-    if (sameDesignValue(project, revision.design)) {
+    // No building or floor is deleted or renamed by a restore (version 6 story 2.6, E06-REQ-60).
+    const { design, isRenumbered } = restoredDesign(project, revision.design);
+    if (sameDesignValue(project, design)) {
       toast('This revision matches the working draft.');
       return;
     }
-    setProject(revision.design);
+    // What stays and what comes back may be more together than a project holds, which could then not be opened again.
+    try { normalizeProject(design, { allowLocalAssets: true }); } catch (cause) {
+      toast('Not restored: with what was added since, ' + (cause?.message || 'the project would be too large.'));
+      return;
+    }
+    setProject(design);
     resetEditing();
     setCompactPanel(null);
-    centerOnDesign(revision.design);
+    centerOnDesign(design);
     closeModal();
     setChanged(true);
-    toast('Restored ' + revision.name + '. Undo returns to your previous draft.');
+    toast('Restored ' + revision.name + '. Buildings and floors added since stay, and names are as they are now.'
+      + (isRenumbered ? ' A device on a floor added since has a new number.' : '') + ' Undo returns to your previous draft.');
   }
   function downloadReport(blob,filename){downloadFile(blob,'application/pdf',filename);toast('Design report downloaded.');}
   function cancelAlignment(){setAlignment(null);setAlignmentError('');setTool('select');}
@@ -1660,7 +1783,7 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, roleMark, bac
   const floorLineText=floorWord?.kind==='deleted'&&floorWord.floorId!==floor.id?SHARED_PROJECT_MESSAGES.wasDeleted(floorWord.name,deleter(floorWord.record))
     :wordOf&&floorWord.kind!=='deleted'&&!(floorWord.kind==='failed'&&isLoaded(wordOf))&&SHARED_PROJECT_MESSAGES[{opening:'openingFloor',openable:'canBeOpened',failed:'floorFailed'}[floorWord.kind]](wordOf.name);
   // The floor shown was deleted (E06-REQ-43): said above the map for as long as it is shown.
-  const shownGone=shared?goneFloor(places,floor):undefined;
+  const shownGone=shared&&!isBeingDeleted('floor',floor.id)?goneFloor(places,floor):undefined;
   const shownGoneText=shownGone&&(isOwn(shownGone)?SHARED_PROJECT_MESSAGES.deletedByYou(shownGone.item)
     :<><span className="floor-gone-name">{floor.name}</span>{SHARED_PROJECT_MESSAGES.deletedShown.by}<span className="floor-gone-name">{deleter(shownGone)}</span><span className="floor-gone-more">{SHARED_PROJECT_MESSAGES.deletedShown.more}</span></>);
   const shownGoneCount=shownGone?rowsOn(unsavedItems,project,{item:'floor',id:floor.id}).length:0;
@@ -1707,7 +1830,7 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, roleMark, bac
       <aside className="sidebar" inert={alignment?true:undefined}>
         <div className="sidebar-main">
           {shared && <p className="shared-project-scope"><span>{SHARED_PROJECT_MESSAGES.scopeLabel}</span> {scopeText(shared.scope)}</p>}
-          <FloorManager project={project} onSelectFloor={selectFloor} onAddBuilding={addBuilding} onRenameBuilding={renameBuilding} onAddFloor={addFloor} onRenameFloor={renameFloor} nameRules={shared?saving.nameRules:undefined} names={shared?namesInList:undefined} onTyped={(name,of)=>{setTypedName(name);setFormOpen(of)}} missingLine={shared?missingLine:undefined} opening={floorWord?.kind==='opening'?floorWord.floorId:null} reveal={wentTo?.reveal} onRemoveFloor={shared?undefined:removeFloor} onRenameProject={shared?undefined:name=>setProject(p=>({...p,name}))} disabled={Boolean(alignment)} mayEdit={mayEdit}/>
+          <FloorManager project={project} onSelectFloor={selectFloor} onAddBuilding={addBuilding} onRenameBuilding={renameBuilding} onAddFloor={addFloor} onRenameFloor={renameFloor} nameRules={shared?saving.nameRules:undefined} names={shared?namesInList:undefined} onTyped={(name,of)=>{setTypedName(name);setFormOpen(of)}} missingLine={shared?missingLine:undefined} opening={floorWord?.kind==='opening'?floorWord.floorId:null} reveal={wentTo?.reveal} onRemoveFloor={shared?undefined:removeFloor} removal={shared?{current:deletion&&{...deletion,name:placeName(project,deletion)},focus:listFocus,refusalOf:keptAsLast,ask:askDelete,confirm:confirmDelete,close:()=>setDeletion(null)}:null} onRenameProject={shared?undefined:name=>setProject(p=>({...p,name}))} disabled={Boolean(alignment)} mayEdit={mayEdit}/>
           <div className="side-divider"/>
           {(mayEdit||isPlaced)&&<><div className="section-heading"><h2>Floor drawing</h2><span className="count">{isPlaced?1:0}</span></div>
           <div className={'plan-row '+(selected.kind==='plan'?'selected':'')}>

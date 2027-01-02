@@ -180,6 +180,14 @@ export async function visitEditing(page, look) {
     await look(name);
     await pressIn(list, "Cancel");
   }
+  // A shared project's Delete: the question of a floor, and what is said of the only building (version 6 story 2.6).
+  for (const [name, leave] of [["Delete Level 2", "Cancel"], ["Delete Building A", "Close"]]) {
+    const control = list.getByRole("button", { name, exact: true, includeHidden: true });
+    if (!(await control.count())) continue;
+    await press(control);
+    await look(name);
+    await pressIn(list, leave);
+  }
   await pressIn(list, "Done");
 
   await press(page.locator(".app-header .brand"));
