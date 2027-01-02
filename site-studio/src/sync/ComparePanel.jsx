@@ -99,7 +99,7 @@ function Row({ row, level: Heading, chosen, onChoose }) {
  * new identifier; it answers why nothing was done, or nothing. `inUseLine` says what to finish first, and `isInUse()`
  * whether there still is such a thing. `onClose()` closes the panel.
  */
-export default function ComparePanel({ item, about, data, me, timeText, device, place, mayChoose, inUseLine = TEXT.inUse, isInUse, onPress, onClose }) {
+export default function ComparePanel({ item, about, data, me, timeText, device, place, mayChoose, mayAddAgain = true, inUseLine = TEXT.inUse, isInUse, onPress, onClose }) {
   const id = useId();
   const heading = useRef(null);
   useLayoutEffect(() => { heading.current.focus(); }, []);
@@ -175,8 +175,8 @@ export default function ComparePanel({ item, about, data, me, timeText, device, 
     <div className="compare-actions">
       <button type="button" className="ui-button ui-button-secondary compare-done" onClick={onClose}>{TEXT.close}</button>
       {isOffered && state === 'gone' && <>
-        {button(TEXT.letGo, () => press({ isLetGo: true }), ITEM_KINDS[item].isDeletable ? 'secondary' : 'primary')}
-        {ITEM_KINDS[item].isDeletable && button(TEXT.addAgain, () => press({ addAgain: true }))}
+        {button(TEXT.letGo, () => press({ isLetGo: true }), ITEM_KINDS[item].isDeletable && mayAddAgain ? 'secondary' : 'primary')}
+        {ITEM_KINDS[item].isDeletable && mayAddAgain && button(TEXT.addAgain, () => press({ addAgain: true }))}
       </>}
       {isOffered && state === 'sides' && (data.isDeletedHere ? <>
         {button(TEXT.remove, () => press({ isDelete: true }), 'secondary')}

@@ -1,6 +1,7 @@
 import { REFUSALS, refusalBody, type RefusalCode } from "../shared/refusal";
 import type { SavedItem } from "../shared/savedItems";
 import { createItemQueue } from "../src/projects/projectChanges.js";
+import { withoutPlaces } from "../src/deletedPlaces.js";
 import { sharedProjectModel } from "../src/projects/sharedProject.js";
 import { takeLabels, withNumbers, withPutBack, withTakenIn } from "../src/sync/itemKinds.js";
 import { notSaved, projectState } from "../src/sync/saveState.js";
@@ -30,6 +31,15 @@ export const refused = (code: RefusalCode, more = {}) => ({ status: REFUSALS[cod
  * it cannot draw at once (saveQueue.js). A test file that gives the queue news asserts that this stays empty.
  */
 export const brokenRule: string[] = [];
+
+/**
+ * `answer`, what a made-up reading of a project holds, as the reading of the floors `floors` that the queue asked for:
+ * whole, so that every one of them counts as read (`readFloors` of projectsClient.js says which those were).
+ */
+export function asRead(answer: unknown, floors: string[]): unknown {
+  const { kind, project } = (answer ?? {}) as { kind?: string; project?: object };
+  return kind === "found" ? { ...(answer as object), project: { floorsRead: new Set(floors), ...project } } : answer;
+}
 
 /** A page on a project that holds `items`. Each request waits in `sent` until it is answered. */
 export function pageWith(...items: Wall[]) {
@@ -87,6 +97,12 @@ export function pageWith(...items: Wall[]) {
     },
     onRole: (role: unknown) => void told.push(role),
     onStates: (states: Row[]) => void (rows = states),
+    // A deleted building or floor that nothing needs goes from the page, as App.jsx takes it (version 6 story 2.6).
+    onPlaces: ({ removed }: { removed: { item: string; id: string }[] }) => {
+      if (!removed.length) return;
+      project = withoutPlaces(project as never, removed as never) as unknown as Project;
+      void queue.take(project);
+    },
     onWaiting: (news: unknown[]) => void waiting.push(news),
     // As the page does: it shows them again, and gives the queue the project it has then.
     onFailed: () => void (failures.count += 1),
@@ -120,9 +136,9 @@ export function pageWith(...items: Wall[]) {
       drawTyped();
     },
     later: (run: () => void, ms: number) => void putOff.push({ run, ms }),
-    look: () => {
+    look: async (floors: string[]) => {
       reading.count += 1;
-      return reading.answer();
+      return asRead(await reading.answer(), floors);
     },
     lookAtClock: () => clock.read(),
     session: () => session.read(),

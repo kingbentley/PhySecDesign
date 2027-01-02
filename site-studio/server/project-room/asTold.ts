@@ -8,7 +8,7 @@ import type { ProjectAdmission } from "./admission";
 /** A copy of `reply` as `admission`'s caller is told it; `reply` itself for an Editor. */
 export function asTold<T>(reply: T, { actor, membership }: ProjectAdmission): T {
   const isSignedIn = actor.via === null;
-  if (isSignedIn && membership === "editor") return reply;
+  if (reply === undefined || (isSignedIn && membership === "editor")) return reply;
   return JSON.parse(
     JSON.stringify(reply, function (this: object, key, value: unknown) {
       // An entered text (shared/enteredText.ts): its kind of source stays.

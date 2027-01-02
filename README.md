@@ -155,17 +155,17 @@ The app in [`site-studio/`](site-studio/README.md) runs in two forms:
 A shared project does not have everything the original prototype has:
 
 - **The image of a floor drawing is not saved.** Only its place on the map is. After a reload, and for every other member, the drawing has to be imported again.
-- Other people's edits show after the page is reloaded, not by themselves.
+- Other people's edits show by themselves a few seconds after they are saved; nobody sees who else has the project open.
 - An edit made just before the page is closed may be lost.
 - There is no undo or redo, apart from taking back the last two-point alignment, and there are no named revisions, reviews, survey photos or prices.
-- A saved device or survey note cannot be deleted, and neither can a building or a floor.
+- A saved device or survey note cannot be deleted. A floor can be deleted only when it is empty, a building only when it has no floors, and the last of each not at all.
 - An exported project file cannot be opened in it.
 
 There is no deployment for real use, and the app itself says not to use it for real project data.
 
 | Area | In a shared project | With no server | Specified, not built |
 | --- | --- | --- | --- |
-| Property and plans | Buildings and floors; address search; street and satellite maps; image and PDF-page import; two-point alignment. The drawing's place is saved, its image is not | The same, with the image saved; floors can be removed | Annotations; keeping the original PDF; guarded floor deletion |
+| Property and plans | Buildings and floors; address search; street and satellite maps; image and PDF-page import; two-point alignment. The drawing's place is saved, its image is not | The same, with the image saved; floors can be removed with what is on them | Annotations; keeping the original PDF |
 | Equipment | Nine generic catalog items of eight types; a property-wide schedule; proposed or existing status | The same, and devices can be removed | The wider catalog; doors and gates with linked components; inventory import; planned actions and current, proposed and changes views |
 | Camera coverage | Single-camera and combined coverage with walls and obstructions; DORI overlay; zones with a target | The same | Camera model templates; multi-view cameras; pan/tilt/zoom cameras |
 | Cable and capacity | Same-floor routes with a slack allowance; storage, bandwidth, switch-port and PoE estimates | The same | Runs across floors; closets and port schedules |
@@ -174,8 +174,8 @@ There is no deployment for real use, and the app itself says not to use it for r
 | Revisions and review | None | Named revisions, comparison and restore; undo and redo | Issued designs; review by link on an installation. A local review service exists in the code, but neither form offers a working review today |
 | Field work and closeout | None | None | Checklists, tests, issues, closeout, archives, reopening, warranties and service visits |
 | Deliverables | A printable design report as PDF; a project file to download | The same, and a project file can be opened | Design and Closeout packages; retained editions; automatic backups |
-| Accounts and sharing | Accounts by invitation; two-step verification; password reset; Editor and Viewer roles enforced by the server; project members; an activity log; optional email | None | Other people's edits appearing by themselves; resolving two edits of the same item |
-| Hosting | One server build. A command deploys it to Cloudflare. It also starts under Cloudflare's open-source runtime on your own server, but set-up cannot be completed there as delivered | Static files | Self-hosted set-up and recovery, the Docker image, updates from the interface |
+| Accounts and sharing | Accounts by invitation; two-step verification; password reset; Editor and Viewer roles enforced by the server; project members; an activity log; optional email; other people's edits appearing by themselves; resolving two edits of the same item | None | None |
+| Hosting | One server build. A command deploys it to Cloudflare. Docker images run it on your own Linux server with HTTPS, which is not yet a supported way to run the product | Static files | Recovery of a self-hosted installation; updates from the interface |
 | AI agents | Access tokens, off until an administrator turns them on, and an HTTP API to list and read projects and change a design | None | The MCP endpoint; the API's published description; inventory import by agents |
 
 The [user manual](docs/user-manual/README.md) explains how to install the app on Cloudflare and how to use it. The planning documents are in [`_bmad-output/program-physecdesign/`](_bmad-output/program-physecdesign/): the requirements, the UX specification, the architecture, and the [ticket tree](_bmad-output/program-physecdesign/tickets/), which holds each story and its status.

@@ -13,10 +13,11 @@ import { randomUuid } from '../projectModel.js';
 import { noteNoAnswer } from '../sync/connection.js';
 import { ITEM_KINDS, everyItemIn } from '../sync/itemKinds.js';
 import { createSaveQueue } from '../sync/saveQueue.js';
+import { createPlaceDeletion } from '../placeDeletion.js';
 import { stopReason } from '../sync/unsavedReasons.js';
 import { createWait, waitAfter } from '../sync/waits.js';
 import { noteTwoStepSetupRequired } from '../twoStepRequired.js';
-import { readProject, readProjectFor } from './projectsClient.js';
+import { readFloors, readProject, readProjectFor } from './projectsClient.js';
 import { FIRST_FLOOR_NAME } from './sharedProject.js';
 
 export const CHANGE_URL = '/api/v1/project/change';
@@ -84,7 +85,8 @@ export const SHARED_NAME_RULES = {
 /**
  * What a change's reply means:
  * - `{ kind: 'saved', items }`.
- * - `{ kind: 'refused', code, reason }`, with `field` when the server named one, `signedOut: true` for a session that ended,
+ * - `{ kind: 'refused', code, reason }`, with `field` when the server named one, `standing` for what keeps a floor or a
+ *   building from being deleted, `signedOut: true` for a session that ended,
  *   `notEditor: true` for a person who may no longer edit, `settled: true` when the project's store refused, so that an
  *   earlier sending of the same request was not saved, and `expired: true` when its identifier's time is out of bounds,
  *   which says nothing of an earlier one.
@@ -119,7 +121,8 @@ export function changeOutcome(reply, accountId) {
   // The server's own words name which limit was met.
   const reason = code === 'item_limit' && typeof reply.body.error.message === 'string' ? reply.body.error.message : known;
   const { field } = reply.body.error;
-  return { kind: 'refused', code, settled, expired, reason, ...(typeof field === 'string' ? { field } : {}), ...(code === 'not_signed_in' ? { signedOut: true } : {}) };
+  const { standing } = reply.body.error;
+  return { kind: 'refused', code, settled, expired, reason, ...(typeof field === 'string' ? { field } : {}), ...(standing ? { standing } : {}), ...(code === 'not_signed_in' ? { signedOut: true } : {}) };
 }
 
 /**
@@ -169,7 +172,8 @@ function asRouteChange(change) {
   if (!ITEM_KINDS[item].isName) return change;
   if (action === 'change') return { action: 'rename', item, id, version, name: values.name };
   const { name, buildingId } = values;
-  return item === 'floor' ? { action, item, id, buildingId, name } : { action, item, id, name, floor: { id: floorId, name: FIRST_FLOOR_NAME } };
+  // A deleted floor that is added again in a new building keeps its name (version 6 story 2.6, part 5): `brought`.
+  return item === 'floor' ? { action, item, id, buildingId, name } : { action, item, id, name, floor: { id: floorId, name: change.brought?.name ?? FIRST_FLOOR_NAME } };
 }
 
 /**
@@ -193,13 +197,15 @@ const WITHHELD = { accountId: null, name: 'someone else', tokenName: null };
  * by itself. When that reading could not be made, the queue waits for one as above, and tells the page of another account.
  * `onNoAnswer` hears of a save or a reading that got no answer.
  * `onStates` hears how the items not saved stand, `onWaiting` of the news that waits, `onPutBack` which are to be shown again, `onTakeIn` which as the store
- * has them and `onNumbered` the labels the store named, as `createSaveQueue` has it; so are `onFailed`, `isInUse` and
+ * has them, `onFloor` a floor that is taken in, `onDeviceNews` the floors not loaded that there was news of a device on,
+ * `onPlaces` the buildings and floors that were deleted, as `isPlaceInUse` lets them go,
+ * and `onNumbered` the labels the store named, as `createSaveQueue` has it; so are `onFailed`, `isInUse` and
  * `later`, its clock.
  */
-export function createItemQueue({ contents, accountId, onSignedOut, onRole, onStates, onWaiting, onPutBack, onTakeIn, onFailed, drawNow, onNumbered, isInUse, mayEdit, roleMark = () => 0, later = (run, ms) => setTimeout(run, ms), ask = sendChange, look = () => readProjectFor(contents.id, accountId), lookAtClock = () => readProject(contents.id), session = () => joinSessionRead(), clock = serverClock(contents.serverTime), onNoAnswer = noteNoAnswer, onSetupOwed = () => noteTwoStepSetupRequired({ error: { code: 'two_step_setup_required' } }) }) {
+export function createItemQueue({ contents, accountId, onSignedOut, onRole, onStates, onWaiting, onPutBack, onTakeIn, onFloor, onDeviceNews, onPlaces, isPlaceInUse, onFailed, drawNow, onNumbered, isInUse, mayEdit, roleMark = () => 0, later = (run, ms) => setTimeout(run, ms), ask = sendChange, look = (floors, isWanted) => readFloors((floor) => readProjectFor(contents.id, accountId, { floor }), { floors, isWanted }), lookAtClock = () => readProject(contents.id, { floor: randomUuid() }), session = () => joinSessionRead(), clock = serverClock(contents.serverTime), onNoAnswer = noteNoAnswer, onSetupOwed = () => noteTwoStepSetupRequired({ error: { code: 'two_step_setup_required' } }) }) {
   async function serverTime() {
     if (clock.now() === null) {
-      // The time is the server's, whoever is signed in.
+      // The time is the server's, whoever is signed in. The floor asked for is in no project, so no content comes with it.
       const read = await lookAtClock();
       if (read.kind === 'found') clock.set(read.project.serverTime);
     }
@@ -222,24 +228,25 @@ export function createItemQueue({ contents, accountId, onSignedOut, onRole, onSt
   /** Whether a request of the queue's without an answer is made again: not of a queue left, or of a person who may no longer edit. */
   const repeats = () => isOpen && mayEdit?.() !== false && !queue.isStopped('access');
 
-  /** Reads the project for the queue (`look` of `createSaveQueue`), and tells the page the person's role in it. */
-  async function lookFor() {
+  /** Reads the floors `floors` for the queue (`look` of `createSaveQueue`), and tells the page the person's role in it. */
+  async function lookFor(floors) {
     const sentAt = roleMark();
-    const read = await look();
+    // A queue closed meanwhile reads no further floor: the page is left, or the session may be another account's.
+    const read = await look(floors, () => isOpen);
     // The page has heard the role since this was sent: what the reading says of it is not taken.
     const isOvertaken = roleMark() !== sentAt;
     if (read.kind === 'found') {
       const { role, serverTime: time } = read.project;
-      const items = asItems(read.project);
+      const found = { items: asItems(read.project), floors: read.project.floorsRead };
       clock.set(time);
-      if (isOvertaken) return mayEdit?.() !== false ? { items } : { items, isBarred: true };
-      if (role !== 'editor') { onRole?.(role); return { items, isBarred: true }; }
-      if (!roleLost && mayEdit?.() !== false) return { items };
+      if (isOvertaken) return mayEdit?.() !== false ? found : { ...found, isBarred: true };
+      if (role !== 'editor') { onRole?.(role); return { ...found, isBarred: true }; }
+      if (!roleLost && mayEdit?.() !== false) return found;
       // Refused, and yet an Editor: given back meanwhile. Believed once, or the two could go on for ever.
-      if (roleBack) return { items, isBarred: true };
+      if (roleBack) return { ...found, isBarred: true };
       [roleLost, roleBack] = [false, true];
       onRole?.(role);
-      return { items, isBack: true };
+      return { ...found, isBack: true };
     }
     if (read.kind === 'notFound') {
       if (isOvertaken) return {};
@@ -256,6 +263,12 @@ export function createItemQueue({ contents, accountId, onSignedOut, onRole, onSt
 
   const queue = createSaveQueue({
     items: asItems(contents),
+    // The floors whose content the opening did not read; every floor is loaded where the reading does not say.
+    unloaded: contents.floorsRead ? contents.floors.filter((floor) => !contents.floorsRead.has(floor.id)).map((floor) => floor.id) : [],
+    onFloor,
+    onDeviceNews,
+    onPlaces,
+    isPlaceInUse,
     itemsOf: everyItemIn,
     mayEdit,
     onStates,
@@ -337,22 +350,55 @@ export function createItemQueue({ contents, accountId, onSignedOut, onRole, onSt
     });
   }
 
+  /**
+   * A deletion's refusal that says something of the person: the page hears of it as of a save's. The request is ended
+   * with it, and nothing waits for the session.
+   */
+  function heardOfPerson({ code, signedOut, notEditor, reason }) {
+    if (notEditor || code === 'project_not_found') onRole?.(null);
+    if (code === 'two_step_setup_required') onSetupOwed();
+    if (signedOut || code === 'account_changed') Promise.resolve(onSignedOut?.(reason)).catch(() => {});
+  }
+
+  // The person's own deletion of a floor or a building (version 6 story 2.6, part 4; placeDeletion.js). It is sent by
+  // itself, not through the queue: the page waits for its answer, and no deletion is ever taken back or kept.
+  const deletion = createPlaceDeletion({
+    later,
+    isOpen: () => isOpen,
+    requestFor: async ({ item, id, version }) => ({ projectId: contents.id, accountId, operationId: operationIdFor(await serverTime()), changes: [{ action: 'delete', item, id, version }] }),
+    send: async (request) => {
+      const outcome = changeOutcome(await ask(request), accountId);
+      if (outcome.noAnswer && isOpen) onNoAnswer();
+      // As a save's refusal (`run` of sync/saveQueue.js): not of a page that was left, where its role and session would be
+      // changed by an answer to what is gone. A page that only stopped for another account learns of them by its next
+      // request, and the outcome still ends the deletion.
+      if (outcome.kind === 'refused' && isOpen) heardOfPerson(outcome);
+      return outcome;
+    },
+  });
+
   return {
     ...queue,
+    /** Deletes a floor or a building (`start` of placeDeletion.js). */
+    deletePlace: (place, handlers) => deletion.start(place, handlers),
     /** Takes in a check's operations, as `projectNewsReply` has them (`takeNews` of saveQueue.js). */
     takeNews: operations => queue.takeNews(operations.map(({ at, by, changed, deleted }) => ({ at, by: by ?? WITHHELD, items: asItems(changed), deleted }))),
     tryNow() {
       [wentOn, waited] = [0, 0];
       sessionWait.now();
       renewedWait.now();
+      deletion.tryNow();
       return queue.tryNow();
     },
-    isUnanswered: () => queue.isUnanswered() || (isOpen && sessionUnheard && ['twoStep', 'otherAccount'].some(reason => queue.isStopped(reason))),
+    isUnanswered: () => queue.isUnanswered() || (isOpen && deletion.isUnanswered()) || (isOpen && sessionUnheard && ['twoStep', 'otherAccount'].some(reason => queue.isStopped(reason))),
     open() {
       isOpen = true;
       // One stopped when it was closed waits again.
       for (const reason of ['twoStep', 'otherAccount']) if (queue.isStopped(reason)) waitForSession(reason);
-      return queue.open();
+      const going = queue.open();
+      // A deletion whose wait ran out while the page was closed.
+      deletion.tryNow();
+      return going;
     },
     close() {
       isOpen = false;

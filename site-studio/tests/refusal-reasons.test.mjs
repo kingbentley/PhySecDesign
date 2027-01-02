@@ -148,8 +148,14 @@ for (const [item, { full, fields }] of Object.entries(KINDS)) {
 test('what is said of a refused name of a building or a floor (version 6 story 2.3, E03-REQ-44)', () => {
   const line = (item, code) => refusalReason({ code }, { item, values: {} });
   const full = 'not saved: a project holds at most 100 buildings and 250 floors.';
-  assert.deepEqual(['item_name_taken', 'item_limit', 'item_not_found'].map(code => line('floor', code)),
-    ['not saved: another floor in this building already uses this name.', full, 'not saved: its building is no longer in the project.']);
+  assert.deepEqual(['item_name_taken', 'item_limit'].map(code => line('floor', code)),
+    ['not saved: another floor in this building already uses this name.', full]);
+  // A floor whose building was deleted, and an item whose floor was (version 6 story 2.6, E06-REQ-40).
+  assert.equal(refusalReason({ code: 'item_not_found', field: 'changes.0.buildingId' }, { item: 'floor', values: {} }), 'not saved: its building was deleted.');
+  for (const item of ['obstruction', 'device', 'note', 'analysis', 'placement']) {
+    assert.equal(refusalReason({ code: 'item_not_found', field: 'changes.0.floorId' }, { item, values: {} }), 'not saved: its floor was deleted.', item);
+  }
+  assert.equal(refusalReason({ code: 'item_not_found', field: 'changes.0.id' }, { item: 'obstruction', values: {} }), REASONS.refused);
   assert.deepEqual(['item_name_taken', 'item_limit', 'invalid_input'].map(code => line('building', code)),
     ['not saved: another building already uses this name.', full, REASONS.refused]);
 });

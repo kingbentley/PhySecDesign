@@ -191,6 +191,7 @@ Sign in again with your own account, in the same browser on the same computer. T
 An edit stays in the window, to be copied, when it cannot be put back:
 
 - someone deleted the item since: "not saved: this was deleted since." It can be copied or discarded, and not added again from there.
+- its floor or building was deleted since: "not put back: its floor was deleted." (or "its building"). It can be copied or discarded, and not added again from there.
 - you are working on that item on the page, or it has an edit of it that is not saved: "not put back: this page has another edit of it." Finish, then select **Put back** again.
 - someone changed it, and the page cannot compare it yet: "not saved: this was changed since." Wait a few seconds, then select **Put back** again.
 - a later kept edit of it was saved;

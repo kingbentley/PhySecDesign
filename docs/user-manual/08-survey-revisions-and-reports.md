@@ -68,6 +68,6 @@ If you see "This report is too large. Export one floor at a time or omit survey 
 **When:** you want a file of the design to keep.
 
 1. Select **Export** in the top row.
-2. Select **Download editable project (JSON)**. Only an Editor has this.
+2. Select **Download editable project (JSON)**. Only an Editor has this. Floors that you have not opened are loaded first, as they are for a report of all floors: see [Floors are loaded when you open them](07-designing.md#floors-are-loaded-when-you-open-them).
 
 **It worked when** your browser has saved the file, whose name ends in `.physec.json`. Look in your downloads. A project cannot open such a file yet. The file holds the floor drawings only if they were on the page when you made it.

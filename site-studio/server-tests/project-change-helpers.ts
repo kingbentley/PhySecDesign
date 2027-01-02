@@ -39,10 +39,19 @@ export async function worldOf(name: string, wrap?: Wrap): Promise<World> {
 /** `reply` as a caller who is not an Editor, signed in, is told it: no reference beside a text (story 2.27). */
 export const withheld = <T>(reply: T): T => JSON.parse(JSON.stringify(reply, (key, value: unknown) => (key === "ref" ? null : value))) as T;
 
-export async function read(who: GateBrowser, projectId: string): Promise<ProjectReply> {
-  const response = await get(who.installed.env, `${ROUTES.project.path}?id=${projectId}`, { cookies: who.cookies });
+/** One reading, of the floor `floor` or of the first. */
+export async function readFloor(who: GateBrowser, projectId: string, floor?: string): Promise<ProjectReply> {
+  const response = await get(who.installed.env, `${ROUTES.project.path}?${new URLSearchParams(floor === undefined ? { id: projectId } : { id: projectId, floor })}`, { cookies: who.cookies });
   expect(response.status, await response.clone().text()).toBe(200);
   return projectReply.parse(await response.json());
+}
+
+/** The project whole: its first reading, and as `items` what it and a reading of each other floor hold (version 6 story 2.6). */
+export async function read(who: GateBrowser, projectId: string): Promise<ProjectReply & { items: SavedItem[] }> {
+  const first = await readFloor(who, projectId);
+  const items = [...first.projectItems, ...first.floor!.items];
+  for (const { id } of first.floors.slice(1)) items.push(...(await readFloor(who, projectId, id)).floor!.items);
+  return { ...first, items };
 }
 
 /** A project of the world's with an Editor and a Viewer, opened, so its store is filled. */
@@ -51,7 +60,9 @@ export async function opened({ admin, editor, viewer }: World, name: string) {
   await insertMembership(admin.installed, { projectId: id, accountId: editor.accountId, role: "editor" });
   await insertMembership(admin.installed, { projectId: id, accountId: viewer.accountId, role: "viewer" });
   const contents = await read(editor, id);
-  return { id, building: contents.buildings[0]!, floor: contents.floors[0]! };
+  // The floor as a change answers it and the log holds it: without the number of devices, which a reading alone tells.
+  const { devices: _, ...floor } = contents.floors[0]!;
+  return { id, building: contents.buildings[0]!, floor };
 }
 
 /** Each building's and floor's name with its version, in the order shown. */

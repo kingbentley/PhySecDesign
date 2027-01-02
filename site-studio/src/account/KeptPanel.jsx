@@ -11,6 +11,7 @@ import { allText } from '../sync/unsavedText.js';
 import { noticeText } from './keptOffer.js';
 import { deviceNames, keptView } from './keptText.js';
 import { leftLine, rowId } from './putBack.js';
+import { SHARED_PROJECT_MESSAGES } from '../projects/sharedProject.js';
 import '../sync/save-state.css';
 
 const TEXT = {
@@ -25,6 +26,7 @@ const TEXT = {
   checking: 'Checking the sign-in…',
   putBack: 'Put back',
   notPutBack: 'Not put back: the sign-in could not be checked. Try again.',
+  loading: 'Loading the floors of these edits…',
 };
 
 /**
@@ -35,7 +37,7 @@ const TEXT = {
  * while that reading is out, and `onTakeBack()` takes the press back, so that nothing is done when the answer comes. `said`
  * holds the lines on what "Put back" did, and `left` what it left, by `rowId` (putBack.js).
  */
-export default function KeptPanel({ notice, inProject, onClose, onDiscard, onPutBack, pressed, onTakeBack, said, left }) {
+export default function KeptPanel({ notice, inProject, onClose, onDiscard, onPutBack, pressed, onTakeBack, said, left, isDown = false }) {
   const id = useId();
   const heading = useRef(null);
   const copying = useCopying();
@@ -45,6 +47,8 @@ export default function KeptPanel({ notice, inProject, onClose, onDiscard, onPut
   const [isPutBackUnchecked, setPutBackUnchecked] = useState(false);
   const isChecking = pressed === 'discard';
   const isPutting = pressed === 'putBack';
+  /** "Put back" waits for the floors of the edits (version 6 story 2.6, E06-REQ-27). */
+  const isLoading = pressed === 'load';
   const cancel = useRef(null);
   const discard = useRef(null);
   const wasAsked = useRef(false);
@@ -109,8 +113,9 @@ export default function KeptPanel({ notice, inProject, onClose, onDiscard, onPut
     {/* Both on the page from the start, so that a screen reader is told of the lines. */}
     <div className="kept-said" aria-live="polite">{said.map((line, at) => <p key={at}>{line}</p>)}</div>
     {onPutBack && !asked && <div className="kept-put">
-      <button type="button" className="ui-button ui-button-primary ui-button-compact ui-button-busy-dim kept-put-back" aria-disabled={isPutting || undefined} onClick={putBack}>{TEXT.putBack}</button>
-      <p className="kept-checking" aria-live="polite">{isPutting && TEXT.checking}</p>
+      <button type="button" className="ui-button ui-button-primary ui-button-compact ui-button-busy-dim kept-put-back" aria-disabled={isPutting || isLoading || undefined} onClick={putBack}>{TEXT.putBack}</button>
+      {/* With why it stands still, as a window that waits for floors says it. */}
+      <p className="kept-checking" aria-live="polite">{isLoading ? <>{TEXT.loading}{isDown && <><br/>{SHARED_PROJECT_MESSAGES.loadingOffline}</>}</> : isPutting && TEXT.checking}</p>
       <p className="kept-unchecked" role="alert">{isPutBackUnchecked && TEXT.notPutBack}</p>
     </div>}
     {asked ? <div className="kept-ask" role="group" aria-labelledby={`${id}-ask`}>

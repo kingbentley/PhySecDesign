@@ -46,7 +46,9 @@ export interface LoggedOperation {
 
 /** One item an operation added, changed or deleted: before it (null for an addition) and after it (null for a deletion). */
 export type LoggedChange =
+  | { item: "building"; before: ProjectItem; after: ProjectItem | null }
   | { item: "building"; before: ProjectItem | null; after: ProjectItem }
+  | { item: "floor"; before: ProjectFloor; after: ProjectFloor | null }
   | { item: "floor"; before: ProjectFloor | null; after: ProjectFloor }
   | SavedItemChanged;
 

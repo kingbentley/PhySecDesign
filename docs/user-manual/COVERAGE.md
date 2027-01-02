@@ -87,6 +87,8 @@ On 27 December 2026 chapters 1, 2, 3 and 6 were changed, from the source and the
 
 On 1 January 2027 chapters 6, 7, 9 and 10 were changed for story 2.5 (a clash reads **Conflict**, is compared and chosen; **Put back** makes conflicts). The sentences and quoted texts were checked against the source and the story's tests. None of it was walked through by hand, and no new pictures were taken.
 
+On 2 January 2027 chapters 5 to 9 were changed for story 2.6 (floors are loaded when first opened; a floor or building is deleted; unsaved work on a deleted floor is added again). The quoted texts were checked against the source. The steps and their outcomes are those of the story's browser tests in Chromium (`delete-floor`, `project-deleted-floor`, `project-floors`, `project-floor-again`), and were not followed by hand. The picture of the list of buildings and floors was taken again; the other pictures are older.
+
 **Also not verified:**
 
 - Google Maps with a real key. The dialog that asks for a key was seen.

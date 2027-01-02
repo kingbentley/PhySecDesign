@@ -32,6 +32,7 @@ import { BUILDINGS_MAX, FLOORS_MAX } from '../../shared/projectLimits.ts';
 import { DEVICE_TYPES } from '../catalog.js';
 import { normalizeDeviceCapacity } from '../capacity.js';
 import { isSameFile } from '../drawing.js';
+import { isLoaded } from '../floorLoaded.js';
 import { sameValue } from './sameValue.js';
 import { preserveDeviceSurveys } from '../survey.js';
 import { bareLabel, deviceLabel, nextDeviceLabel } from '../deviceLabel.js';
@@ -159,7 +160,6 @@ export const ITEM_KINDS = {
     refusals: {
       item_name_taken: 'not saved: another floor in this building already uses this name.',
       item_limit: FULL,
-      item_not_found: 'not saved: its building is no longer in the project.',
     },
   },
   placement: {
@@ -383,6 +383,15 @@ export const isOnlyOne = item => Boolean(ITEM_KINDS[item].namedByFloor || ITEM_K
 /** The kinds that the whole project holds, or with `ofProject` false those that a floor holds. */
 const kindsHeld = ofProject => Object.keys(ITEM_KINDS).filter(kind => !ITEM_KINDS[kind].isName && Boolean(ITEM_KINDS[kind].namedByProject) === ofProject);
 
+/** The kinds of item that a floor holds. */
+export const floorKinds = () => kindsHeld(false);
+
+/** For what changes a floor's content: one that is not loaded has none, and is never given a part of it (INV-1). */
+function asLoaded(floor) {
+  if (!isLoaded(floor)) throw new Error('The floor is not loaded.');
+  return floor;
+}
+
 /** What `owner`, the floor or for a kind named by it the project, has of the kind `item`. */
 export const listOf = (owner, item) => ITEM_KINDS[item].read?.(owner) ?? owner[ITEM_KINDS[item].list] ?? [];
 /** `owner` with `objects` in place of what it has of the kind. */
@@ -396,7 +405,7 @@ const withKinds = (owner, kinds, items) => kinds.reduce(
 export function withItems(project, items) {
   const on = new Map(project.floors.map(({ id }) => [id, []]));
   for (const saved of items) on.get(saved.floorId)?.push(saved);
-  const floors = project.floors.map(floor => withKinds(floor, kindsHeld(false), on.get(floor.id)));
+  const floors = project.floors.map(floor => (isLoaded(floor) ? withKinds(floor, kindsHeld(false), on.get(floor.id)) : floor));
   return withKinds({ ...project, floors }, kindsHeld(true), items);
 }
 
@@ -453,7 +462,7 @@ export function withItem(project, { item, id, floorId }, object) {
     return withList(owner, item, list.some(other => other.id === id) ? list.map(other => (other.id === id ? object : other)) : [...list, object]);
   };
   if (ITEM_KINDS[item].namedByProject) return on(project);
-  return { ...project, floors: project.floors.map(floor => (floor.id === floorId ? on(floor) : floor)) };
+  return { ...project, floors: project.floors.map(floor => (floor.id === floorId ? on(asLoaded(floor)) : floor)) };
 }
 
 /**
@@ -464,8 +473,9 @@ export function withPutBack(project, items) {
   return items.reduce((before, { item, id, floorId, after, object }) => ({
     ...before,
     floors: before.floors.map(floor => {
-      const now = listOf(floor, item);
-      if (floor.id !== floorId || now.some(other => other.id === id)) return floor;
+      if (floor.id !== floorId) return floor;
+      const now = listOf(asLoaded(floor), item);
+      if (now.some(other => other.id === id)) return floor;
       const next = now.findIndex(other => after.includes(other.id));
       return withList(floor, item, now.toSpliced(next < 0 ? now.length : next, 0, object));
     }),
@@ -484,6 +494,7 @@ export function withTakenIn(project, items) {
   return items.reduce((all, { item, id, floorId, object, before }) => {
     if (ITEM_KINDS[item].isName) return withNameTaken(all, item, id, object, before);
     const taken = owner => {
+      if (object && owner !== all) asLoaded(owner);
       const list = listOf(owner, item);
       if (!before) return !object || list.some(now => now.id === id) ? owner : withList(owner, item, [...list, object]);
       // By the identifier of the object it takes the place of, which each kind's has, one of a floor or of the project too.
@@ -495,8 +506,12 @@ export function withTakenIn(project, items) {
   }, project);
 }
 
-/** The same for the name of a building or a floor, which goes from the page when there is no `object`. */
+/**
+ * The same for the name of a building or a floor. With no `object` nothing goes: a building or a floor leaves a shared
+ * project's page only as the queue says that it was deleted (saveQueue.js, `onPlaces`), with what is on it judged.
+ */
 function withNameTaken(project, item, id, object, before) {
+  if (before && !object) return project;
   const list = `${item}s`;
   if (!before) {
     if (!object || project[list].some(one => one.id === id)) return project;
@@ -506,7 +521,7 @@ function withNameTaken(project, item, id, object, before) {
     return { ...project, [list]: [...project[list], added] };
   }
   const isBefore = one => one.id === id && nameOf(id, one.name, item === 'floor' ? one.buildingId : undefined) === before;
-  return { ...project, [list]: project[list].flatMap(one => (isBefore(one) ? (object ? [{ ...one, name: object.name }] : []) : [one])) };
+  return { ...project, [list]: project[list].map(one => (isBefore(one) ? { ...one, name: object.name } : one)) };
 }
 
 /**
@@ -540,6 +555,8 @@ export function withNumbers(project, given, taken) {
   const final = new Map(given.map(({ id, label }) => [id, label]));
   let changed = false;
   const floors = project.floors.map(floor => {
+    // The labels of a floor that is not loaded come with it.
+    if (!isLoaded(floor)) return floor;
     let here = false;
     const devices = floor.devices.map(device => {
       const label = final.get(device.id);
@@ -551,7 +568,7 @@ export function withNumbers(project, given, taken) {
     changed ||= here;
     return here ? { ...floor, devices } : floor;
   });
-  const all = floors.flatMap(floor => floor.devices);
+  const all = floors.filter(isLoaded).flatMap(floor => floor.devices);
   const used = new Set([...taken, ...all.filter(device => !device.provisional)].map(bareLabel));
   const renamed = new Map();
   for (const device of all) {
@@ -567,7 +584,7 @@ export function withNumbers(project, given, taken) {
   if (!renamed.size) return changed ? { ...project, floors } : project;
   return {
     ...project,
-    floors: floors.map(floor => (floor.devices.some(device => renamed.has(device.id))
+    floors: floors.map(floor => (isLoaded(floor) && floor.devices.some(device => renamed.has(device.id))
       ? { ...floor, devices: floor.devices.map(device => (renamed.has(device.id) ? { ...device, label: renamed.get(device.id) } : device)) }
       : floor)),
   };
@@ -576,11 +593,12 @@ export function withNumbers(project, given, taken) {
 /**
  * `project` with `device` added to the floor `floorId`, under a guess of its number (E01-REQ-59): worked out from the
  * devices that the project has as the change is made, so that two placed before the page is drawn again never have one
- * number, and from `taken`, every label the store has named to this page.
+ * number, and from `taken`, every label the store has named to this page. A floor that is not loaded adds none: the guess
+ * is of the devices that the page knows (version 6 story 2.6, E06-REQ-28).
  */
 export function withPlaced(project, floorId, device, prefix, taken) {
-  const label = nextDeviceLabel([...project.floors.flatMap(floor => floor.devices), ...taken], device.type, prefix);
-  return { ...project, floors: project.floors.map(floor => (floor.id === floorId ? { ...floor, devices: [...floor.devices, { ...device, label }] } : floor)) };
+  const label = nextDeviceLabel([...project.floors.filter(isLoaded).flatMap(floor => floor.devices), ...taken], device.type, prefix);
+  return { ...project, floors: project.floors.map(floor => (floor.id === floorId ? { ...floor, devices: [...asLoaded(floor).devices, { ...device, label }] } : floor)) };
 }
 
 /** Keeps in `taken`, a Map, the label of each of `devices` that the store has named: one entry for each label. */

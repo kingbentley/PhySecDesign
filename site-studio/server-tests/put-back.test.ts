@@ -293,7 +293,8 @@ describe("Put back", () => {
     const page = open(of);
     const answer = page.putBack(storage);
     await page.saveAll();
-    expect([answer.put, [...answer.left.values()], count(storage), page.sent.length]).toEqual([0, ["noPlace", "noPlace", "noPlace"], 3, 0]);
+    // The wall's floor is gone, and the new floor's building, which each says (version 6 story 2.6, E06-REQ-66).
+    expect([answer.put, [...answer.left.values()], count(storage), page.sent.length]).toEqual([0, ["floorDeleted", "noPlace", "buildingDeleted"], 3, 0]);
   });
 
   it("takes out what the project already holds, and says so: on its way and made; changed since; made and deleted (E03-REQ-34, INV-5)", async () => {

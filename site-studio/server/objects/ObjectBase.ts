@@ -1,6 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
 import { RELEASE, RELEASE_HEADER, DATA_FORMAT_VERSION } from "../../shared/release";
-import { isRefusalCode, refusalBody, type CurrentItem } from "../../shared/refusal";
+import { isRefusalCode, refusalBody, type CurrentItem, type Standing } from "../../shared/refusal";
 import { jsonResponse, refusalBodyResponse, refusalResponse } from "../http";
 import { AlarmSchedule, failureWait } from "./alarmSchedule";
 import { applyConversions, CONVERSIONS, type Conversion, type ConversionResult } from "./conversions";
@@ -28,6 +28,8 @@ export interface ObjectMeta {
 export class OperationRefusal extends Error {
   /** The account that the refusal is for, where it names one (`refusalBody`'s `accountId`; gate.ts, `namedRefusal`). */
   accountId?: string;
+  /** What stands in the way of a deletion (`item_not_empty`). */
+  standing?: Standing;
 
   constructor(
     readonly code: string,
@@ -141,7 +143,7 @@ export abstract class ObjectBase<E = unknown> extends DurableObject<E> {
       return jsonResponse({ value: value ?? null });
     } catch (error) {
       if (error instanceof OperationRefusal && isRefusalCode(error.code)) {
-        return refusalBodyResponse(refusalBody(error.code, { field: error.field, retryAfterSeconds: error.retryAfterSeconds, current: error.current, message: error.wording, accountId: error.accountId }));
+        return refusalBodyResponse(refusalBody(error.code, { field: error.field, retryAfterSeconds: error.retryAfterSeconds, current: error.current, standing: error.standing, message: error.wording, accountId: error.accountId }));
       }
       throw error;
     }

@@ -1,3 +1,4 @@
+import { isLoaded, wholeProject } from './floorLoaded.js';
 import { normalizeProject } from './projectModel.js';
 import { CABLE_TYPES, routeBillableMeters, routeLengthMeters } from './cables.js';
 import { DEVICE_TYPES } from './catalog.js';
@@ -256,7 +257,10 @@ async function drawSurvey(book, floor, floorLabel, includePhotos) {
 export async function buildDesignReport(input, options, { signal, onProgress } = {}) {
   const unfinished = unfinishedNumber(input);
   if (unfinished) throw new Error(unfinished);
-  const project = normalizeProject(input, { allowLocalAssets: true });
+  // A floor that is not loaded is given to nothing: the model's rules would fill it with empty lists (INV-1).
+  const wanted = input.floors.filter(floor => options.floorIds.includes(floor.id));
+  if (wanted.some(floor => !isLoaded(floor))) throw new Error('Not every floor of this report is loaded.');
+  const project = normalizeProject(wholeProject(input) ?? { ...input, floors: wanted, activeFloorId: wanted[0]?.id }, { allowLocalAssets: true });
   const paper = REPORT_PAPERS[options.paper] ?? REPORT_PAPERS.letter;
   const floorIds = new Set(options.floorIds);
   const floors = project.floors.filter(floor => floorIds.has(floor.id));

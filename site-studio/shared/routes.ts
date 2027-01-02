@@ -542,8 +542,11 @@ export const sessionsEndedReply = z.object({ sessionsEnded: z.number().int().min
  */
 export const projectCreateInput = z.object({ accountId: accountIdField, name: projectNameField, scopeName: workScopeNameField }).strict();
 
-/** A project's record read (D-2): its identifier, in the query string (paths take no parameters). */
-export const projectReadInput = z.object({ id: projectIdField }).strict();
+/**
+ * A project's record read (D-2): its identifier, in the query string (paths take no parameters), and the floor whose
+ * content is wanted; without one, the first floor's (version 6 story 2.6).
+ */
+export const projectReadInput = z.object({ id: projectIdField, floor: projectIdField.optional() }).strict();
 
 /** A check for changes (version 6 story 2.4): the project, and the change log's number to ask after, as digits. */
 export const projectNewsInput = z.object({ id: projectIdField, since: z.string().regex(/^(0|[1-9][0-9]{0,14})$/) }).strict();
@@ -977,8 +980,11 @@ export const ROUTES = {
     input: projectReadInput,
     reply: projectReply,
     summary:
-      "A project's identifier and name, the caller's role in it, the server's time, its work scope, and its buildings, floors and other " +
-      "items, each with its identifier, version and values, for an account that may open it. Each text says what kind of source it " +
+      "A project's identifier and name, the caller's role in it, the server's time, its work scope, its buildings, its floors with the " +
+      "number of devices on each, the items that stand on no floor (projectItems) and the content of one floor (floor: floorId and " +
+      "items), each item with its identifier, version and values, for an account that may open it. The floor is the one named by " +
+      "floor, or else the first; floor is null when the project has no floor of that identifier. One answer holds no other floor: " +
+      "read each by its identifier. All of one answer and its sequence are of one moment. Each text says what kind of source it " +
       "came from; who entered it (ref) is told to a signed-in Editor alone, and is null for a Viewer and for an access token.",
     class: "read",
     projectField: "id",
@@ -1013,13 +1019,18 @@ export const ROUTES = {
     input: projectChangeInput,
     reply: changedItems,
     summary:
-      "Adds and renames a project's buildings and floors; adds, changes and deletes its walls, obstructions, cable routes and security " +
-      "zones; and adds and changes its devices, whose labels the server gives, its survey notes, each floor's analysis settings and " +
+      "Adds, renames and deletes a project's buildings and floors; adds, changes and deletes its walls, obstructions, cable routes and " +
+      "security zones; and adds and changes its devices, whose labels the server gives, its survey notes, each floor's analysis settings and " +
       "where each floor's drawing lies, without the drawing itself, and the project's capacity settings. One operation: all of its changes are saved, or none. A new item takes an identifier the caller makes, a new building comes with its first " +
       "floor, and a rename, change or deletion names the version it was based on; a change carries the changed values alone. Answers " +
       "each item added or changed as it is now, and each deleted. An old version is refused with the item as it is now. Who entered " +
       "a text (ref) is null but for a signed-in Editor; a text that a token sends just as stored keeps its source. " +
-      "The same operationId with the same request answers the first result again.",
+      "The same operationId with the same request answers the first result again. The items of one floor take at most 10 MB: an " +
+      "operation that would make a floor's items larger than that is refused with item_floor_full. A floor is deleted only when it " +
+      "holds no device, route, wall, obstruction, zone or note, and with it the place of its drawing and its analysis settings; a " +
+      "building only when it has no floor; never the last floor or building (item_last). A deletion is judged by what the whole " +
+      "operation leaves. item_not_empty says what stands in the way (standing: how many of each kind, and the first 20). A " +
+      "deleted identifier is never used again.",
     class: "draftChange",
     projectField: "projectId",
     bindsAccount: true,

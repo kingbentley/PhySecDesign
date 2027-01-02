@@ -18,6 +18,7 @@ register(`data:text/javascript,${encodeURIComponent(hook)}`);
 const { createItemQueue } = await import('../src/projects/projectChanges.js');
 const { sharedProjectModel } = await import('../src/projects/sharedProject.js');
 const { ITEM_KINDS, everyItemIn, withTakenIn } = await import('../src/sync/itemKinds.js');
+const { withoutPlaces } = await import('../src/deletedPlaces.js');
 
 const uuid = () => crypto.randomUUID();
 const text = value => ({ value, source: 'member', ref: 'account-1' });
@@ -58,6 +59,8 @@ for (const kind of Object.keys(ITEM_KINDS)) {
     const queue = createItemQueue({
       contents, accountId: 'account-1', mayEdit: () => true, isInUse: () => false, later: () => {},
       onTakeIn: items => { project = withTakenIn(project, items); queue.take(project); },
+      // A deleted building or floor goes by a way of its own (version 6 story 2.6).
+      onPlaces: ({ removed }) => { project = withoutPlaces(project, removed); queue.take(project); },
     });
     queue.take(project);
     queue.open();
@@ -73,7 +76,8 @@ for (const kind of Object.keys(ITEM_KINDS)) {
     const shown = isName ? { name: 'Name 2' } : ITEM_KINDS[kind].shown(item(2));
     assert.deepEqual(ITEM_KINDS[kind].values(listed()), ITEM_KINDS[kind].values(isName ? { ...listed(), ...shown } : shown), 'changed');
 
-    await news({}, [{ item: kind, id, version: 2 }]);
+    // A building goes only once it has no floor, so its floor is deleted with it.
+    await news({}, [...(kind === 'building' ? [{ item: 'floor', id: FLOOR, version: 1 }] : []), { item: kind, id, version: 2 }]);
     // A drawing's placement is never deleted: the floor keeps it.
     assert.equal(Boolean(listed()), kind === 'placement', 'deleted');
     queue.close();

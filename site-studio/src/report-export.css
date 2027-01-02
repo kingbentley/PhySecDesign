@@ -6,6 +6,7 @@
 .report-photo-option { display: flex; align-items: center; gap: 8px; font-size: 12px; color: #355e53; margin: 12px 0 18px; }
 .report-photo-option input { accent-color: #087c70; }
 .report-export-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.report-export button[aria-disabled="true"] { opacity: .5; cursor: default; }
 .report-backup { margin-top: 16px; border-top: 1px solid #dce9e3; padding-top: 14px; }
 .report-status, .report-error { font-size: 11px; line-height: 1.5; color: #597068; margin-top: 8px; }
 .report-error { color: #a04940; }

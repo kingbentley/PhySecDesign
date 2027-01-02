@@ -11,7 +11,7 @@ import { ITEM_KINDS, isOnlyOne, itemsIn, withNumbers, withoutDevice, withPlaced,
 import { SAVING, UNSAVED, CONFLICT, notSaved, projectState } from "../src/sync/saveState.js";
 import { placeOf } from "../src/sync/unsavedList.js";
 import { REASONS } from "../src/sync/unsavedReasons.js";
-import { BUILDING, FLOOR, PROJECT, SERVER_TIME, nameOf, refused, settled, uuid, type Body, type Row } from "./save-queue-helpers";
+import { BUILDING, asRead, FLOOR, PROJECT, SERVER_TIME, nameOf, refused, settled, uuid, type Body, type Row } from "./save-queue-helpers";
 
 // Routes, zones, survey notes, analysis settings, drawing placements and capacity settings in the page's queue (story 2.2; E01-REQ-28, 37,
 // 39, 58, INV-2 to INV-4):
@@ -255,7 +255,7 @@ function world(seed: number, initial: [string, Held][] = []) {
           resolve(reply);
         } });
       }),
-      look: () => new Promise((resolve) => void readings.push(resolve)),
+      look: (floors: string[]) => new Promise((resolve) => void readings.push((answer: unknown) => resolve(asRead(answer, floors)))),
       lookAtClock: () => new Promise((resolve) => void times.push(resolve)),
       clock: { now: () => (state.clockLost ? null : store.now), guess: () => store.now, set: () => void (state.clockLost = false) },
     } as never);

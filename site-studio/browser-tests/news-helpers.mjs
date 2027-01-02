@@ -1,5 +1,5 @@
 import { expect } from "@playwright/test";
-import { SECOND, signInThroughApi } from "./project-test-helpers.mjs";
+import { SECOND, readWhole, signInThroughApi } from "./project-test-helpers.mjs";
 import { changesOf, open, openedBy, walls } from "./wall-helpers.mjs";
 
 // A project that someone else is at work in while it is open (version 6 story 2.4), for the tests of what the page then does.
@@ -29,7 +29,7 @@ export async function colleague(playwright, origin, project, who = SECOND) {
   const api = await playwright.request.newContext({ ignoreHTTPSErrors: true });
   await signInThroughApi({ request: api }, origin, who);
   const { accountId } = await (await api.get(`${origin}/api/v1/session`, { headers: APP })).json();
-  const read = async () => (await (await api.get(`${origin}/api/v1/project?id=${project.id}`, { headers: APP })).json());
+  const read = () => readWhole(api, origin, project.id);
   async function send(...changes) {
     const held = await read();
     const reply = await api.post(`${origin}/api/v1/project/change`, {

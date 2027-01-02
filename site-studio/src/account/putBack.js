@@ -13,6 +13,8 @@
 // | The kept edit                                                                          | Outcome |
 // | a half-typed text alone; a deletion that was refused and taken back (`deletionNotSaved`) | copy    |
 // | a change of no value                                                                    | copy    |
+// | its floor, or the building of a floor that it adds, was deleted (E06-REQ-66)            | floorDeleted, buildingDeleted |
+// | its floor is in the project and not loaded (version 6 story 2.6, E06-REQ-27)            | notLoaded |
 // | the page has an unsaved edit of the item                                                | mine    |
 // | the store holds it as made, and nothing sent without an answer can still make it other  | saved   |
 // | a later kept edit of the item is put back, or was saved after all                       | later, or laterSaved |
@@ -44,6 +46,14 @@
 // edit is `stale`, never called saved or deleted, unless the entry itself says that it was found deleted. Of an addition
 // the store says it, by the identifier.
 //
+// An edit of a floor that is not loaded is not judged: the page does not know what is on it, and would take an item that
+// is there for one that was deleted or saved. "Put back" has those floors read first (KeptNotices.jsx), so the row says
+// that only of a floor that could not be loaded. The name of a building or a floor needs no floor.
+//
+// A floor is taken to be deleted where the queue has learned of it, or where the project has it no more, no kept addition
+// makes it, and the page was read after the edit was kept (version 6 story 2.6, part 5). Nothing of an edit there is put
+// back or called saved: it stays, to be copied or discarded. A building likewise, of a kept new floor in it.
+//
 // A change, an addition or a conflict that would be put back is left after all where what it belongs to is neither on the page nor
 // among the kept additions that are put back: `noPlace` (its floor, its building, a device that it names, or for a
 // change the item itself); and a new building or floor where the project holds as many as it can: `noRoom`.
@@ -61,6 +71,7 @@
 // saved where the edit says so (`leftBehind`).
 import { BUILDINGS_MAX, FLOORS_MAX } from '../../shared/projectLimits.ts';
 import { DEVICE_PREFIXES } from '../../shared/deviceRules.ts';
+import { isLoaded } from '../floorLoaded.js';
 import { withAdded, withName } from '../projects/sharedProject.js';
 import { ITEM_KINDS, everyItemIn, isOnlyOne, objectOf, withItem, withPlaced } from '../sync/itemKinds.js';
 import { sameValue } from '../sync/sameValue.js';
@@ -140,7 +151,31 @@ function placesOf(project) {
     buildings: new Set(project.buildings.map(({ id }) => id)),
     floors: new Set(project.floors.map(({ id }) => id)),
     devices: new Map(project.floors.flatMap(floor => (floor.devices ?? []).map(device => [device.id, floor.id]))),
+    unloaded: new Set(project.floors.filter(floor => !isLoaded(floor)).map(({ id }) => id)),
   };
+}
+
+/** The floors and buildings that the kept additions of `rows` make. */
+function addedBy(rows) {
+  const additions = rows.map(({ edit }) => edit).filter(({ action }) => action === 'add');
+  return {
+    floors: new Set(additions.flatMap(({ item, id, floor }) => (item === 'floor' ? [id] : item === 'building' && floor ? [floor.id] : []))),
+    buildings: new Set(additions.filter(({ item }) => item === 'building').map(({ id }) => id)),
+  };
+}
+
+/**
+ * 'floorDeleted' or 'buildingDeleted' where the edit is of a deleted floor or building, on a deleted floor, or adds a
+ * floor to a deleted building (the head of this file), else null. `added` is what `addedBy` answers, and `isNewer`
+ * whether the page was read after the edit was kept.
+ */
+function deletedUnder({ item, id, action, floorId, values = {}, floor }, places, added, isDeleted, isNewer) {
+  const isGone = (kind, one) => isDeleted({ item: kind, id: one }) || (isNewer && !places[`${kind}s`].has(one) && !added[`${kind}s`].has(one));
+  if (!ITEM_KINDS[item].isName) return floorId && isGone('floor', floorId) ? 'floorDeleted' : null;
+  if (isDeleted({ item, id })) return `${item}Deleted`;
+  // A new building whose first floor has been and gone: the floor would be put back on a page that takes it no more.
+  if (item === 'building' && floor && isDeleted({ item: 'floor', id: floor.id })) return 'floorDeleted';
+  return item === 'floor' && action === 'add' && values.buildingId && isGone('building', values.buildingId) ? 'buildingDeleted' : null;
 }
 
 /** Why the edit, to be put back as `action`, has no place in the project `places`, or null. */
@@ -173,11 +208,13 @@ function addTo(places, { item, id, floorId, floor }) {
  * `{ project, known(item), busy(item), openedAt, mayArrive(item), isBehind(item) }`: the project as the page has it, what
  * the store holds of `{ item, id }` as the page knows it (`{ version, values }` or null), whether the page has an unsaved
  * edit of it, as of when the page knows the project, whether an addition it sent may still arrive of an item it has nothing
- * of, and whether news of it waits that the page does not show yet. `unavailable` holds the
+ * of, whether news of it waits that the page does not show yet, and whether the page knows that the floor or building
+ * `{ item, id }` was deleted (`isDeleted`). `unavailable` holds the
  * `rowId` of those that cannot be taken out of the browser, and `unfit` of those that make no item the page can read.
  */
-export function decidePutBack(rows, { project, known, busy, openedAt = Infinity, mayArrive = () => false, isBehind = () => false }, { unavailable = new Set(), unfit = new Set() } = {}) {
+export function decidePutBack(rows, { project, known, busy, openedAt = Infinity, mayArrive = () => false, isBehind = () => false, isDeleted = () => false }, { unavailable = new Set(), unfit = new Set() } = {}) {
   const places = placesOf(project);
+  const added = addedBy(rows);
   /**
    * The items of which a later edit is put back or saved, each with which, and those of which a later one stays for the
    * storage.
@@ -188,6 +225,9 @@ export function decidePutBack(rows, { project, known, busy, openedAt = Infinity,
     const { action, values, deletionNotSaved, why } = edit;
     const of = { item: edit.item, id: edit.id };
     if (action === 'typed' || (action === 'delete' && deletionNotSaved) || (action === 'change' && Object.keys(values).length === 0)) return { outcome: 'copy' };
+    const deleted = deletedUnder(edit, places, added, isDeleted, keptAt < openedAt);
+    if (deleted) return { outcome: deleted };
+    if (!ITEM_KINDS[edit.item].isName && places.unloaded.has(edit.floorId)) return { outcome: 'notLoaded' };
     if (busy(of)) return { outcome: 'mine' };
     const now = known(of);
     const isUnsure = !now && (keptAt >= openedAt || mayArrive(of));
@@ -249,7 +289,7 @@ function leftBehind({ item, id, floorId, kind, name, place, action, version, sen
  * page has an unsaved edit of it, and `openedAt` as of when the page knows the project.
  */
 export const putBackPage = ({ project, queue, busy, openedAt }) => ({
-  project, busy, openedAt, known: of => queue.known(of), isBehind: of => queue.isBehind(of),
+  project, busy, openedAt, known: of => queue.known(of), isBehind: of => queue.isBehind(of), isDeleted: of => queue.hasGone(of),
   // An item that the page has held is no addition on its way: with nothing known of it, the store has deleted it.
   mayArrive: of => !queue.isHeld(of) && !queue.isUnsent(of) && !queue.known(of),
 });
@@ -259,7 +299,7 @@ function withOne(project, { row: { edit }, action }, plan, taken) {
   const { item, id, floorId, values = {} } = edit;
   if (ITEM_KINDS[item].isName) {
     if (action !== 'add') return withName(project, item, id, values.name);
-    return withAdded(project, { item, id, buildingId: values.buildingId, floorId: item === 'building' ? edit.floor.id : id, name: values.name }, plan);
+    return withAdded(project, { item, id, buildingId: values.buildingId, floorId: item === 'building' ? edit.floor.id : id, floorName: edit.floor?.name, name: values.name }, plan);
   }
   const at = { item, id, floorId };
   if (action === 'delete') return withItem(project, at, null);
@@ -348,6 +388,8 @@ export function saidAfter({ saved, put, left }, isEmpty) {
 }
 
 const NOT_PUT = {
+  floorDeleted: 'its floor was deleted.',
+  buildingDeleted: 'its building was deleted.',
   mine: 'this page has another edit of it.',
   later: 'a later edit of it was.',
   laterSaved: 'a later edit of it was saved.',
@@ -355,6 +397,7 @@ const NOT_PUT = {
   noRoom: `a project holds at most ${BUILDINGS_MAX} buildings and ${FLOORS_MAX} floors.`,
   noPlace: 'what it belongs to is not in the project.',
   stale: 'this page is older than this edit. Reload the page.',
+  notLoaded: 'its floor could not be loaded. Try again.',
   absent: 'it is not in the project, so there is nothing to delete.',
   unfit: 'its values do not fit what is saved now.',
   laterUnfit: 'a later edit of it does not fit what is saved now.',

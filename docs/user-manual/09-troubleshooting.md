@@ -41,6 +41,8 @@ The chapters explain the messages of each task: [installing and recovery](02-ins
 - **A change:** it may not have been saved before the page was closed or reloaded. Make it again, and wait for **Saved**. If someone else signed in while it was unsaved, see [My edits are not there after someone else signed in](#my-edits-are-not-there-after-someone-else-signed-in).
 - **Someone else's change:** it appears by itself within a few seconds. If a line says that the page is not connected, that you no longer have access, or that others' changes cannot be loaded, see [When the page is not up to date](07-designing.md#when-the-page-is-not-up-to-date). Where you have an edit of the same item that is not saved, the item reads **Conflict** and the page keeps yours: see [When you both changed the same item](07-designing.md#when-you-both-changed-the-same-item).
 - **Something that was there:** someone else may have deleted it.
+- **A floor or a building:** someone may have deleted it. Only an empty one can be deleted. See [When someone deletes a floor or a building](07-designing.md#when-someone-deletes-a-floor-or-a-building).
+- **A floor that says Not opened yet:** nothing is missing. It is loaded when you select it: see [Floors are loaded when you open them](07-designing.md#floors-are-loaded-when-you-open-them).
 
 ## A change stays Unsaved
 
@@ -57,7 +59,8 @@ Select **Unsaved** or **Conflict** at the top of the page. The list says why. Co
 | "… access changed" | If you may edit again, select **Save again**. |
 | "… already uses this name." | Select the item in the list, type another name, and select **Save**. |
 | "… may have been saved …" | The installation did not confirm it. If the line says it is sent again by itself, wait. Otherwise do what the line says, such as reload the page to check. |
-| "Waiting for … to be saved." | Save the item it names first. This one then follows. |
+| "Waiting for … to be saved." | Save the item it names first. This one then follows. Where it names a floor or a building, see whether that one has a reason of its own, such as a name that is taken. |
+| "… its floor was deleted." or "… its building was deleted." | Nothing more can be saved there. Open the window of the deleted floor: **Add it again as a new floor**, **Copy** or **Let it all go**. See [When someone deletes a floor or a building](07-designing.md#when-someone-deletes-a-floor-or-a-building). |
 | "This page cannot go on: a change could not be shown. Copy what is not saved, then reload the page." | Nothing more is sent from this page. Select **Copy** beside the item, or **Copy all** where there are two or more, then reload and make the changes again. |
 
 ## My edits are not there after someone else signed in

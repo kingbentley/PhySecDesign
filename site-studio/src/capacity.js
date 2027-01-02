@@ -1,3 +1,4 @@
+import { isLoaded } from './floorLoaded.js';
 import { CAPACITY_LIMITS } from '../shared/deviceRules.ts';
 
 export { CAPACITY_LIMITS };
@@ -58,6 +59,8 @@ export function buildCapacityPlan(project) {
   let endpointPorts = 0, uplinkPorts = 0, poweredPorts = 0, poeWatts = 0;
 
   for (const floor of project.floors) {
+    // A total that lacks a floor looks like a total (version 6 story 2.6; INV-1).
+    if (!isLoaded(floor)) throw new Error('Not every floor is loaded.');
     const building = project.buildings.find(item => item.id === floor.buildingId);
     const floorLabel = [building?.name, floor.name].filter(Boolean).join(' / ');
     const context = { floorId: floor.id, floorLabel };

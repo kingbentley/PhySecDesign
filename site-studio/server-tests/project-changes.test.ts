@@ -96,7 +96,7 @@ describe("adding and renaming (E01-REQ-13, 14, 29)", { timeout: 120_000 }, () =>
       ["a source of its own", [{ ...addFloor(p.building.id, "Level 1"), source: "import" }], "changes.0"],
       ["an identifier of another form", [{ ...addFloor(p.building.id, "Level 1"), id: "level-1" }], "changes.0.id"],
       ["another action", [{ action: "move", item: "floor", id: p.floor.id, version: 1 }], "changes.0.action"],
-      ["a floor deleted", [{ action: "delete", item: "floor", id: p.floor.id, version: 1 }], "changes.0.item"],
+      ["a project deleted", [{ action: "delete", item: "project", id: p.floor.id, version: 1 }], "changes.0.item"],
     ];
     for (const [what, changes, field] of cases) expect(await refusal(change(editor, p.id, changes)), what).toMatchObject({ code: "invalid_input", field });
     expect(await store(p.id)).toBe(before);

@@ -88,13 +88,14 @@ const CASES = [
   ["a deletion of an item changed since", deletion(), { store: at(3) }, "conflict"],
   ["a deletion of an unanswered addition that was changed since", deletion({ version: null, sent: [WALL] }), { store: at(2) }, "conflict"],
   ["settings that another added too, whatever version they have", added({ item: "analysis", id: "floor-1", values: { area: null, targetHeight: 2 } }), { store: { "floor-1": { version: 1, values: { area: null, targetHeight: 0 } } }, settings: true }, "conflict"],
-  ["changed, its floor gone", edit({ floorId: "floor-9" }), { store: at(3) }, "noPlace"],
+  ["changed, its floor gone", edit({ floorId: "floor-9" }), { store: at(3) }, "floorDeleted"],
   ["changed, its item not on the page", edit({ id: "wall-9" }), { store: { "wall-9": { version: 3, values: WALL } } }, "noPlace"],
   ["changed, of a route to a device that is gone", edit({ item: "route", id: "wall-1", values: { fromDeviceId: "cam-9" } }), { store: at(3) }, "noPlace"],
-  ["its floor is not in the project", added({ floorId: "floor-9" }), { store: {} }, "noPlace"],
+  ["its floor is not in the project", added({ floorId: "floor-9" }), { store: {} }, "floorDeleted"],
+  ["its floor is not in the project, on a page read before it was kept", added({ floorId: "floor-9" }), { store: {}, openedAt: 10 }, "stale"],
   ["its item is not on the page", edit({ id: "wall-9" }), { store: { "wall-9": { version: 2, values: WALL } } }, "noPlace"],
   ["a route to a device that is not there", added({ item: "route", values: { fromDeviceId: "cam-1", toDeviceId: "cam-9" } }), { store: {}, devices: ["cam-1"] }, "noPlace"],
-  ["a floor of a building that is not there", added({ item: "floor", id: "new-floor", floorId: "new-floor", values: { name: "Roof", buildingId: "building-9" } }), { store: {} }, "noPlace"],
+  ["a floor of a building that is not there", added({ item: "floor", id: "new-floor", floorId: "new-floor", values: { name: "Roof", buildingId: "building-9" } }), { store: {} }, "buildingDeleted"],
   ["a building with 100 on the page", added({ item: "building", id: "new-building", floorId: "new-floor", values: { name: "Annex" }, floor: { id: "new-floor", name: "Ground floor" } }), { store: {}, buildings: 100 }, "noRoom"],
   ["a building with 250 floors on the page", added({ item: "building", id: "new-building", floorId: "new-floor", values: { name: "Annex" }, floor: { id: "new-floor", name: "Ground floor" } }), { store: {}, floors: 250 }, "noRoom"],
   ["a floor with 250 on the page", added({ item: "floor", id: "new-floor", floorId: "new-floor", values: { name: "Roof", buildingId: "building-1" } }), { store: {}, floors: 250 }, "noRoom"],
@@ -289,8 +290,46 @@ test("At random: one edit of an item at most, none of a busy item, none but on t
   for (const outcome of ["put", "saved", "changed", "deleted", "mine", "later", "stale", "absent"]) assert.ok(seen[outcome] > 100, `${outcome} ${seen[outcome]}`);
 });
 
+test("At random, with a floor that is not loaded (version 6 story 2.6, E06-REQ-27): nothing of it is judged by what the page lacks, and the other floor's edits are judged as before", () => {
+  const seen = {};
+  for (let seed = 1; seed <= 20_000; seed += 1) {
+    const random = randomFrom(seed);
+    const pick = (of) => of[Math.floor(random() * of.length)];
+    const value = () => ({ ...WALL, height: 3 + Math.floor(random() * 4), name: pick(["North", "South"]) });
+    // "wall-1" and "new-wall" are on the floor that is loaded, "far" and "farther" on the one that is not.
+    const ids = ["wall-1", "new-wall", "far", "farther"];
+    const floorOf = (id) => (id.startsWith("far") ? "floor-2" : "floor-1");
+    const store = Object.fromEntries(ids.filter(() => random() < 0.7).map((id) => [id, { version: 1 + Math.floor(random() * 4), values: value() }]));
+    const edits = Array.from({ length: 1 + Math.floor(random() * 5) }, () => {
+      const id = pick(ids);
+      const action = pick(["add", "change", "change", "delete"]);
+      return {
+        item: "obstruction", id, floorId: floorOf(id), kind: "Wall", name: id, place: "", action,
+        version: action === "add" ? null : 1 + Math.floor(random() * 4),
+        ...(action === "add" ? { values: value() } : action === "change" ? { values: { height: value().height } } : {}),
+        sent: [],
+        ...(random() < 0.15 ? { why: pick(["access", "refused", "changed", "used", "deletedSince"]) } : {}),
+      };
+    });
+    // The page has nothing of the floor that is not loaded, and knows nothing of its items.
+    const known = Object.fromEntries(Object.entries(store).filter(([id]) => floorOf(id) === "floor-1"));
+    const page = pageOf({ store: known, walls: ["wall-1", ...(known["new-wall"] ? ["new-wall"] : [])], floors: 2 });
+    page.project.floors[1] = { id: "floor-2", buildingId: "building-1", name: "F1", notLoaded: true };
+    const decided = decidePutBack(rowsOf(...edits), page);
+    const near = decidePutBack(rowsOf(...edits).filter((row) => row.edit.floorId === "floor-1"), page);
+    for (const { row: { edit: one }, outcome } of decided) {
+      if (one.floorId !== "floor-2") continue;
+      assert.equal(outcome, "notLoaded", `seed ${seed}: ${JSON.stringify(one)}`);
+      seen.notLoaded = (seen.notLoaded ?? 0) + 1;
+    }
+    assert.deepEqual(decided.filter((each) => each.row.edit.floorId === "floor-1").map((each) => each.outcome), near.map((each) => each.outcome), `seed ${seed}`);
+    for (const { outcome } of near) seen[outcome] = (seen[outcome] ?? 0) + 1;
+  }
+  for (const outcome of ["notLoaded", "put", "saved", "changed", "deleted"]) assert.ok(seen[outcome] > 100, `${outcome} ${seen[outcome]}`);
+});
+
 test("The page that is judged by has when its project was read, and that an addition it sent may still arrive (E03-REQ-34, INV-5)", () => {
-  const queueOf = (isUnsent, isHeld = false) => ({ known: () => null, isUnsent: () => isUnsent, isHeld: () => isHeld });
+  const queueOf = (isUnsent, isHeld = false) => ({ known: () => null, isUnsent: () => isUnsent, isHeld: () => isHeld, hasGone: () => false });
   const judgedBy = (queue, openedAt) => decidePutBack(rowsOf(deletion()), putBackPage({ project: projectOf(), queue, busy: () => false, openedAt }))[0].outcome;
   assert.equal(judgedBy(queueOf(true), 11), "saved");
   assert.equal(judgedBy(queueOf(true), 10), "stale", "the page was read no later than the edit was kept");
@@ -357,4 +396,33 @@ test("Nothing here can be put back is said only where rows were judged and left 
   assert.deepEqual(saidAfter(outcome([]), true), [NOTHING_LEFT]);
   assert.deepEqual(saidAfter(outcome([["a", "changed"]]), false), []);
   assert.deepEqual(saidAfter(outcome([["a", "copy"]], { saved: [{ name: "East", isDeletion: false }] }), false), ["East was saved after all."]);
+});
+
+test("Nothing is put back on a floor that was deleted, and nothing there is called saved: each says that the floor was deleted (version 6 story 2.6, E06-REQ-66)", () => {
+  // The page still has the floor, marked: what it would else be judged as is beside each.
+  const gone = { ...pageOf({ store: { ...at(3, { ...WALL, height: 5 }) } }), isDeleted: ({ item, id }) => item === "floor" && id === "floor-1" };
+  for (const one of [added(), edit(), deletion({ id: "wall-9" }), edit({ values: { height: 5 } })]) assert.deepEqual(judged([one], gone), ["floorDeleted"]);
+  assert.deepEqual(judged([added(), edit(), deletion({ id: "wall-9" })], { ...gone, isDeleted: () => false }), ["put add null", "saved", "saved"]);
+  // Deleted and gone from the page, as after a reload: the same, unless a kept addition makes the floor.
+  assert.deepEqual(judged([edit({ floorId: "floor-9" })], pageOf({ store: {} })), ["floorDeleted"]);
+  assert.deepEqual(judged([deletion({ floorId: "floor-9" })], pageOf({ store: {} })), ["floorDeleted"]);
+  const floor = added({ item: "floor", id: "floor-9", floorId: "floor-9", values: { name: "Roof", buildingId: "building-1" } });
+  assert.deepEqual(judged([floor, added({ floorId: "floor-9" })], pageOf({ store: {} })), ["put add null", "put add null"]);
+  assert.equal(leftLine(added(), "floorDeleted")[0], "not put back: its floor was deleted.");
+  assert.equal(leftLine(added(), "buildingDeleted")[0], "not put back: its building was deleted.");
+  // Nor is a kept addition of the deleted floor itself, which the page would take up no more: it would be lost.
+  const itself = { ...pageOf({ store: {} }), isDeleted: ({ id }) => id === "floor-9" };
+  assert.deepEqual(judged([floor, added({ floorId: "floor-9" })], itself), ["floorDeleted", "floorDeleted"]);
+  const building = added({ item: "building", id: "new-building", floorId: "floor-9", values: { name: "Annex" }, floor: { id: "floor-9", name: "Loft" } });
+  assert.deepEqual(judged([building], itself), ["floorDeleted"]);
+  // A deleted building takes no kept new floor.
+  const inGone = { ...pageOf({ store: {} }), isDeleted: ({ item }) => item === "building" };
+  assert.deepEqual(judged([floor], inGone), ["buildingDeleted"]);
+});
+
+test("A kept new building is put back with its first floor under the name that the floor had (version 6 story 2.6, E06-REQ-62)", () => {
+  const building = added({ item: "building", id: "new-building", floorId: "new-floor", values: { name: "Annex" }, floor: { id: "new-floor", name: "Loft" } });
+  let project = projectOf();
+  putBackKept({ rows: rowsOf(building), page: pageOf({ store: {} }), take: (refs) => refs, queue: { enter() {}, resume() {} }, change: (update) => { project = update(project); }, plan: {} });
+  assert.deepEqual(project.floors.filter((floor) => floor.id === "new-floor").map((floor) => floor.name), ["Loft"]);
 });

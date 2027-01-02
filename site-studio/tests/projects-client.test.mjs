@@ -236,7 +236,7 @@ test("A read is answered as soon as the request is, also while the rules it is c
     globalThis.window.addEventListener("site-survey-design:answered", () => { heard += 1; });
     for (const read of [readProjects, (options) => readProject(ID, options)]) {
       const sofar = heard;
-      const outcome = await read({ fetcher: async () => reply(200, {}), loadRules: () => new Promise(() => {}), timeoutMs: 30 });
+      const outcome = await read({ fetcher: async () => reply(200, {}), loadRules: () => new Promise(() => {}), timeoutMs: 30, bodyTimeoutMs: 30 });
       assert.equal(outcome.kind, "failed");
       assert.equal(outcome.noAnswer, undefined, "the server did answer");
       assert.equal(heard, sofar + 1);

@@ -19,6 +19,8 @@ export const PROJECTS_URL = '/api/v1/projects';
 
 /** How long each request may take before it counts as no answer: a read as My account's, a write as a name change's. */
 export const LIST_TIMEOUT_MS = 10000;
+/** How long the body of a project's reading may take once its reply has begun: a floor may be 10 MB (version 6 story 2.6). */
+export const FLOOR_BODY_LIMIT_MS = 60000;
 export const CREATE_TIMEOUT_MS = 15000;
 
 /** The page's wording (story 1.7's `wording.md`, Projects list and Create project form; story 1.8's, the role). */
@@ -263,21 +265,33 @@ const deactivatedOutcome = (signedOut, { accountId }) => (typeof accountId === '
 const namedIn = ({ accountId }) => (typeof accountId === 'string' ? { accountId } : {});
 
 /**
+ * Whether a reply that was asked for the floor `floor`, or for none, holds what it has to (version 6 story 2.6,
+ * E06-REQ-07): that floor's content and no item of another, or no content because the project has no such floor. Asked
+ * for none, it holds the first floor's.
+ */
+function isOfFloor({ floors, projectItems, floor: content }, floor) {
+  const named = floor ?? floors[0]?.id;
+  if (projectItems.some((item) => item.floorId !== null)) return false;
+  if (!content) return !floors.some((one) => one.id === named);
+  return content.floorId === named && floors.some((one) => one.id === named) && content.items.every((item) => item.floorId === named);
+}
+
+/**
  * Maps the record read's reply, checked against `schema` (`projectReply`): `{ kind: 'found', project }`
- * (only when the reply names the project asked for), `{ kind: 'notFound', message }`
+ * (only when the reply names the project asked for, and the floor), `{ kind: 'notFound', message }`
  * (`project_not_found`: the reply's message, else the code's), `{ kind: 'signedOut', message }`
  * (`not_signed_in`, story 1.6's E1, or `access_changed`) or `{ kind: 'failed' }` for anything else, with
  * `setupRequired: true` when the refusal was `two_step_setup_required`. `readProject` adds `noAnswer: true` to `failed`
- * when there was no answer at all.
+ * when there was no answer at all, and `isCutOff: true` when the reply began and its body did not come whole.
  *
  * A read answers a live account `project_not_found`, never `access_changed`, so here `access_changed`
  * can only mean a session ended by deactivation (story 1.9's D-10). A client of a project *change*
  * must not copy this mapping: there `access_changed` means a Viewer was refused (standing rule 11).
  */
-export function recordOutcome(status, body, schema, id) {
+export function recordOutcome(status, body, schema, id, floor) {
   if (status >= 200 && status < 300) {
     const parsed = schema.safeParse(body);
-    return parsed.success && parsed.data.id === id ? { kind: 'found', project: parsed.data } : { kind: 'failed' };
+    return parsed.success && parsed.data.id === id && isOfFloor(parsed.data, floor) ? { kind: 'found', project: parsed.data } : { kind: 'failed' };
   }
   const error = errorOf(body);
   if (error.code === 'project_not_found') return { kind: 'notFound', message: refusalMessage(error), ...namedIn(error) };
@@ -287,34 +301,50 @@ export function recordOutcome(status, body, schema, id) {
 }
 
 /**
- * One GET of the record of project `id` under one deadline; resolves as `recordOutcome` does, `failed`
- * on no answer. The request is abandoned at the deadline, as it is once the read has ended.
+ * One GET of the record of project `id`, with the content of the floor `floor`, or of the first without one; resolves as
+ * `recordOutcome` does, `failed` on no answer. The reply has `timeoutMs` to begin and then its body `bodyTimeoutMs` to
+ * arrive, as a check's has (newsChecks.js): a floor may be 10 MB. The request is abandoned at the deadline, as it is once
+ * the read has ended.
  */
-export async function readProject(id, { fetcher = fetch, timeoutMs = LIST_TIMEOUT_MS, loadRules = loadProjectRules } = {}) {
+export async function readProject(id, { floor, signal, fetcher = fetch, timeoutMs = LIST_TIMEOUT_MS, bodyTimeoutMs = FLOOR_BODY_LIMIT_MS, loadRules = loadProjectRules } = {}) {
   const controller = new AbortController();
   let timer;
-  const deadline = new Promise((resolve) => {
+  let end;
+  const deadline = new Promise((resolve) => { end = resolve; });
+  const limit = (ms) => {
+    clearTimeout(timer);
     timer = setTimeout(() => {
+      isCutOff = answered;
       controller.abort();
-      resolve(NO_ANSWER);
-    }, timeoutMs);
-  });
+      end(NO_ANSWER);
+    }, ms);
+  };
+  limit(timeoutMs);
+  // The caller gives the reading up: a floor chosen in its place, say.
+  signal?.addEventListener('abort', () => { controller.abort(); end(NO_ANSWER); }, { once: true });
   let answered = false;
+  // Whether the reply's body stalled past its time or broke off: told apart from one that came whole and cannot be used.
+  let isCutOff = false;
   const attempt = (async () => {
     const [rules, response] = await Promise.all([
       loadRules(),
       // Answered as soon as the request is, whether or not the rules are loaded by then.
-      fetcher(`${PROJECT_URL}?${new URLSearchParams({ id })}`, { headers: { accept: 'application/json' }, credentials: 'same-origin', cache: 'no-store', signal: controller.signal })
-        .then((reply) => { answered = true; noteAnswered(); return reply; }),
+      fetcher(`${PROJECT_URL}?${new URLSearchParams(floor === undefined ? { id } : { id, floor })}`, { headers: { accept: 'application/json' }, credentials: 'same-origin', cache: 'no-store', signal: controller.signal })
+        .then((reply) => { answered = true; noteAnswered(); if (!controller.signal.aborted) limit(bodyTimeoutMs); return reply; }),
     ]);
     const body = await readJson(response);
-    if (body === NO_ANSWER) return NO_ANSWER;
+    if (body === NO_ANSWER) {
+      isCutOff = true;
+      return NO_ANSWER;
+    }
     noteTwoStepSetupRequired(body);
-    return recordOutcome(response.status, body, rules.projectReply, id);
+    return recordOutcome(response.status, body, rules.projectReply, id, floor);
   })().catch(() => NO_ANSWER);
   try {
     const outcome = await Promise.race([attempt, deadline]);
-    return outcome === NO_ANSWER ? { kind: 'failed', ...(answered ? {} : { noAnswer: true }) } : outcome;
+    if (outcome !== NO_ANSWER) return outcome;
+    if (!answered) return { kind: 'failed', noAnswer: true };
+    return { kind: 'failed', ...(isCutOff ? { isCutOff: true } : {}) };
   } finally {
     clearTimeout(timer);
     // A request still out (its rules could not be loaded first) is abandoned, so none is left
@@ -325,13 +355,63 @@ export async function readProject(id, { fetcher = fetch, timeoutMs = LIST_TIMEOU
 }
 
 /**
+ * Reads the content of several floors of a project, one at a time (version 6 story 2.6, E06-REQ-06), and answers them as
+ * one reading: `{ kind: 'found', project }`, the lists, the number of the change log and the items on no floor being
+ * those of the first answer, the role and the server's time those of the last, `items` all that the answers hold and
+ * `floorsRead` the floors whose content, or absence, is among them. An item of any other floor says nothing by not being
+ * there. Anything but `found` from one of the readings is the outcome of all, and nothing of the others is handed on.
+ *
+ * `read(floor)` reads one floor, or the first for undefined. `floors` are the ones wanted, none for the lists and the
+ * first floor, as a project is opened; without it every floor of the first answer, each of which has then to be there:
+ * one that is gone meanwhile makes the whole `failed`, and is not in the lists of the next try. `isWanted()` is asked
+ * before each further reading; false ends it as `failed`.
+ *
+ * The lists and the number are the first answer's because the checks ask from that number: what was added, renamed or
+ * deleted since is told again by them, and what a later floor already holds of it is ignored by its version.
+ *
+ * @param {(floor?: string) => Promise<any>} read
+ * @param {{ floors?: string[], isWanted?: () => boolean }} [options]
+ * @returns {Promise<any>}
+ */
+export async function readFloors(read, { floors, isWanted = () => true } = {}) {
+  const isEvery = floors === undefined;
+  const first = await read(floors?.[0]);
+  if (first.kind !== 'found') return first;
+  const { floor: content, projectItems, ...project } = first.project;
+  const wanted = floors ?? project.floors.map((floor) => floor.id);
+  const floorsRead = new Set();
+  const items = [...projectItems];
+  /** Takes the content of one answer, which was asked for `floor`. */
+  const take = (floor, answered) => {
+    if (floor !== undefined) floorsRead.add(floor);
+    if (answered) {
+      floorsRead.add(answered.floorId);
+      items.push(...answered.items);
+    }
+  };
+  take(floors?.[0], content);
+  if (isEvery && !content) return { kind: 'failed' };
+  let last = first.project;
+  for (const floor of wanted) {
+    if (floorsRead.has(floor)) continue;
+    if (!isWanted()) return { kind: 'failed' };
+    const next = await read(floor);
+    if (next.kind !== 'found') return next;
+    if (isEvery && !next.project.floor) return { kind: 'failed' };
+    take(floor, next.project.floor);
+    last = next.project;
+  }
+  return { kind: 'found', project: { ...project, role: last.role, serverTime: last.serverTime, items, floorsRead } };
+}
+
+/**
  * Reads project `id` as `readProject` does, for the account `accountId` that the page shows. The reply names the account
  * that it is for, and so does a deactivated one's refusal: another's counts as none (E01-REQ-61; E04-REQ-08), `failed`
  * with `otherAccount: true`. So does "not found"; one that names nobody has the session read after it, and unless that
  * is the same account's the reading counts as none too, or is `signedOut`.
  */
-export async function readProjectFor(id, accountId, { read = readProject, session = readSession } = {}) {
-  const outcome = await read(id);
+export async function readProjectFor(id, accountId, { floor, signal, read = readProject, session = readSession } = {}) {
+  const outcome = await (floor === undefined ? read(id) : read(id, signal ? { floor, signal } : { floor }));
   if (isAnothers(outcome, accountId)) return { kind: 'failed', otherAccount: true };
   if (outcome.kind !== 'notFound' || outcome.accountId !== undefined) return outcome;
   const whose = await whoseAnswer(accountId, session);

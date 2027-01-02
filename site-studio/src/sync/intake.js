@@ -6,7 +6,7 @@
 // names was deleted. News is "newer" when its version is above the one that the page has for the item (held, or kept beside
 // an edit); a deletion also at that version. News that comes late, twice, or tells the page its own save again is not newer.
 // News that never comes: the checks move their number only when an answer was taken in (newsChecks.js), so it is asked
-// for again.
+// for again. The deletion of a building or a floor does not come here: it has its own table (deletedPlaces.js).
 //
 // | The item on the page                                 | Changed                              | Deleted                          | The person sees; left by        |
 // | ---------------------------------------------------- | ------------------------------------ | -------------------------------- | ------------------------------- |

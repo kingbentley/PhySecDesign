@@ -32,6 +32,8 @@ Administrators can open every project. A standard user can open only the project
 - To change a role, select **Make Viewer** or **Make Editor** beside the person.
 - To take someone out, select **Remove** beside them, then **Remove** again to confirm. A standard user can no longer open the project. An administrator still can.
 
+An **Editor** can add, rename and delete buildings and floors: see [Delete a floor or a building](07-designing.md#delete-a-floor-or-a-building). So can an agent whose access token may change the project.
+
 A **Viewer** opens the project with **View only** at the top and can change nothing in it. A Viewer is told that something was changed, and not by whom ("someone else"), unless it was by themselves. An **Editor**'s changes are saved for everyone. A change of role, or a removal, reaches a page that is open within a few seconds.
 
 | Message | What it means and what to do |

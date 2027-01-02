@@ -81,3 +81,23 @@ Billable use is rounded up to the next whole million. Duration is billed while a
 The checks sent at once are not in the figures. The expected figure for five people stands while their Durable Object requests stay under 2 million in the month, 32 per cent more than the table's: about 2,300 further checks for each person on each working day. A change to another window and back adds one check at most, so this is not expected in any likely use; beyond it the month costs 0.15 US dollars more.
 
 The worst case depends on the hours. The installation's object is one for everybody, so people at different hours keep it awake longer than any one of them. For five people, if it were awake more than about 11.3 hours a day on those 21 days, the duration would pass 400,000 GB-s (522,547 GB-s with it awake day and night), and by the rounding to a whole million the month would cost 12.50 US dollars more, 12.65 in all. For two people it stays included. This worst case needs objects that cannot hibernate, which the code gives no reason for; it has not been seen on Cloudflare, only a run there would show it.
+
+## One floor in a reading (version 6 story 2.6, 2027-01-01)
+
+A reading of a project answers the content of one floor, and a floor's items take at most 10,000,000 bytes of values as they are stored. Nothing here was run on Cloudflare; no Cloudflare account was used.
+
+**Measured on the locally run server** (`site-studio/server-tests/floor-reading-measure.mjs`: the built Worker under `workerd` with its store on disk, on one computer with nothing between the page and the server). Each of two floors was filled through the change route until it refused more: 9,965 items (5,000 devices, 100 walls of 100 corners, 4,865 cable routes of 25 waypoints), 9,999,777 bytes.
+
+| What | An Editor | A Viewer, whose answer is made over once more |
+| --- | --- | --- |
+| The reply | 11,321,524 bytes | 10,302,646 bytes |
+| Until the reply began | 301 to 376 ms | 435 to 542 ms |
+| Until it was whole | 330 to 404 ms | 450 to 556 ms |
+| Rise of the process's peak memory, each of three readings | 21 to 45 MiB | 0 to 82 MiB |
+
+- Four readings at once (two floors, each by both) rose the process's peak by 58 to 220 MiB, and all were answered within 2.2 s.
+- With V8's old space held to 128 MiB for each isolate, and once to 32 MiB (`v8Flags` in a copy of the server's configuration), every step succeeded. With 8 MiB the process ended, so the setting was in force.
+- A save on the full floor, refused or saved: 6 to 22 ms. The whole project of two full floors, floor by floor: under 1 s. A project of 250 empty floors: about 1 s, and 13.4 MB in all, as every reading answers the lists (about 54 kB here).
+- Rows by the store's own count (`server-tests/project-floor-reading.test.ts`), a floor of 5,000 devices: a reading 15,011 rows (the devices counted, and the floor read); a save that makes the floor's items longer 5,012; a save that makes nothing longer 11. The devices of every floor are counted at each reading.
+
+**What this says of the 128 MB** of an object or a Worker. Every step succeeded with V8's old space held to 128 MiB for each isolate, and once to 32 MiB. One reading raised the process's peak memory by up to 82 MiB: the object, the Worker and what had not yet been collected, together. What one isolate takes was not measured, and the platform's own accounting was not observed. With no limit set on the heap, four large readings at once on one project raised the process's peak by up to 220 MiB, and one reading alone by up to 82 MiB. Whether Cloudflare would restart an object at that moment is not known, and is to be seen in the run on Cloudflare (story 2.11). The limit of 10 MB stays.

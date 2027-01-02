@@ -1,0 +1,8 @@
+/* A floor's or a building's deletion in the list (version 6 story 2.6, part 4): placement and layout; the look is the shared one. */
+.delete-place{display:flex;flex-direction:column;gap:8px;min-width:0;margin:6px 0 10px;padding:10px 9px;border:1px solid var(--color-border);border-radius:var(--radius);background:var(--color-surface);color:var(--color-text);font-size:var(--text-xs);line-height:1.5;overflow-wrap:anywhere;white-space:normal}
+.delete-place p,.delete-place ul,.delete-place h3{margin:0}
+.delete-place h3{font-size:var(--text-xs);font-weight:700;letter-spacing:normal;line-height:1.5}
+.delete-place ul{max-height:180px;overflow-y:auto;padding-left:16px}
+.delete-place-status:empty{position:absolute}
+.delete-place-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:7px}
+.delete-place-actions button{justify-content:center;min-height:32px;padding:6px 10px}

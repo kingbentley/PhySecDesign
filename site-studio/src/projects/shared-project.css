@@ -46,3 +46,51 @@
 /* On a phone a coverage or zone card lies where the map's line of a missing drawing would: the list of floors and the properties say it. */
 @media(max-width:850px){.map-viewport:has(.coverage-map-card) .drawing-hint{display:none}}
 .app .drawing-line{margin:4px 0 0;font-size:var(--text-xs);line-height:1.4;color:var(--color-text-muted);white-space:normal;overflow:visible;overflow-wrap:anywhere}
+/* The floor being opened, or that can or cannot be (version 6 story 2.6): over the map, and taking no press. It lies under
+   the bar of search and basemap, and under the map's hint, where no control is. On a phone or in a narrow window there is
+   only the strip between that bar and the coverage card, so the line is kept short there and takes the hint's place; and
+   where a side panel lies over the map, the line stands beside it. The message of a map that did not load has a Dismiss
+   control lower down: the line goes under that message, or on a phone stays above it. A short map has no room between that
+   bar and the coverage card: the card is then lower while the line shows, and scrolls. */
+.floor-line{position:absolute;top:142px;left:50%;transform:translateX(-50%);z-index:var(--layer-notice);width:max-content;max-width:90%;pointer-events:none}
+.floor-line p{margin:0;padding:6px 12px;font-size:var(--text-xs);line-height:1.4;overflow-wrap:anywhere}
+.map-viewport:has(.map-error) .floor-line{top:200px}
+.map-viewport:has(.floor-line p) .coverage-map-card{max-height:max(64px,calc(100% - 312px));overflow-y:auto}
+@media(max-width:850px){
+ .floor-line,.map-viewport:has(.map-error) .floor-line{top:93px;max-width:calc(100% - 16px)}
+ .floor-line p{padding:4px 10px}
+ .map-viewport:has(.floor-line p) .map-hint{display:none}
+ .map-viewport:has(.floor-line p) .coverage-map-card{max-height:max(64px,calc(100% - 260px))}
+ .workspace[data-panel="project"] .floor-line{top:100px;left:238px;right:8px;width:auto;max-width:none;transform:none}
+ .workspace[data-panel="inspector"] .floor-line{top:100px;left:8px;right:288px;width:auto;max-width:none;transform:none}
+ .workspace:is([data-panel="project"],[data-panel="inspector"]) .map-viewport:has(.map-error) .floor-line{top:200px}
+}
+.every-floor{margin:0;color:var(--color-text);font-size:var(--text-base);line-height:1.5}
+.every-floor p{margin:0 0 6px}
+.floor-row-copy .floor-unread{flex-wrap:wrap;white-space:normal}
+/* A floor or a building that was deleted and is still on the page (version 6 story 2.6, part 3). */
+.floor-line p + p{margin-top:4px}
+.floor-line button{pointer-events:auto;margin-left:8px}
+.floor-deleted-line{margin:0 0 4px;padding:0 8px;color:var(--color-danger-text);font-size:var(--text-xs);line-height:1.4;overflow-wrap:anywhere}
+.floor-deleted-line button,.floor-line button{min-height:var(--target-desktop);padding:0 10px;font-size:var(--text-xs)}
+.deleted-panel ul{margin:0 0 12px;padding:0;list-style:none}
+.deleted-panel li{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:8px;padding:8px 0;border-bottom:1px solid var(--color-control-border);overflow-wrap:anywhere}
+/* Its buttons say in full what they do, some with a floor's name in it. The row wraps, so that a text keeps to one line
+   where there is room, and one that is longer than the window breaks inside its button. On a phone they lie one below the
+   other. */
+.deleted-panel .modal-actions{flex-wrap:wrap}
+.deleted-panel .modal-actions>button{max-width:100%;padding-block:8px;overflow-wrap:anywhere}
+@media(max-width:600px){
+  .deleted-panel .modal-actions{flex-direction:column;align-items:stretch}
+  .deleted-panel .modal-actions>.compare-done{margin-right:0}
+}
+@media(max-width:850px){
+ .floor-deleted-line button,.floor-line button{min-height:var(--target-field)}
+ /* A short form of the line on a floor that was deleted: with a long name it else covers the map's controls, and beside a
+    side panel, where the line is narrow, it reaches past the screen. The names are cut by style alone, so a screen reader
+    has them whole. */
+ .floor-gone-name{display:inline-block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom}
+ .workspace:is([data-panel="project"],[data-panel="inspector"]) .floor-gone-more{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+ .workspace:is([data-panel="project"],[data-panel="inspector"]) .floor-line p{position:relative}
+ .workspace:is([data-panel="project"],[data-panel="inspector"]) .floor-line button{margin-left:0}
+}

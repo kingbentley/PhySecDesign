@@ -128,7 +128,7 @@ test("Every control of an Editor: each that changes the project adds one entry n
     await closeWindows();
     await page.keyboard.press("Escape");
     const list = buildings(page);
-    for (const name of ["Cancel", "Done"]) if (await list.getByRole("button", { name, exact: true, includeHidden: true }).count()) await pressIn(list, name);
+    for (const name of ["Cancel", "Close", "Done"]) if (await list.getByRole("button", { name, exact: true, includeHidden: true }).count()) await pressIn(list, name);
     // The first floor is the ground floor, whatever the test has named it since.
     const ground = buildings(page).locator(".floor-select").first();
     if ((await ground.getAttribute("aria-current")) !== "page") await press(ground);
@@ -517,6 +517,17 @@ test("Every control of an Editor: each that changes the project adds one entry n
       nothing(LEAVES, "buildings / button / Cancel", async () => { await buildingsForm("Add floor")(); await buildings(page).getByRole("textbox").fill("Never added"); }),
       nothing(VIEW, /buildings \/ button \/ Ground floor, .+/),
       nothing(VIEW, /buildings \/ button \/ Level 2, .+/),
+      nothing(OPENS, "buildings / button / Delete Ground floor", inBuildings),
+      nothing(OPENS, "buildings / button / Delete Level 2", inBuildings),
+      nothing(OPENS, /buildings \/ button \/ Delete (Building A|North wing)/, inBuildings),
+      // A building with floors is refused, which leaves this to close.
+      nothing(LEAVES, "buildings / button / Close", async () => {
+        await inBuildings();
+        await press(buildings(page).getByRole("button", { name: /^Delete (Building A|North wing)$/, includeHidden: true }));
+        await pressIn(buildings(page), "Delete");
+        await expect(buildings(page).locator("[data-delete-box]")).toContainText("was not deleted");
+      }),
+      changing("buildings / button / Delete", async () => { await inBuildings(); await press(buildings(page).getByRole("button", { name: "Delete Level 4", exact: true, includeHidden: true })); }, click, removes("floor")),
       // Last: it folds the floors away.
       nothing(VIEW, /buildings \/ button \/ (Building A|North wing) ?\d+/),
     ],
