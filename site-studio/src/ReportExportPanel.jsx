@@ -35,8 +35,13 @@ export default function ReportExportPanel({ project, floor, dori, photos = true,
   const unfinished = unfinishedNumber(project);
 
   useEffect(() => () => job.current?.abort(), []);
-  // A report of the floor shown is not made once that was deleted.
-  useEffect(() => { if (!floor) { if (job.current) setError(SHARED_PROJECT_MESSAGES.reportOutdated); job.current?.abort(); job.current = null; setProgress(null); setReading(null); } }, [Boolean(floor)]);
+  // A report that is being prepared is not made once the floor shown was deleted. A project file goes on: it is made of
+  // the project as it is when its floors are there.
+  useEffect(() => {
+    if (floor || !job.current || job.current.isBackup) return;
+    setError(SHARED_PROJECT_MESSAGES.reportOutdated);
+    cancel();
+  }, [Boolean(floor)]);
   // A prepared report that holds a floor which has been deleted since is not offered any more (E06-REQ-45).
   const isOutdated = Boolean(report?.floorIds.some(id => !project.floors.some(one => one.id === id)));
   useEffect(() => {
@@ -62,6 +67,7 @@ export default function ReportExportPanel({ project, floor, dori, photos = true,
   async function backup() {
     if (job.current) return;
     const controller = new AbortController();
+    controller.isBackup = true;
     job.current = controller;
     setError('');
     try {

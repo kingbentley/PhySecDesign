@@ -411,6 +411,21 @@ export function createSaveQueue({ items, unloaded = [], onFloor, onDeviceNews, o
   /** Whether the item `key` is made by the addition of another, one that is not saved. */
   const isBrought = key => [...entries.values()].some(entry => entry.held === null && broughtBy(entry) === key);
   /**
+   * The values that a building or a floor not known to be saved is taken to have been added with, where it turns out that
+   * the store had it (`learnGone`); undefined where nothing of it was sent. Of a new building's first floor, what the
+   * page has, which cannot be renamed before the floor is saved; also where the building is known to be saved by now, as
+   * the news of one answer may say before the floor's deletion is learned. Else of the additions that may have been made,
+   * never of what the page has now: which of several made it is not known, so one that differs from the page counts, and
+   * the page's value stays unsaved.
+   */
+  const madeAs = entry => {
+    if (!entry || entry.held !== null) return undefined;
+    const key = itemKey(entry);
+    if ([...entries.values()].some(other => broughtBy(other) === key)) return entry.wanted;
+    const additions = additionsOf(entry);
+    return additions.find(values => !sameValue(values, entry.wanted)) ?? additions[0];
+  };
+  /**
    * The values that the store holds of the item, or may come to hold: what is on its way or unanswered, what it held when
    * last heard of, or an addition left open, the latest first. Of these, one that names only devices that the page has:
    * someone else may have pointed the item at a device that this page does not show.
@@ -527,10 +542,11 @@ export function createSaveQueue({ items, unloaded = [], onFloor, onDeviceNews, o
   /**
    * The building or floor is deleted, with `said`, `{ by, at }` where a check told it, and null where a refusal did. Each
    * edit there is stopped, and a deletion frees room for an addition of a building or a floor that was refused as the
-   * project was full. A check tells that the store had it: an addition of this page's with no answer was then made, and
-   * is saved as it was sent. Of a refusal, one whose addition the store never made is none.
+   * project was full. A check and a reading tell that the store had it: an addition of this page's that was not known to
+   * be saved was then made, with the values `sent`, which the caller says, as this function cannot tell them from what
+   * was typed since. Of a refusal, one whose addition the store never made is none.
    */
-  function learnGone(item, id, said) {
+  function learnGone(item, id, said, sent) {
     const key = itemKey({ item, id });
     const known = gone.get(key);
     if (known) {
@@ -540,7 +556,6 @@ export function createSaveQueue({ items, unloaded = [], onFloor, onDeviceNews, o
     const entry = entries.get(key);
     if (!entry) return;
     if (entry.held === null) {
-      const sent = entry.asked?.change.values ?? entry.wanted;
       if (!said || !sent) return;
       answered(entry);
       entry.unanswered = [];
@@ -1226,7 +1241,7 @@ export function createSaveQueue({ items, unloaded = [], onFloor, onDeviceNews, o
     if (!found && !isWhole) return;
     const held = found ? heldOf(found) : null;
     // A floor that the store has no more was deleted: it leaves the page as every deleted one does, and not by this.
-    if (!held) { learnGone(second.item, second.id, {}); return; }
+    if (!held) { learnGone(second.item, second.id, {}, second.wanted); return; }
     // It cannot be renamed before this step, so what the page has of it is what the addition made it with.
     if (sameValue(second.wanted, held.values)) holdAs(second, held);
     else show(second, ITEM_KINDS[second.item].shown(found), undefined, held);
@@ -1396,7 +1411,9 @@ export function createSaveQueue({ items, unloaded = [], onFloor, onDeviceNews, o
     const places = goneNews;
     const isBusy = ({ item, id }) => (onItsWay && itemKey(onItsWay) === itemKey({ item, id })) || looking.has(itemKey({ item, id }));
     goneNews = places.filter(isBusy);
-    for (const { item, id, by, at } of places) if (!isBusy({ item, id })) learnGone(item, id, { by, at });
+    // What each was added with is taken before any of them is learned, as that changes what waits for it.
+    const learned = places.filter(place => !isBusy(place)).map(place => ({ ...place, sent: madeAs(entries.get(itemKey(place))) }));
+    for (const { item, id, by, at, sent } of learned) learnGone(item, id, { by, at }, sent);
     judgePlaces();
     tell();
   });
@@ -1538,10 +1555,11 @@ export function createSaveQueue({ items, unloaded = [], onFloor, onDeviceNews, o
       if (read.items && (!isOnFloor(entry) || read.floors.has(entry.floorId))) {
         lookFor.delete(key);
         due.delete(key);
+        const sentAs = madeAs(entry);
         decide(key, read.items);
         // A name is in every reading. One that the store had and has no more is of a deleted building or floor, which is
         // learned here, before a check says it: the window of the deleted place alone gives it up (`comparing`).
-        if (ITEM_KINDS[entry.item].isName && ['deletedSince', 'used'].includes(entry.stuck)) learnGone(entry.item, entry.id, {});
+        if (ITEM_KINDS[entry.item].isName && ['deletedSince', 'used'].includes(entry.stuck)) learnGone(entry.item, entry.id, {}, sentAs);
       }
       else if (barred) Object.assign(asked, { looked: read.isGone ? 'gone' : 'failed', noAnswer: false });
       // It is looked for again once the queue goes on.
@@ -1594,10 +1612,16 @@ export function createSaveQueue({ items, unloaded = [], onFloor, onDeviceNews, o
     let sending = asked;
     if (!sending) {
       const toldBefore = told;
-      let request;
+      let request = null;
       try {
         request = await requestFor(change);
       } catch {
+        // Not made: nothing was sent.
+      }
+      // The queue acts on an entry that it still holds, and on no other: one taken out of `entries` while its request was
+      // made, by whatever path, is done with. One on its way cannot be taken out (`letGo`, `judgePlaces`, `take`).
+      if (entries.get(itemKey(entry)) !== entry) return null;
+      if (request === null) {
         if (told === toldBefore) stopped = 'notSent';
         return null;
       }
@@ -1722,8 +1746,6 @@ export function createSaveQueue({ items, unloaded = [], onFloor, onDeviceNews, o
         if (!ITEM_KINDS[entry.item].isName && entry.floorId && !floors.has(entry.floorId) && !isUnsent(entry)) { entry.object = undefined; continue; }
         if (!ITEM_KINDS[entry.item].isKept) { if (entry.object) want(entry, null, null); continue; }
         if (entry.held !== null || !isUnsent(entry) || entry.unshown) continue;
-        // Nothing to send: a request still being made for it finds that too.
-        entry.wanted = null;
         for (const set of [entries, unsettled, waiting]) set.delete(key);
       }
       judgeSoon();

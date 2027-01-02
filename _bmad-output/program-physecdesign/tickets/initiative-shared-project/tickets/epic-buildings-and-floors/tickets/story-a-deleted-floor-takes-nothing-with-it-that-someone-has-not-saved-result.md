@@ -3,7 +3,7 @@ title: "A deleted floor takes nothing with it that someone has not saved"
 ticket: 3
 status: done
 interactive: false
-review: "the builder's own reading, then the separate review that the ticket asks for, and CodeRabbit; every finding fixed, see Review"
+review: "the builder's own reading, then the separate review that the ticket asks for, CodeRabbit, and a second separate review of the fixes; every finding fixed but for one part of L3, see Review"
 baseline_revision: "36bac09c7104040355ba8e851d3ea8eb53fe04dd"
 ---
 
@@ -122,10 +122,60 @@ Container, `workerd`, Chromium. Type check: no error. Unit tests: 2,589, of whic
 - Browser, one run at a time: `project-deleted-floor` 11, `project-floors` 27, `conflict` 17, `project-changes` 25, `project-news-changes` 35, `view-only` 9, `every-control` 1, `unsaved-list` 17, all passed. A first run of `project-news-changes` was cut off by a time limit of 290 s that was too short; its servers were stopped by their process ids and it was run again.
 - The new browser tests against the source from before the fixes: 7 of 11 failed, each of the new checks but F9's, which was tried alone.
 
+### Second separate review, of the fixes (2027-01-02)
+
+Each finding was checked against the code and reproduced by a test that failed before its fix, but for L2 and L3, which are findings on tests.
+
+| Finding | Done | Shown by |
+| --- | --- | --- |
+| M1 (medium): a new floor let go while its request was being made (it waits for the server's time) was taken out of the queue and sent all the same. Traced further: with no answer, `tryLater` found no entry for the key and threw, the catch of `sendOne` came to it a second time, and `run` stopped the queue (`notSent`) until the next edit | ruling 14 | `tests/deleted-places.test.mjs`, with the time read and not read; fails with the rule out |
+| M2 (medium): a floor's addition without an answer, another name typed, the addition answered as used, the floor not found by the reading: it left the page with the typed name and no word (E06-REQ-44, INV-3) | ruling 15 | unit; fails with the old line in the reading's path |
+| L1 (low): a project file that waited for a floor ended, with the words of a report, when the floor shown was deleted | the file goes on, made from the project as it is when its floors are there; a report that is being prepared ends as before | `browser-tests/project-deleted-floor.spec.mjs`; failed on the source from before |
+| L2 (low): no test saw `learnGone` take the page's values as sent on a check's path, nor `judgeSoon()` gone from it | unit tests; the test page now gives the queue the project only where it is another, as `App.jsx` does | each fails with its fault in |
+| L3 (low): the random runs reached no deletion learned from a reading, no first floor of a new building that the store no longer has, and no `isNameFreed` | the first two are reached and have a least number; `isNameFreed` is not (`deferred-work.md`) | below |
+
+Found while fixing, and fixed with ruling 15:
+
+- Where one answer of a check says both that a new building is saved and that its first floor is deleted, that floor has no sending of its own and is no longer "brought" by an unsaved addition. A first form of the fix would have left it on the page unmarked; the random run found it (seed 72).
+- `learnGone` of a building stops the waiting addition of a floor in it and drops its sendings, before the floor itself is learned (`latestOf` puts buildings first). What each was added with is therefore taken before any is learned.
+
+Every place that takes an entry out of `entries`:
+
+| Path | A request being made | A request on its way or open |
+| --- | --- | --- |
+| `letGo`, a new floor in a deleted building | not refused: the rule of ruling 14 ends it | refused as busy while on its way; an open one is emptied first (`answered`) |
+| `take`, a setting that is kept and that the store has nothing of | can happen: the rule ends it, in place of the `wanted = null` that was there | `isUnsent` is false for an item on its way or open |
+| `forgetFloor` and the building's line of `judgePlaces` | an entry with an edit to send is listed, and keeps its floor or building; one without has nothing to send, and the rule ends its request too | the item on its way and those looked for keep it; an open one is listed |
+| `load`, where the page fails to show the floor | none: the entries were added in the same step | none |
+
+Rulings (Claude, accepted on the product owner's instruction, 2027-01-02):
+
+What the mechanism is for: a page that learns that a floor or building is deleted keeps the person's unsaved work there until they give it up in one place, and takes the floor off only when nothing of it is unsaved, shown or begun on. Weighed: (a) not learning of a deletion from a reading, and waiting for the next check, which leaves a listed name whose buttons do nothing until a check succeeds; (b) refusing "Let it all go" while a request is being made, which has a person wait for something that will never be sent; (c) keeping rulings 10 and 11, which held everywhere the review tried them, and removing what both faults rested on, a step that relied on state that another step had cleared. (c) was taken.
+
+14. Ruling: the queue acts only on an entry that `entries` still holds. The one place is where `sendOne` comes back from making the request, made or not: it is the only wait that an entry can be taken out in, so the answer's path needs no second check. No path has to empty an entry's fields for a request that is being made. Cost if wrong: a removal added later that reaches an item on its way would need the same line after `send`.
+15. Ruling: `learnGone` does not work out what was sent: its caller says it. The check and the reading take it before anything is learned or decided (`madeAs`): of a new building's first floor what the page has; else, of the additions that may have been made, one that differs from the page where any does. A refusal says nothing, and `bring` says what the building's addition made the floor with. Cost if wrong: where two additions with different names may have been made and the store had the one on the page, the floor stays listed until the person lets it go (`accepted-limits.md`, story 2.6, row 22).
+
+Changes to the random runs, in the deletion runs alone: new floors and buildings sometimes share a name; a new floor that is listed may be renamed; nothing let go may be sent unless edited again; a new name's reply is lost more often also after the store made it, and its request is more often too old; the deletion more often takes a floor whose name has no answer, and that page then reads before a check. No least number was lowered. Two least numbers were added, each of 1: a deletion learned from a reading (2 in the run) and a new building's first floor that the store no longer has (1). They are met in few seeds, so another change of the runs' draws may lose them. With the reading's `learnGone` out, or `bring`'s, the run fails on its count; with the first floor's rule of `madeAs` out, it fails at seed 2. With M1's or M2's fault put back the runs pass: the unit tests alone see those two.
+
+### Tests run after the second review
+
+Container, `workerd`, Chromium. Type check: no error. Unit tests: 2,598, of which 2,590 passed and 8 skipped. `test:sites`: 4 passed. Build: succeeded.
+
+- Server: `project-place-deletion*`, `project-news-random*`, `project-floors-random`, `project-conflict-random`, `project-save-names*`, `project-save-queue*`, `project-save-news`, `project-save-access`, `put-back*`: 276 tests in 15 files, all passed.
+- Deletion runs, 250 orders of 220 steps: floors deleted 3,119, buildings 446; refused as not empty 2,298, as the last 497; a deletion met by a page that showed the floor 296, by one with unsaved work 598; let go 75.
+- Browser, one run at a time: `project-deleted-floor` 12, `project-floors` 27, `conflict` 17, all passed.
+
+### Recheck of these fixes (2027-01-02)
+
+The second reviewer tried its failing cases and new ones against the fixes: no finding. Eight faults put in one at a time each failed a unit test, and the new browser test fails on the panel from before. Six runs in Chromium of the project file and the report while the floor shown is deleted (1280 and 375, with cancel, close and a second press, and where the floor waited for is deleted too) ended as they should.
+
+One thing holds only because the page hides Rename on a deleted place: a new building's first floor that was renamed after its building was learned deleted would have that name taken for saved. `deferred-work.md` has it for the fifth part.
+
 ## Not checked
 
 - WebKit (not installed here); a real screen reader; a finger's drag; Cloudflare.
 - The other browser files are left to CI.
+- Cancel and a second press for a project file at 375.
 - The focus after "Let it all go" by a browser test.
 - The tests for F1, F2, F3 and C1 in a browser at 375; the focus of a Viewer, who has no "Manage", when a row goes; a report of one floor whose floor is deleted (the code path of a deleted floor shown).
 - Screenshots at 375 of the line above the map, the row and the window were looked at (with a long name the line covers a good part of the map); none at 1280.

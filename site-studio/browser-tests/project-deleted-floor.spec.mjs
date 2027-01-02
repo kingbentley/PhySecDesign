@@ -2,6 +2,7 @@
 // nothing needs it, stays marked while it is shown or holds something unsaved, and nothing that was typed, drawn or
 // dragged is dropped. Against the real built Worker, with real accounts on each browser project's second sign-in server.
 // No page offers a deletion yet: the other person sends it through the change route.
+import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
 import { SOON, colleague, placement, wall } from "./news-helpers.mjs";
 import { png } from "./drawing-helpers.mjs";
@@ -313,6 +314,46 @@ test("A prepared report of all floors is not offered once one of its floors is d
   await expect(window_.getByRole("alert")).toHaveText("A floor in the prepared report was deleted. Prepare the report again.", SOON);
   await expect(window_.getByRole("button", { name: "Download PDF" })).toHaveCount(0);
   await expect(window_.getByRole("button", { name: "Preview PDF" })).toBeVisible();
+  await of.other.dispose();
+});
+
+test("A project file that waits for a floor goes on as the floor shown is deleted, and holds the floors that are left (E06-REQ-18, 45)", async ({ page, playwright }, testInfo) => {
+  await sized(page, 1280);
+  const of = await threeFloors(page, playwright, testInfo, "filegoeson");
+  let release, isAsked = false;
+  const held = new Promise((resolve) => { release = resolve; });
+  await page.route(at("/api/v1/project"), async (route) => {
+    if (new URL(route.request().url()).searchParams.get("floor") !== of.ids.Cellar) return route.continue();
+    isAsked = true;
+    await held;
+    return route.continue().catch(() => {});
+  });
+  const changes = await changesOf(page);
+  const files = [];
+  page.on("download", (download) => files.push(download));
+  await choose(page, "Loft");
+  await clearMap(page);
+  // A wall on its way when the floor is deleted: its refusal tells the page, as no check is made while a floor is read.
+  changes.hold = true;
+  await pressTool(page, "Wall");
+  await clickMap(page, [0.3, 0.4], [0.6, 0.45]);
+  await pressIn(inspector(page), "Save wall");
+  await expect.poll(() => changes.held.length).toBe(1);
+  await page.locator(".app-header").getByRole("button", { name: "Export", exact: true }).click();
+  const window_ = page.getByRole("dialog", { name: "Export design" });
+  await window_.getByRole("button", { name: "Download editable project (JSON)" }).click();
+  await expect.poll(() => isAsked).toBe(true);
+  await of.remove("Loft");
+  changes.hold = false;
+  await changes.held[0]();
+  await expect(window_.getByLabel("Floors").locator("option")).toHaveText(["All floors \u00b7 2"], SOON);
+  await expect(window_.getByRole("alert")).toHaveCount(0);
+  expect(files).toEqual([]);
+  release();
+  await expect.poll(() => files.length, SOON).toBe(1);
+  const file = JSON.parse(await readFile(await files[0].path(), "utf8"));
+  expect(file.floors.map(({ name }) => name)).toEqual(["Ground floor", "Cellar"]);
+  await expect(window_.getByRole("alert")).toHaveCount(0);
   await of.other.dispose();
 });
 

@@ -65,8 +65,10 @@ function page({ items = [], read = [SHOWN, OTHER], ...more } = {}) {
     onPlaces: ({ places, removed }) => {
       made.places = places;
       made.removed.push(...removed);
+      // As App.jsx has it: the queue is given the project only where that is another.
+      const before = made.project;
       made.project = withoutPlaces(made.project, removed);
-      queue.take(made.project);
+      if (made.project !== before) queue.take(made.project);
     },
     onTakeIn: list => { made.project = withTakenIn(made.project, list); queue.take(made.project); },
     onNumbered: devices => { takeLabels(taken, devices); made.project = withNumbers(made.project, devices, [...taken.values()]); queue.take(made.project); },
@@ -473,4 +475,122 @@ describe('a new floor refused for its name goes again once the floor that had it
       assert.deepEqual([made.has(OTHER), made.sent.length], [false, sends]);
     });
   }
+});
+
+const newFloor = (id, name, buildingId = ANNEXE) => project => withAdded(project, { item: 'floor', id, buildingId, floorId: id, name }, createBlankPlan());
+
+describe('nothing more is done with what the queue holds no longer (E06-REQ-46)', () => {
+  for (const [what, reads] of [['is read', true], ['cannot be read', false]]) {
+    test(`a new floor let go while its request waits for the server’s time, which then ${what}: nothing is sent for it, and the queue goes on`, async () => {
+      const now = Date.parse('2026-12-24T12:00:00Z');
+      let isUnset = false, give, refuse;
+      const made = page({
+        clock: { now: () => (isUnset ? null : now), guess: () => now, set: () => {} },
+        lookAtClock: () => new Promise((resolve, reject) => { [give, refuse] = [resolve, reject]; }),
+      });
+      const id = uuid();
+      isUnset = true;
+      await made.edit(newFloor(id, 'Cellar'));
+      await made.news(deletion(['floor', OTHER], ['building', ANNEXE]));
+      assert.deepEqual(made.queue.letGo({ item: 'building', id: ANNEXE }), { isDone: true });
+      await settle();
+      isUnset = false;
+      if (reads) give({ kind: 'failed' });
+      else refuse(new Error('no time'));
+      await settle();
+      assert.deepEqual([made.sent.length, made.has(id), made.rows.size, made.queue.isStopped('notSent')], [0, false, 0, false]);
+      const wall = barrier();
+      await made.edit(addWall(SHOWN, wall));
+      assert.deepEqual(made.sent.map(({ change }) => change.id), [wall.id]);
+    });
+  }
+});
+
+describe('what was typed over a name since it was sent is not taken for saved (E06-REQ-44; INV-3)', () => {
+  const used = { status: 409, body: refusalBody('item_exists', { field: 'changes.0.id' }) };
+  const gone = () => found([{ id: BUILDING, version: 1, name: text('Building A') }, { id: ANNEXE, version: 1, name: text('Annexe') }]);
+
+  /** The floor stays, listed as deleted, with the typed name. */
+  const isKept = (made, id) => assert.deepEqual(
+    [made.has(id), made.floor(id)?.name, made.row('floor', id)?.state, made.row('floor', id)?.reasons, made.removed],
+    [true, 'Wine store', CONFLICT, [REASONS.floorDeleted], []]);
+
+  /** A new floor whose addition got no answer, with another name typed over it. */
+  async function typedOver(more) {
+    const made = page(more);
+    const id = uuid();
+    await made.edit(newFloor(id, 'Cellar'));
+    await made.answer(NO_ANSWER);
+    await made.edit(project => withName(project, 'floor', id, 'Wine store'));
+    return { made, id };
+  }
+
+  test('where a reading does not find the floor, its addition sent again and answered as used', async () => {
+    const { made, id } = await typedOver({ look: gone() });
+    made.tries.shift()();
+    await settle();
+    await made.answer(used);
+    isKept(made, id);
+  });
+
+  test('where a check says that it was deleted', async () => {
+    const { made, id } = await typedOver();
+    await made.news(deletion(['floor', id]));
+    isKept(made, id);
+  });
+
+  test('where two additions may have been made, with different names: which was is not known', async () => {
+    const made = page({ look: gone() });
+    const id = uuid();
+    await made.edit(newFloor(id, 'Cellar'));
+    await made.edit(project => withName(project, 'floor', id, 'Wine store'));
+    // Too old to say anything: the project is read, which has no such floor, and the floor is added as it is now.
+    await made.answer({ status: 400, body: refusalBody('operation_expired') });
+    assert.deepEqual(made.sent.map(({ change }) => change.name), ['Cellar', 'Wine store']);
+    await made.answer(NO_ANSWER);
+    await made.news(deletion(['floor', id]));
+    isKept(made, id);
+  });
+});
+
+test('a new building whose addition got no answer, deleted by another, goes with its first floor', async () => {
+  const made = page();
+  const [building, floor] = [uuid(), uuid()];
+  await made.edit(project => withAdded(project, { item: 'building', id: building, floorId: floor, name: 'Barn' }, createBlankPlan()));
+  await made.answer(NO_ANSWER);
+  await made.news(deletion(['floor', floor], ['building', building]));
+  assert.deepEqual([made.has(floor), made.has(building), made.rows.size], [false, false, 0]);
+});
+
+test('a new building’s first floor goes where one check tells that the building is saved and that the floor is deleted', async () => {
+  const made = page();
+  const [building, floor] = [uuid(), uuid()];
+  await made.edit(project => withAdded(project, { item: 'building', id: building, floorId: floor, name: 'Barn' }, createBlankPlan()));
+  await made.answer(NO_ANSWER);
+  await made.news([{ at: '2026-12-24T12:00:01.000Z', by: BOB,
+    changed: { buildings: [{ id: building, version: 1, name: text('Barn') }], floors: [], items: [] }, deleted: [{ item: 'floor', id: floor, version: 1 }] }]);
+  assert.deepEqual([made.has(floor), made.has(building), made.places, made.rows.size], [false, true, [], 0]);
+});
+
+// The building is learned first (`latestOf`), which stops the floor’s addition and drops its sendings.
+test('a new floor goes with its building, as it was sent, where a reading had not found it and it waited to go again', async () => {
+  const made = page({ look: found([{ id: BUILDING, version: 1, name: text('Building A') }, { id: ANNEXE, version: 1, name: text('Annexe') }]) });
+  const id = uuid();
+  await made.edit(newFloor(id, 'Cellar'));
+  await made.answer(NO_ANSWER);
+  // A person who may only view: the project is read, and nothing goes again.
+  made.may = false;
+  made.queue.mayEditChanged();
+  await settle();
+  await made.news(deletion(['floor', OTHER], ['floor', id], ['building', ANNEXE]));
+  assert.deepEqual([made.sent.length, made.has(id), made.has(ANNEXE), made.rows.size], [1, false, false, 0]);
+});
+
+test('a deletion learned from a refusal takes the floor off at once, where the refused item was removed meanwhile (E06-REQ-42)', async () => {
+  const made = page();
+  const wall = barrier();
+  await made.edit(addWall(OTHER, wall));
+  await made.edit(project => withItem(project, { item: 'obstruction', id: wall.id, floorId: OTHER }, null));
+  await made.answer(notFound('changes.0.floorId'));
+  assert.deepEqual([made.has(OTHER), made.places, made.rows.size], [false, [], 0]);
 });

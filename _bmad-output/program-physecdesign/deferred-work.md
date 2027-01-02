@@ -2787,3 +2787,13 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   summary: What story 5 takes over. The window of a deleted floor (`src/DeletedPanel.jsx`) has Copy and "Let it all go"; "Add it again" goes beside them. "Put back" still judges kept edits of a deleted floor that is on the page as of any floor, so they are sent and refused, and listed "its floor was deleted"; E06-REQ-66 leaves them in the offer instead. The manual says nothing of a deleted floor yet.
   owner: version 6 story 2.6, its fifth part.
   Status: open, deferred (2027-01-01; Claude, accepted on the product owner's instruction).
+
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-buildings-and-floors/tickets/story-a-deleted-floor-takes-nothing-with-it-that-someone-has-not-saved-result.md`
+  summary: What the random deletion runs (`site-studio/server-tests/news-runs.ts`) still do not reach. No run frees a name for an addition that was refused for it (`isNameFreed` of `saveQueue.js`): it needs the one floor that holds the name to be deleted while the refused addition is listed, with no other listed addition of that name in the building, and two tries at steering the runs there did not reach it. With either fault of the second review put back (a request sent after "Let it all go"; a typed name taken for saved at a reading) the runs pass. Unit tests in `tests/deleted-places.test.mjs` cover all three.
+  owner: version 6 story 2.6, its fourth part, which adds the person's own deletion to these runs.
+  Status: open, deferred (2027-01-02; Claude, accepted on the product owner's instruction).
+
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-buildings-and-floors/tickets/story-a-deleted-floor-takes-nothing-with-it-that-someone-has-not-saved-result.md`
+  summary: No deleted building or floor may be renamed on the page. `madeAs` of `saveQueue.js` takes the page's name of a new building's first floor for the one it was made with, which is true only as `FloorManager.jsx` hides Rename on a deleted place and `startEditor` refuses it. A change that allows it, "Add it again" included, has to say the sent name there.
+  owner: version 6 story 2.6, its fifth part.
+  Status: open, deferred (2027-01-02; Claude, accepted on the product owner's instruction).
