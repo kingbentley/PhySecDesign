@@ -713,6 +713,12 @@ function makeLeaflet(host, current, viewport) {
   };
 }
 
+/**
+ * The longest a finger or a pen that was lifted keeps the map held for its click. A tap's click comes in a task after
+ * the release, at once on a page of this width; a drag and a long press give none.
+ */
+const CLICK_WAIT_MS = 500;
+
 /** Loads Google's script into `targetWindow`, a frame made for it. `onRefused` hears that Google refused the key. */
 function loadGoogle(key, targetWindow, signal, onRefused) {
   return new Promise((resolve, reject) => {
@@ -1092,15 +1098,13 @@ export default function MapCanvas({ mayEdit = true, ...given }) {
   // Drawing the map again takes every item off it for a moment, and the one under the pointer with it: its drag would
   // end, or its click would be lost. Pressing on the map also leaves a field, whose value may change what is drawn. So
   // while a pointer is held down on the map, drawing waits until the last one is let go and the click that follows is
-  // handled. `held` has each by its window and identifier, with its kind; `waits` is true until then.
+  // handled. `held` has each by its window and identifier, with its kind; `waits` is true until then. A mouse's click is
+  // handled in the task of its release, a finger's or a pen's in a later one, which is waited for (`CLICK_WAIT_MS`).
   const press = useRef({ held: new Map(), waits: false, owed: false, timer: 0 });
   const draw = () => { if (press.current.waits) press.current.owed = true; else engine.current?.render(); };
   const hold = (key, kind) => { clearTimeout(press.current.timer); press.current.held.set(key, kind); press.current.waits = true; choice.send({ type: 'held', isHeld: true }); };
-  /** Lets go of the presses that `which(key, kind)` names. */
-  const letGo = (which) => {
-    const { held } = press.current;
-    for (const [key, kind] of [...held]) if (which(key, kind)) held.delete(key);
-    if (held.size || !press.current.waits) return;
+  /** Ends the hold after `delay` ms, unless a press begins or this is asked anew before that. */
+  const release = (delay) => {
     clearTimeout(press.current.timer);
     press.current.timer = setTimeout(() => {
       const { owed } = press.current;
@@ -1110,7 +1114,14 @@ export default function MapCanvas({ mayEdit = true, ...given }) {
       if (owed) engine.current?.render();
       // Only now may the map under what was pressed be exchanged (E07-REQ-22).
       choice.send({ type: 'held', isHeld: false });
-    }, 0);
+    }, delay);
+  };
+  /** Lets go of the presses that `which(key, kind)` names; with none left the hold ends, `delay` ms later. */
+  const letGo = (which, delay = 0) => {
+    const { held } = press.current;
+    let isAny = false;
+    for (const [key, kind] of [...held]) if (which(key, kind)) isAny = held.delete(key);
+    if (isAny && !held.size) release(delay);
   };
   /** Watches the presses that begin in `area`, a part of the window `view` or that window itself, until `signal` ends. */
   const watchPresses = (area, view, name, signal) => {
@@ -1120,7 +1131,11 @@ export default function MapCanvas({ mayEdit = true, ...given }) {
     // press twice, as a pointer and as a mouse; a finger's press as a mouse comes after it is lifted, with the click.
     on(area, 'pointerdown', (event) => { if (event.button < 2) hold(keyOf(event), event.pointerType); });
     on(area, 'mousedown', (event) => { if (event.button < 2) hold(name + ' mouse', 'mouse'); });
-    for (const event of ['pointerup', 'pointercancel']) on(view, event, (ended) => letGo((key) => key === keyOf(ended)));
+    const isTapping = (ended) => ended.type === 'pointerup' && ['touch', 'pen'].includes(ended.pointerType);
+    for (const event of ['pointerup', 'pointercancel']) on(view, event, (ended) => letGo((key) => key === keyOf(ended), isTapping(ended) ? CLICK_WAIT_MS : 0));
+    // The click that was waited for: the hold ends once it is handled. A finger's press as a mouse, which comes with
+    // it, has been let go by then.
+    on(view, 'click', () => { if (press.current.waits && !press.current.held.size) release(0); });
     on(view, 'mouseup', (event) => { if (event.button < 2) letGo((key) => key === name + ' mouse'); });
     const letGoOfMouse = () => letGo((key, kind) => key.startsWith(name + ' ') && kind === 'mouse');
     // The browser's menu can take the release of a mouse. A long press opens it too, but its finger is still reported.
@@ -1145,10 +1160,18 @@ export default function MapCanvas({ mayEdit = true, ...given }) {
     let isOwn = false;
     let [isSyncing, isOwed] = [false, false];
     const keydown = (event) => { if (event.key === 'Escape') { engine.current?.clearMeasure(); if (current.current.alignment && event.currentTarget !== window) current.current.onAlignmentCancel?.(); } };
+    // Whether the last thing done was done with a pointer, in this window or in Google's frame.
+    let isByPointer = false;
+    const watchHands = (view, signal) => {
+      view.addEventListener('pointerdown', () => { isByPointer = true; }, { capture: true, signal });
+      view.addEventListener('keydown', () => { isByPointer = false; }, { capture: true, signal });
+    };
     const leave = () => {
       if (!engine.current) return;
       // A provider's map that cannot answer or be taken down is left as it is: the next map is made all the same (INV-5).
       try { viewport.current = engine.current.getView(); engine.current.destroy(); } catch { /* the view last kept serves */ }
+      // A measurement is drawn on the map that goes: its length goes with its line.
+      current.current.onMeasure?.(null);
       engine.current = null;
       isOwn = false;
     };
@@ -1182,6 +1205,13 @@ export default function MapCanvas({ mayEdit = true, ...given }) {
         inside.close();
         opened.node = inside.getElementById('map');
         frame.contentWindow.addEventListener('keydown', keydown);
+        // A frame that has the focus matches no :focus of this page, so its ring follows its own window's focus: shown
+        // when the keyboard brought it there, and not for a press on the map.
+        const ring = (isShown) => frame.classList.toggle('ui-focus-inside', isShown);
+        watchHands(frame.contentWindow, opened.abort.signal);
+        frame.contentWindow.addEventListener('focus', () => ring(!isByPointer));
+        frame.contentWindow.addEventListener('blur', () => ring(false));
+        frame.contentWindow.addEventListener('pointerdown', () => ring(false), true);
         watchPresses(frame.contentWindow, frame.contentWindow, 'google', opened.abort.signal);
         const refused = () => choice.send({ type: 'refused', id });
         loadGoogle(key, frame.contentWindow, opened.abort.signal, refused).then(
@@ -1233,6 +1263,7 @@ export default function MapCanvas({ mayEdit = true, ...given }) {
     sync();
     window.addEventListener('keydown', keydown);
     watchPresses(element, window, 'page', watching.signal);
+    watchHands(window, watching.signal);
     return () => {
       unsubscribe();
       watching.abort();

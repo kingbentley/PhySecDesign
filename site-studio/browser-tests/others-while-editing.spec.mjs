@@ -113,8 +113,12 @@ test("At 375 wide, a camera dragged by finger as a colleague moves it: the short
   const box = await page.locator(".toast").boundingBox();
   expect(box.x >= 0 && box.x + box.width <= 375, "it fits").toBe(true);
   for (let step = 4; step <= 6; step += 1) await touch("touchMove", [at[0] + 6 * step, at[1] + 6 * step]);
+  const dragged = await centreOf(markers(page).first());
   await touch("touchEnd");
   await expect(status(page)).toHaveText("Conflict 1");
+  // A drag gives no click, so the map is drawn again a moment after the finger is up: the camera goes where theirs is.
+  await expect.poll(() => centreOf(markers(page).first()), "drawn again").not.toEqual(dragged);
+  await mapStill(page);
   // The line of the use goes with it, and its message.
   await expect(toast(page).filter({ hasText: "while you were working" })).toHaveCount(0);
   await chooseCamera(page);

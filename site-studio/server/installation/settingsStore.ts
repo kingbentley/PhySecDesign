@@ -90,9 +90,10 @@ import { keyRefusal } from "./twoStepStore";
 // - Story 1.17 (spec 1): the Email group is `EmailStore`'s (emailStore.ts), with its own table; the
 //   settings read's operation joins it to `read`'s groups. Its key is a row of `settings_secrets`, so
 //   this store writes it (`saveSecret`, `removeSecret`), as it does the map key, and appends the
-//   group's entries (`recordChanges`). Version 6 story 2.7: the map key is read back for a signed-in person's browser
-//   (`readMapKey`, `mapKeyAnswer`), the one saved secret that any reply holds. Story 1.18: the mail server's password is another, and this store
-//   deletes the group's secrets that this version cannot name (`dropUnnamedEmailSecrets`).
+//   group's entries (`recordChanges`). Story 1.18: the mail server's password is another such row, and
+//   this store deletes the group's secrets that this version cannot name (`dropUnnamedEmailSecrets`).
+// - Version 6 story 2.7: the map key is read back for a signed-in person's browser (`readMapKey`,
+//   `mapKeyAnswer`). It is the one saved secret that a reply holds.
 
 export const INSTALLATION_SETTINGS_TABLE = "installation_settings";
 export const SETTINGS_SECRETS_TABLE = "settings_secrets";

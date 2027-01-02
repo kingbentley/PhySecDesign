@@ -41,9 +41,11 @@
 .ui-panel{border:1px solid var(--color-border);border-radius:var(--radius-xl);background:var(--color-surface)}
 .ui-panel-raised{box-shadow:var(--shadow-dialog);color:var(--color-text)}
 
-/* The pale teal status message, and the red error box. */
+/* The pale teal status message, the red error box and the amber warning. */
 .ui-notice{border-radius:var(--radius);background:var(--color-accent-soft);color:var(--color-accent-text-strong);font-weight:600}
 .ui-alert{border:2px solid var(--color-danger);border-radius:var(--radius);background:var(--color-danger-soft);color:var(--color-danger-text);font-weight:600}
+/* The amber warning over the map: something is not shown as asked, and the work goes on. */
+.ui-warning{border:1px solid var(--color-warning-border);border-radius:var(--radius-sm);background:var(--color-warning-soft);color:var(--color-text)}
 
 /* Dialogs: the card, and the backdrop that holds it (solid for the native modal dialogs, dimmed for
    the panels). */
@@ -58,5 +60,7 @@
    (ui-focus-ring); the 4 px ring on elements the app moves focus to (ui-focus-target), hidden after a
    mouse click. Class plus pseudo-class, (0,2,0), outranks the prototype's button:focus-visible. */
 .ui-button:focus-visible,.ui-field-control:focus-visible,.ui-focus-ring:focus-visible{outline:var(--focus-ring);outline-offset:var(--focus-offset)}
+/* The ring of a frame that has the focus, drawn inside its edge, as what holds it cuts off what is outside. */
+.ui-focus-inside{outline:var(--focus-ring);outline-offset:calc(-2 * var(--focus-offset))}
 .ui-focus-target:focus:not(:focus-visible){outline:none}
 .ui-focus-target:focus-visible{outline:var(--focus-ring);outline-offset:var(--focus-offset-wide)}

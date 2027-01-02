@@ -3,7 +3,7 @@ title: "Google Maps is there for every member, with the key an administrator sav
 ticket: 1
 status: built
 interactive: false
-review: "medium, both passes by the builder in its own context: no agent could be started. The separate bmad-code-review by a fresh agent that the ticket asks for is NOT done"
+review: "medium by the builder; then a separate review by a fresh agent (one medium, four low) and three low findings of CodeRabbit, all fixed in one round. The fixes of the round have not been reviewed again"
 baseline_revision: "9b65ad5aa5564b445138573348526ee2ba286363"
 ---
 
@@ -75,7 +75,7 @@ Server tests are `maps-key.test.ts` (S), unit tests `map-choice.test.mjs` (U), b
 | E07-REQ-19 | `MapCanvas.jsx:1200` | B "While Google Maps is opened" | pass |
 | E07-REQ-20 | `MapCanvas.jsx:717` | B "A script that is blocked" (blocked, 20 s) | pass |
 | E07-REQ-21 | `mapChoice.js:66` | B the same (before), "A key refused once" (after, wall finished) | pass |
-| E07-REQ-22 | `mapChoice.js:59`, `MapCanvas.jsx:1098` | B mouse drag, refusal under a press, finger drag; U | pass |
+| E07-REQ-22 | `mapChoice.js:59`; `MapCanvas.jsx`, `hold`, `release`, `letGo`, `watchPresses`, `CLICK_WAIT_MS` | B mouse drag, refusal under a press, finger drag; a finger's tap with Google ready, refused, and a drawing owed; no click, and a new press in that time; U | pass |
 | E07-REQ-23 | `mapChoice.js:66` | U; B "While Google Maps is opened" | pass |
 | E07-REQ-24 | `mapChoice.js:66` | B "A key removed or replaced" (the change made through the API as a second person); U | pass |
 | E07-REQ-25 | `App.jsx:359-365` | U every state of both tables; B sign-out and another person, another project, covered page, same person again | pass |
@@ -99,11 +99,38 @@ Server tests are `maps-key.test.ts` (S), unit tests `map-choice.test.mjs` (U), b
 
 Medium, both passes by the builder: the diff read for itself, then against the ticket, `AGENTS.md`, `REVIEW.md` and `TESTING.md`. Fixed from it: the switch buttons had no shared class; `googleType` was left over; the lines and the list could not be pressed where they overlap; the list's button did not take the focus in Safari. No finding rejected. This is not an independent review.
 
+## Separate review and CodeRabbit
+
+A fresh agent reviewed part 1: **one medium and four low findings**, no high one. CodeRabbit's round on the pull request added three low ones. Each was checked against the code; none was rejected.
+
+| # | Finding | Outcome |
+|---|---|---|
+| M1 | A finger's or pen's tap was lost when the maps were exchanged: the hold ended 0 ms after `pointerup`, before the tap's click. A postponed drawing ran on the same timer | Fixed. The one mechanism stays: after a touch or pen is let go by `pointerup` the hold lasts until the click is handled, or `CLICK_WAIT_MS` (500) with none. `pointercancel`, mouse, `blur` and a frame that is gone are as before; a call that lets go of nothing now leaves the timer as it is |
+| L1 | The finger drag test did not check that the camera moved | Fixed: it compares the camera's place |
+| L2 | "... m measured distance" stayed after an exchange, its line gone | Fixed: the length goes with the engine that drew the line, so limit 3 of `accepted-limits.md` is true |
+| L3 | The first key saved between the reading and the decision was untested | Test added to `maps-key.test.ts` |
+| L4 | Comments misplaced or overstated | Put right |
+| C1 | The stand-in for `Storage.prototype.setItem` was never shown to be called | Fixed: its calls are counted |
+| C2 | Google's frame can be focused by keyboard and showed no ring | Fixed, but not with `ui-focus-ring`: a frame that holds the focus matches neither `:focus` nor `:focus-visible` here (tried in Chromium), so that class never shows. `ui-focus-inside` (`components.css`), drawn inside the edge as the map element clips, is set from the frame window's own focus and not after a pointer |
+| C3 | The failed and refused lines had no shared class | `ui-warning` added to `components.css` with the declarations `.map-error` had, and worn by this line and the older map message; the look is unchanged |
+
+Rulings of this round:
+
+14. A finger's drag gives no click, so what waited for it (the drawing, the exchange) comes 500 ms after the lift, not at once - the ruled limit - a dragged marker that the server refused stands where it was dragged for that moment. `others-while-editing`'s finger drag failed on it (it read the marker's place just before the drawing) and now waits for the drawing.
+15. `ui-warning` is a new shared class, not `ui-alert` and not a listed exception - `ui-alert` is the red error box and would change what is seen - both its uses are on the workspace, not on a second screen as K26 words it; other screens' amber boxes are not moved to it. This replaces ruling 13's "a later story may unify" for these two lines only.
+
+Seen to fail first, on the code before the fix: the tap with Google ready (no device), the tap on Google's map refused (placed by the own map under the finger, not by Google's), the tap during a drawing (device not chosen), the measurement (still shown); the first-key test with `none` answered there. The tap tests need a drawing or an exchange that takes the target away: a drawing that leaves a marker in place loses no tap in Chromium, which finds the target anew. The no-click test passed before the fix too; it guards the new timer.
+
+The reviewer's probe also had 2 of 8 finger taps place nothing with no exchange. Not a fault of the app: both taps (the third and sixth) were a few pixels right of the label of a device placed before, and Chromium moves a finger's tap onto a target nearby (the click came 6 px left and 5 px up, inside the label), which chooses that device. With the fix the probe places 6 of 8 by finger, with and without Google becoming ready during the tap (the same two taps), and 8 of 8 by mouse.
+
+Runs of this round: type check; unit tests 2677 pass, 8 skipped; sites tests 4; `maps-key` and `settings-maps` 35; build. Browser, Chromium, `--trace off`: `google-maps` and `project-devices` 45 on the final code; `others-while-editing` 16, `view-only` and `project-drawing` 18, `every-control` and `project-walls` 7, each before C1 to C3, which change Google's frame, the two warning lines and one test.
+
 ## Not checked
 
 - Google itself, with any key: the epic's list under "What never was tried against Google itself" holds as it stands.
 - WebKit: not installed here. The new browser tests were written for it (focus(), no Tab, polled reads) and have not run in it.
-- A real phone and real touch; a screen reader; the self-hosted images; a deployment on Cloudflare.
+- A real phone, pen and real touch: how late their click comes (WebKit too); Google's real map under a tap and its own focus outline inside the ringed frame.
+- A screen reader; the self-hosted images; a deployment on Cloudflare.
 - The browser's Back from its memory (no code of this part decides it).
 - The whole browser suite (CI, once the pull request is ready). Among the files not run here is `style-capture`.
 

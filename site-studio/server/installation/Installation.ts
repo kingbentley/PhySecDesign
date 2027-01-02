@@ -507,14 +507,14 @@ export const settingsSignInOperationInput = z
   })
   .strict();
 
+/** The key's reading for a browser (version 6 story 2.7): the gate input and the Worker's key (story 1.5, D-22). */
+export const mapsGoogleKeyOperationInput = z.object({ gate: gateField, deploymentKey: deploymentKeyField }).strict();
+
 /**
  * The Maps save's operation input (spec 5; D-2, D-9): the gate input (which carries the page's
  * account), the version the page read, the Google Maps key as the route trimmed and checked it, or
  * null to remove the saved key, and the Worker's key (story 1.5, D-22), sent only with a key.
  */
-/** The key's reading for a browser (version 6 story 2.7): the gate input and the Worker's key (story 1.5, D-22). */
-export const mapsGoogleKeyOperationInput = z.object({ gate: gateField, deploymentKey: deploymentKeyField }).strict();
-
 export const settingsMapsOperationInput = z
   .object({ gate: gateField, version: settingsVersionField, googleMapsKey: mapsKeyField.nullable(), deploymentKey: deploymentKeyField })
   .strict();
@@ -1188,14 +1188,6 @@ export class Installation extends ObjectBase<Env> {
       },
     });
 
-    // Story 1.15, spec 5 (D-2, D-9, D-10, D-11, D-12): the Maps group's save and removal, decided by
-    // the gate for its route (administrator only, the page's account, no project). A save encrypts the
-    // key with the deployment key in the gate's one await (`prepare`, the two-step store's
-    // `keyAttempt` pattern): a key refusal is captured there, writing nothing, so a signed-out caller is
-    // still `not_signed_in`, a standard account `administrator_only` and a stale save `settings_changed`
-    // whatever the deployment key. The one synchronous step then checks the version, raises a captured
-    // key refusal, calls the guard's `commit()` and only then writes the row and its entry. A removal
-    // needs no deployment key and encrypts nothing. A write: never retried after a bare reset.
     // Version 6 story 2.7 (E07-REQ-01 to 09): the saved Google Maps key for a signed-in person's browser. The key is
     // decrypted in the gate's one await, and the step answers it only if it is still the one saved (E07-REQ-05):
     // replaced meanwhile, it is decrypted and decided once more, and a second such change is `internal_error`.
@@ -1215,6 +1207,15 @@ export class Installation extends ObjectBase<Env> {
         throw new OperationRefusal("internal_error");
       },
     });
+
+    // Story 1.15, spec 5 (D-2, D-9, D-10, D-11, D-12): the Maps group's save and removal, decided by
+    // the gate for its route (administrator only, the page's account, no project). A save encrypts the
+    // key with the deployment key in the gate's one await (`prepare`, the two-step store's
+    // `keyAttempt` pattern): a key refusal is captured there, writing nothing, so a signed-out caller is
+    // still `not_signed_in`, a standard account `administrator_only` and a stale save `settings_changed`
+    // whatever the deployment key. The one synchronous step then checks the version, raises a captured
+    // key refusal, calls the guard's `commit()` and only then writes the row and its entry. A removal
+    // needs no deployment key and encrypts nothing. A write: never retried after a bare reset.
     this.ops.set("settingsMaps", {
       run: (raw): Promise<SettingsMapsReply> => {
         const input = parseOperationInput(settingsMapsOperationInput, raw);

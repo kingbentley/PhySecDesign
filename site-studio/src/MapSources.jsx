@@ -52,7 +52,7 @@ export function GoogleLine({ line, onDismiss }) {
     <div className="map-google-line" aria-live="polite">
       {line === 'opening' && <div className="map-line ui-notice">{MAP_TEXT.opening}</div>}
       {(line === 'failed' || line === 'refused') && (
-        <div className="map-error">
+        <div className="ui-warning map-error">
           <WarningCircle size={18}/><span>{MAP_TEXT[line]}</span>
           <button type="button" className="ui-button map-line-dismiss" aria-label="Dismiss Google Maps message" onClick={onDismiss}><X size={16}/></button>
         </div>

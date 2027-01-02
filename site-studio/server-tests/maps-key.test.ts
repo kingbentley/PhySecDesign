@@ -323,6 +323,32 @@ describe("as it is now (E07-REQ-05)", { timeout: 120_000 }, () => {
     expect(decryptions()).toBe(1);
   });
 
+  it("the first key saved between the reading, which found none, and the decision: it is read and answered", async () => {
+    const admin = await gateAdministrator("maps-key:first");
+    const key = madeKey();
+    await saveKey(admin, key);
+    const [row] = await sql<Record<string, string | number>>(admin.installed, `SELECT * FROM ${SETTINGS_SECRETS_TABLE} WHERE name = 'google_maps_key'`);
+    const saved = Object.entries(row!);
+    await sql(admin.installed, `DELETE FROM ${SETTINGS_SECRETS_TABLE} WHERE name = 'google_maps_key'`);
+    let readings = 0;
+    await runInDurableObject(admin.installed.stub, (instance: Installation, state) => {
+      const read = instance.settings.readMapKey.bind(instance.settings);
+      instance.settings.readMapKey = async (...args: Parameters<typeof read>) => {
+        const found = await read(...args);
+        readings += 1;
+        if (readings === 1) {
+          state.storage.sql.exec(
+            `INSERT INTO ${SETTINGS_SECRETS_TABLE} (${saved.map(([name]) => name).join(", ")}) VALUES (${saved.map(() => "?").join(", ")})`,
+            ...saved.map(([, value]) => value),
+          );
+        }
+        return found;
+      };
+    });
+    expect(await keyIs(admin, key), "the key saved meanwhile").toBe(true);
+    expect(readings).toBe(2);
+  });
+
   it("a key replaced twice in a row: internal_error, and no key", async () => {
     const { admin, keys, ciphertexts } = await threeKeys("maps-key:twice");
     const decryptions = await changingAfterDecryption(admin, 2, (store, round) =>

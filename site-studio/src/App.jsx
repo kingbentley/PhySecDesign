@@ -1962,7 +1962,7 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, roleMark, bac
         <div className="north"><NavigationArrow size={22} weight="fill"/><span>N</span></div>
         {!alignment&&toolText&&<div className={'map-hint'+(isMissing&&tool==='select'?' drawing-hint':'')}><Crosshair size={16}/><span>{toolText}</span></div>}
         <div className="map-lines"><GoogleLine line={mapView.line} onDismiss={()=>mapChoice.send({type:'dismiss'})}/>
-        {mapError&&<div className="map-error"><WarningCircle size={18}/><span>{mapError}</span>{(isGoogleShown||mapStyle==='satellite')&&<button type="button" className="ui-button" onClick={()=>chooseOwnMap('street')}>Use street map</button>}<IconButton label="Dismiss map message" onClick={()=>setMapError('')}><X size={16}/></IconButton></div>}</div>
+        {mapError&&<div className="ui-warning map-error"><WarningCircle size={18}/><span>{mapError}</span>{(isGoogleShown||mapStyle==='satellite')&&<button type="button" className="ui-button" onClick={()=>chooseOwnMap('street')}>Use street map</button>}<IconButton label="Dismiss map message" onClick={()=>setMapError('')}><X size={16}/></IconButton></div>}</div>
         {measurement!==null&&<div className="measurement"><Ruler size={18}/><strong>{measurement.toFixed(1)} m</strong><span>measured distance</span><IconButton label="Clear measurement" onClick={()=>{setMeasurement(null);setTool('select')}}><X size={15}/></IconButton></div>}
         {!alignment && !surveying && activeZone && !zoneDraft && <section className="coverage-map-card zone-map-card" aria-label="Security zone review">
           <div className="coverage-map-heading">

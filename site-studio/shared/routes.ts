@@ -1370,8 +1370,8 @@ export const ROUTES = {
   }),
   // The Maps group's save (story 1.15, spec 5; D-2, D-9, D-10, D-12): administrator only, binding the
   // page's account and counting as use; a write, never retried after a bare reset. The key is trimmed
-  // and checked here; null removes the saved key. It is encrypted with the deployment key and never
-  // answered: the reply holds only its last 4 characters and what changed.
+  // and checked here; null removes the saved key. It is encrypted with the deployment key, and this
+  // route never answers it: its reply holds only its last 4 characters and what changed.
   settingsMaps: declareRoute({
     id: "settingsMaps",
     method: "POST",

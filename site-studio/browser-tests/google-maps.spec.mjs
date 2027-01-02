@@ -609,12 +609,14 @@ test("A page covered for another account, its edits not kept, takes Google's fra
   await shown(page);
   await page.evaluate(() => {
     window.stayed = true;
-    Storage.prototype.setItem = () => { throw new DOMException("denied", "SecurityError"); };
+    window.refusedSaves = 0;
+    Storage.prototype.setItem = () => { window.refusedSaves += 1; throw new DOMException("denied", "SecurityError"); };
   });
   await expect(frames(page)).toBeVisible();
   await signInThroughApi(page.context(), origin, other);
   // The next check answers for the other account, and the page is covered.
   await expect(page.getByTestId("session-ended")).toBeVisible();
+  await expect.poll(() => page.evaluate(() => window.refusedSaves), "the browser was asked to keep the edit, and refused").toBeGreaterThan(0);
   await expect(frames(page)).toHaveCount(0);
   await expect(mapList(page)).toHaveText("OpenStreetMap");
   expect(await page.evaluate(() => window.stayed), "the page was not loaded anew").toBe(true);
@@ -677,6 +679,7 @@ test("A finger's drag holds the map as a pointer does: Google's map is shown onl
   await openAs(page, playwright, testInfo, "finger", "editor");
   await placeCamera(page, [0.75, 0.5]);
   await expect(status(page)).toHaveText("Saved");
+  const from = await placeOfMarker(page);
   stand.holding = true;
   await chooseGoogle(page);
   await expect.poll(() => stand.waiting.length).toBe(1);
@@ -696,6 +699,157 @@ test("A finger's drag holds the map as a pointer does: Google's map is shown onl
   await touch("touchEnd");
   await shown(page);
   await expect(status(page)).toHaveText("Saved");
+  await chooseOwn(page, "OpenStreetMap");
+  await own(page);
+  // Up and to the left, as the finger went.
+  await expect.poll(async () => from[0] - (await placeOfMarker(page))[0], "the drag moved the device").toBeGreaterThan(30);
+});
+
+test.describe("with a finger's tap", () => {
+  test.use({ hasTouch: true });
+
+  /** The finger of `page`, which only Chromium gives: `down` on a place of the page, and `up`. */
+  async function finger(page) {
+    const cdp = await page.context().newCDPSession(page);
+    const send = (type, touchPoints) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints });
+    return { down: ([x, y]) => send("touchStart", [{ x, y }]), up: () => send("touchEnd", []) };
+  }
+  const googleCameras = (page) => inGoogle(page, () => [...window.liveMarkers].filter(({ options }) => /^C-/.test(options.title ?? "")).length);
+
+  test.beforeEach(({ browserName }) => { test.skip(browserName !== "chromium", "only Chromium sends a finger's tap"); });
+
+  test("A finger's tap during which Google Maps becomes ready places its device once, and Google's map is shown after it (E07-REQ-22)", async ({ page, playwright }, testInfo) => {
+    await saveKey(playwright, originOf(testInfo), madeKey());
+    const stand = await google(page);
+    await openAs(page, playwright, testInfo, "tapready", "editor");
+    stand.holding = true;
+    await chooseGoogle(page);
+    await expect.poll(() => stand.waiting.length).toBe(1);
+    await pressTool(page, "Camera");
+    await clearMap(page);
+    const at = await freePlace(page, 0.6, 0.5);
+    const { down, up } = await finger(page);
+    await down(at);
+    stand.release();
+    await expect.poll(() => inGoogle(page, () => Boolean(window.google))).toBe(true);
+    await expect(frames(page)).toBeHidden();
+    await up();
+    await shown(page);
+    await expect.poll(() => googleCameras(page)).toBe(1);
+  });
+
+  test("A finger's tap on Google's map, refused while the finger is down, places its device before the own map comes back (E07-REQ-22)", async ({ page, playwright }, testInfo) => {
+    await saveKey(playwright, originOf(testInfo), madeKey());
+    await google(page);
+    await openAs(page, playwright, testInfo, "taprefused", "editor");
+    await chooseGoogle(page);
+    await shown(page);
+    await pressTool(page, "Camera");
+    await clearMap(page);
+    // The stand-in's map hears no press of its own: this one tells it of a click, as Google's does.
+    await inGoogle(page, () => {
+      document.addEventListener("click", () => {
+        for (const { name, run } of window.map.listeners) if (name === "click") run({ latLng: window.map.getCenter() });
+      });
+    });
+    const box = await frames(page).boundingBox();
+    // Away from the middle, where the stand-in's click says it was: a click that reached the own map would place at the finger.
+    const { down, up } = await finger(page);
+    await down([box.x + box.width * 0.6, box.y + box.height * 0.5]);
+    await refuse(page);
+    await page.waitForTimeout(200);
+    await expect(frames(page)).toBeVisible();
+    await up();
+    await own(page);
+    await expect(page.locator(".physec-device-marker")).toHaveCount(1);
+    await mapStill(page);
+    const [whole, marker] = [await map(page).boundingBox(), await page.locator(".physec-device-marker").boundingBox()];
+    expect(Math.abs(marker.x + marker.width / 2 - (whole.x + whole.width / 2)), "placed by Google's click, before the exchange").toBeLessThan(10);
+  });
+
+  test("A finger's tap on a device, during which the map is to be drawn anew, still chooses the device (E07-REQ-22)", async ({ page, playwright }, testInfo) => {
+    await saveKey(playwright, originOf(testInfo), madeKey());
+    await google(page);
+    await openAs(page, playwright, testInfo, "tapredraw", "editor");
+    for (const [count, place] of [[1, [0.45, 0.4]], [2, [0.7, 0.55]]]) {
+      await pressTool(page, "Camera");
+      await clickMap(page, place);
+      await expect(page.locator(".physec-device-marker")).toHaveCount(count);
+    }
+    await pressTool(page, "Select");
+    await clearMap(page);
+    await mapStill(page);
+    const first = page.locator(".physec-device-marker", { hasText: "C-01" });
+    expect(await first.evaluate((node) => node.innerHTML.includes("0 0 0 5px")), "the first is not chosen yet").toBe(false);
+    const box = await first.boundingBox();
+    const { down, up } = await finger(page);
+    await down([box.x + box.width / 2, box.y + box.height / 2]);
+    // Hiding the cameras is a change that the map is drawn anew for, made here with no press: a drawing that came
+    // before the click would leave no device under it.
+    const layer = (name) => page.getByRole("button", { name, exact: true, includeHidden: true }).evaluate((button) => button.click());
+    await layer("Hide cameras");
+    await expect(page.getByRole("button", { name: "Show cameras", exact: true, includeHidden: true })).toHaveCount(1);
+    await expect(page.locator(".physec-device-marker"), "the drawing waits for the finger").toHaveCount(2);
+    await up();
+    await expect(page.locator(".physec-device-marker")).toHaveCount(0);
+    await layer("Show cameras");
+    // The chosen device alone has a ring round it.
+    await expect.poll(() => first.evaluate((node) => node.innerHTML.includes("0 0 0 5px"))).toBe(true);
+  });
+
+  test("A finger lifted with no click holds the map a moment only, and a finger put down in that moment holds it on (E07-REQ-22)", async ({ page, playwright }, testInfo) => {
+    await saveKey(playwright, originOf(testInfo), madeKey());
+    const stand = await google(page);
+    await openAs(page, playwright, testInfo, "noclick", "editor");
+    stand.holding = true;
+    await chooseGoogle(page);
+    await expect.poll(() => stand.waiting.length).toBe(1);
+    const say = (...types) => page.evaluate((events) => {
+      for (const [type, pointerId] of events) document.querySelector(".physec-map-canvas").dispatchEvent(new PointerEvent(type, { bubbles: true, button: 0, pointerId, pointerType: "touch" }));
+    }, types);
+    await say(["pointerdown", 5]);
+    stand.release();
+    await expect.poll(() => inGoogle(page, () => Boolean(window.google))).toBe(true);
+    await say(["pointerup", 5], ["pointerdown", 6]);
+    await page.waitForTimeout(1_000);
+    await expect(frames(page)).toBeHidden();
+    await say(["pointerup", 6]);
+    await shown(page);
+  });
+});
+
+test("Google's map shows a ring inside its edge while it has the focus from the keyboard, and none for a press on it (E07-REQ-28)", async ({ page, playwright, browserName }, testInfo) => {
+  test.skip(browserName !== "chromium", "WebKit's Tab is not the one of a person's browser");
+  await saveKey(playwright, originOf(testInfo), madeKey());
+  await google(page);
+  await openAs(page, playwright, testInfo, "ring", "editor");
+  await chooseGoogle(page);
+  await shown(page);
+  const ring = () => frames(page).evaluate((frame) => [document.activeElement === frame, getComputedStyle(frame).outlineStyle]);
+  await mapList(page).focus();
+  for (let step = 0; step < 80 && !(await ring())[0]; step += 1) await page.keyboard.press("Shift+Tab");
+  await expect.poll(ring).toEqual([true, "solid"]);
+  // A press on the map takes the ring away, and one that brings the focus there gives none.
+  const box = await frames(page).boundingBox();
+  const inMap = [box.x + box.width * 0.5, box.y + box.height * 0.7];
+  await page.mouse.click(...inMap);
+  await expect.poll(ring).toEqual([true, "none"]);
+  await mapList(page).focus();
+  await page.mouse.click(...inMap);
+  await expect.poll(ring).toEqual([true, "none"]);
+});
+
+test("A measurement goes with the map it was drawn on: its line and its length, at an exchange of the map", async ({ page, playwright }, testInfo) => {
+  await saveKey(playwright, originOf(testInfo), madeKey());
+  await google(page);
+  await openAs(page, playwright, testInfo, "measure", "editor");
+  await pressTool(page, "Measure");
+  await clickMap(page, [0.45, 0.4], [0.7, 0.55]);
+  const length = page.locator(".measurement");
+  await expect(length).toContainText("measured distance");
+  await chooseGoogle(page);
+  await shown(page);
+  await expect(length).toHaveCount(0);
 });
 
 test("Without a server two maps are offered and nothing is asked (E07-REQ-27)", async ({ page }, testInfo) => {
